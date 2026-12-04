@@ -9,7 +9,7 @@ import JavaScriptRuntime
 
 /// The imported program is run only after user authorization, in a fresh
 /// bounded runtime. Network is independently authorized and always anonymous.
-private struct MainSourceTransport:ScriptHTTPTransport {
+struct AuthorizedScriptTransport:ScriptHTTPTransport {
     let source:SourceDocument
     let permission:SearchPermission
     let transport:any BookPageTransport
@@ -52,7 +52,7 @@ public enum MainSourceEngine {
         let network:SourceScriptNetwork?
         if permission.allowScriptNetwork{
             guard let transport,!permission.allowLogin else{throw SearchFailure.permission}
-            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:permission.allowPOST,maxRequests:6),transport:MainSourceTransport(source:source,permission:permission,transport:transport),baseURL:context.baseURL ?? base)
+            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:permission.allowPOST,maxRequests:6),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:context.baseURL ?? base)
         }else{network=nil}
         // Legacy scripts may declare source as their config. The host bindings
         // are metadata only; no cookie/cache platform objects are injected.

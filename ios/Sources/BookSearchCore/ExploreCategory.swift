@@ -21,13 +21,15 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
     }
     /// User-approved offline category calculation; each returned URL must still
     /// pass the static request compiler and exact-origin authorization.
-    public static func prepare(_ source:SourceDocument,permission:SearchPermission,allowScript:Bool=false)async throws->[ExploreCategory]{
+    public static func prepare(_ source:SourceDocument,permission:SearchPermission,allowScript:Bool=false,transport:(any BookPageTransport)?=nil)async throws->[ExploreCategory]{
         guard source.kind == .book,source.enabled,source.discoveryEnabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw SearchFailure.permission}
         guard usesScript(source) else{return try categories(source)}
         guard allowScript,let raw=source.fields["exploreUrl"]?.string else{throw SearchFailure.permission}
-        let library=try InlineSourceLibrary.resolve(source)
-        let result=try await permission.grantingScript(allowScript).scriptSession(source:source).evaluate(raw,context:SourceScriptContext(source:source.fields,baseURL:base),library:library)
+        let permission=permission.grantingScript(allowScript)
+        let library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)
+        // Classification rendering remains offline; only the explicitly granted library fetch is allowed.
+        let result=try await permission.scriptSession(source:source).evaluate(raw,context:SourceScriptContext(source:source.fields,baseURL:base),library:library)
         try Task.checkCancellation()
         let output:String
         switch result{

@@ -37,3 +37,6 @@
 第七批：对照上游 LoginUiV2/RowUi/BaseSource 实现静态数组及 V2 动态 rows 解析、字段校验与离线 loginUi(state)/loginAction(action,state,form) 预览；支持 text/password/label/select/toggle/button，state/error/close，识别但不保存 login 命令。仅测试数据，禁止网络/凭证存储；真实脚本登录、动态登录头、倒计时、mainJs 登录、外部库仍未完成。实时二维码扫描采用 VisionKit，用户点击识别结果后复用导入预览，增加相机权限说明，设备不支持时保留相册入口。新增登录契约测试，未执行全量 CI。
 
 同批 UI：发现 Tab 直接进入书源分类，右上角搜索入口；只显示真实声明发现地址的已启用来源，空状态提示导入，不再把发现与搜索互相嵌套。仍需进一步适配横向分类、全站样式和真机交互。Linux 无法解析 GitHub 域名，未克隆完整工程/未执行 Swift 全量测试或 Xcode 构建。
+
+
+第八批集成：普通规则源的 JS 搜索 URL、搜索字段、发现结果、详情、目录、正文及分页接入同一匿名同源网络桥与单一远程 jsLib。每个 OnlineRuleSession 缓存本次库内容、共享最多6次脚本网络请求及20秒作用域预算，拒绝并发重入；分类生成仍离线（单独授权的远程库下载除外），默认无网络授权、不混用登录 Cookie。脚本网络或变量持久化场景不读写普通正文缓存。各页面显式授权入口及 fixture 回归测试已补。高级规则、真实动态登录、分享口令、完整原版差分仍有缺口。连接器无 workflow_dispatch 启动操作；建议在 Actions 手动执行 B 集成检查，不作为通过完整验收的声明。未实际运行 CI。

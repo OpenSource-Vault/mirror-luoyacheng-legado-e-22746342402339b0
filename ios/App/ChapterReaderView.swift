@@ -98,7 +98,7 @@ import CryptoKit
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
-            if let source,MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
+            if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
             if let source,!(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
             Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)

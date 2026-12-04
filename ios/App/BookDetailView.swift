@@ -38,7 +38,7 @@ import LocalBookCore
                 if detail != nil,detail?.book.fields["coverUrl"]?.string != nil,cover==nil {Button("加载同源封面"){coverConfirm=true}.disabled(work != nil)}
             }
             Section {
-                if MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
                 if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}

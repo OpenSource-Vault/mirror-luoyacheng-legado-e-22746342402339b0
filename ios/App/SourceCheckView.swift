@@ -42,7 +42,7 @@ import StorageCore
                 Toggle("检测首个可读章节",isOn:$includeContent).disabled(!includeDetail)
                 Toggle("允许 POST",isOn:$allowPOST)
                 Toggle("允许 JS 搜索、详情和目录规则",isOn:$allowScript)
-                Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(!allowScript)
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(!allowScript)
                 Toggle("使用此来源的手动登录会话",isOn:$allowLogin)
             }.disabled(work != nil)
             Section{
@@ -82,7 +82,7 @@ import StorageCore
                             }
                             let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:grant,knownChapters:detail.chapters)
                             let response=try await client.fetchPage(plan.request,source:source,permission:grant)
-                            let value=try await plan.parseOnline(response)
+                            let value=try await plan.parseOnline(response,transport:client)
                             return !value.text.isEmpty
                         }
                     }else{probe=nil}

@@ -85,8 +85,8 @@ public struct SearchCoordinator:Sendable {
                         if MainSourceEngine.isMain(source){
                             hits=try await MainSourceEngine.search(source:source,keyword:keyword,page:page,permission:permission.grantingScript(allowScript),transport:transport as? any BookPageTransport)
                         }else{
-                            let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript)
-                            hits=try await plan.parseOnline(await transport.fetch(plan))
+                            let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript,transport:transport as? any BookPageTransport)
+                            hits=try await plan.parseOnline(await transport.fetch(plan),transport:transport as? any BookPageTransport)
                         }
                         try Task.checkCancellation()
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:hits,error:nil)

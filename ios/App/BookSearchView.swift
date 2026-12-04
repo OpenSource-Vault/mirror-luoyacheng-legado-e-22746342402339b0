@@ -64,11 +64,11 @@ import SigmaCore
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
                 Toggle("允许 JS 书源规则",isOn:$allowScript).disabled(work != nil)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
-                Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
                 Toggle("使用已选来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
-                Text("仅访问你明确选择的同源 HTTPS 网站；默认匿名；开启登录会话后仅对声明登录地址的来源使用已有 Cookie。不自动请求封面。JS 默认离线；另行开启网络才允许独立 JS 源发送同源匿名请求，不提供文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
+                Text("仅访问你明确选择的同源 HTTPS 网站；默认匿名；开启登录会话后仅对声明登录地址的来源使用已有 Cookie。不自动请求封面。JS 默认离线；另行开启网络才允许 JS 规则发送同源匿名请求，不提供文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
             }
             if total>0 {
                 Section("搜索进度") {

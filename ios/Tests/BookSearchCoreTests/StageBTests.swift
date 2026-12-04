@@ -100,6 +100,21 @@ final class StageBTests:XCTestCase{
         fields["jsLib"] = .string(#"{"helper":"https://other.test/lib.js"}"#)
         do{_ = try await InlineSourceLibrary.resolveAuthorized(SourceDocument(kind:.book,fields:fields),permission:allowed,transport:fixture);XCTFail("cross origin")}catch{}
     }
+    func testRuleSourceNetworkAndRemoteLibrary()async throws{
+        let raw = #"{"bookSourceUrl":"https://books.example.test","bookSourceName":"rule fixture","searchUrl":"@js:makeURL(key)","jsLib":{"lib":"https://books.example.test/lib.js"},"ruleSearch":{"bookList":"$.books[*]","name":"@js:JSON.parse(java.ajax(JSON.parse(result).extra)).name","bookUrl":"$.url"}}"#
+        var fields=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first).fields
+        fields["jsLib"] = .string(#"{"lib":"https://books.example.test/lib.js"}"#)
+        let source=SourceDocument(kind:.book,fields:fields)
+        let grant=try permission(source),fixture=TOCFixture(pages:["/lib.js":"function makeURL(key){return '/search?q='+encodeURIComponent(key)}","/search":#"{"books":[{"extra":"/extra","url":"/book"}]}"#,"/extra":#"{"name":"网络书名"}"#])
+        do{_ = try await SearchPlan.prepare(source:source,keyword:"x",permission:grant,allowScript:true,transport:fixture);XCTFail("remote library needs separate network grant")}catch{}
+        let approved=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let plan=try await SearchPlan.prepare(source:source,keyword:"x",permission:approved,transport:fixture)
+        let response=try await fixture.fetchPage(plan.request,source:source,permission:approved)
+        let hits=try await plan.parseOnline(response,transport:fixture)
+        XCTAssertEqual(hits.map(\.name),["网络书名"])
+        let conflict=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
+        do{_ = try await SearchPlan.prepare(source:source,keyword:"x",permission:conflict,transport:fixture);XCTFail("credentials cannot mix with JS network")}catch{}
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

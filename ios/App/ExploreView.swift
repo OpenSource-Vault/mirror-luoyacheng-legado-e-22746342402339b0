@@ -76,13 +76,16 @@ import BookSearchCore
     @State private var allowPOST=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
+    @State private var allowFieldScripts=false
     @State private var persistVariables=false
     @State private var message=""
     var body:some View {
         List{
             Section{
                 Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
-                if MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil);Text("独立 JS 源需要执行脚本；网络默认关闭，不使用登录 Cookie。").font(.caption)}
+                Toggle("允许执行 JS 字段",isOn:$allowFieldScripts).disabled(work != nil)
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !(allowScript || allowFieldScripts || MainSourceEngine.isMain(source)))
+                Text("脚本网络默认关闭，不使用登录 Cookie。").font(.caption)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
                 if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 Stepper("页码 \(page)",value:$page,in:1...100).disabled(work != nil)
@@ -100,7 +103,8 @@ import BookSearchCore
         .onDisappear{work?.cancel()}
     }
     private func load(){
-        let current=page,post=allowPOST,login=allowLogin,network=allowScriptNetwork
+        let current=page,post=allowPOST,login=allowLogin,script=allowScript || allowFieldScripts || MainSourceEngine.isMain(source)
+        let network=allowScriptNetwork && script
         work=Task{@MainActor in
             defer{work=nil}
             do{
@@ -109,8 +113,8 @@ import BookSearchCore
                 if MainSourceEngine.isMain(source){
                     hits=try await MainSourceEngine.search(source:source,keyword:"",page:current,permission:permission.grantingScript(true),category:category,transport:transport)
                 }else{
-                    let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
-                    hits=try await plan.parseOnline(await transport.fetch(plan))
+                    let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:script,transport:transport)
+                    hits=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
                 message="第 \(current) 页 · \(hits.count) 条结果"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}

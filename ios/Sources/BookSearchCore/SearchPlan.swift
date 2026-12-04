@@ -155,9 +155,9 @@ public struct SearchPlan:Sendable {
     public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil)throws {
         try self.init(source:source,keyword:keyword,page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:nil)
     }
-    /// Explicit opt-in for whole-script search URL rules. No JS network, files,
-    /// credentials or persistent variables; result passes existing request checks.
-    public static func prepare(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,allowScript:Bool=false)async throws->SearchPlan {
+    /// Explicit opt-in for whole-script search URL rules. Network and variable
+    /// persistence have separate grants; result passes existing request checks.
+    public static func prepare(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,allowScript:Bool=false,transport:(any BookPageTransport)?=nil)async throws->SearchPlan {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let permission=permission.grantingScript(allowScript)
         guard let raw=source.fields["searchUrl"]?.string else {throw SearchFailure.unsupported}
@@ -169,16 +169,14 @@ public struct SearchPlan:Sendable {
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,keyword.utf8.count<=512,(1...100).contains(page)
         else{throw SearchFailure.permission}
-        let library=try InlineSourceLibrary.resolve(source)
-        let context=SourceScriptContext(key:keyword,page:page,source:source.fields,baseURL:base)
-        let value=try await permission.scriptSession(source:source).evaluate(trimmed,context:context,library:library)
-        guard let resolved=value.string,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
+        let values=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(trimmed,in:"",baseURL:base,key:keyword,page:page)
+        guard values.count==1,let resolved=values.first,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
         try Task.checkCancellation()
         return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:resolved,approvedCategories:nil)
     }
-    public static func prepareDiscovery(source:SourceDocument,category:ExploreCategory,page:Int=1,permission:SearchPermission,allowScript:Bool=false)async throws->SearchPlan {
+    public static func prepareDiscovery(source:SourceDocument,category:ExploreCategory,page:Int=1,permission:SearchPermission,allowScript:Bool=false,transport:(any BookPageTransport)?=nil)async throws->SearchPlan {
         let permission=permission.grantingScript(allowScript)
-        let categories=try await ExploreCategory.prepare(source,permission:permission,allowScript:permission.allowScript)
+        let categories=try await ExploreCategory.prepare(source,permission:permission,allowScript:permission.allowScript,transport:transport)
         return try SearchPlan(source:source,keyword:"",page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:categories)
     }
     private init(source:SourceDocument,keyword:String,page:Int,permission:SearchPermission,category:ExploreCategory?,resolvedSearch:String?,approvedCategories:[ExploreCategory]?)throws {
@@ -247,11 +245,11 @@ public struct SearchPlan:Sendable {
         if reverse{results.reverse()}
         return results
     }
-    public func parseOnline(_ response:SourceResponse)async throws->[SearchHit] {
+    public func parseOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->[SearchHit] {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let html=try response.text()
         guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
-        let engine=OnlineRuleSession(source:source,permission:permission)
+        let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
         let nodes=try await engine.elements(rules["bookList"]!,in:html,baseURL:response.url,key:keyword,page:page)
         guard nodes.count<=200 else { throw SearchFailure.limit }
         var results:[SearchHit]=[],seen=Set<String>()

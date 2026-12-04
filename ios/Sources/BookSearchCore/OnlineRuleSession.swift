@@ -5,17 +5,23 @@ import SigmaCore
 import RuleEngine
 import ScriptContextCore
 import NetworkCore
+import ScriptNetworkCore
+import JavaScriptRuntime
 
 /// A bounded rule execution scope for a single response. Script fields require
-/// explicit permission; no network bridge, persisted state, or host objects.
+/// explicit permission; optional anonymous network and persisted state are separately granted.
 public actor OnlineRuleSession {
     private let source:SourceDocument
     private let permission:SearchPermission
     private let session:SourceScriptSession
     private let started=DispatchTime.now().uptimeNanoseconds
     private var remaining=1600
-    public init(source:SourceDocument,permission:SearchPermission){
-        self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source)
+    private var active=false
+    private let transport:(any BookPageTransport)?
+    private var library:String?
+    private var network:SourceScriptNetwork?
+    public init(source:SourceDocument,permission:SearchPermission,transport:(any BookPageTransport)?=nil){
+        self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source);self.transport=transport
     }
     public static func isScript(_ rule:String)->Bool{
         let value=rule.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
@@ -36,17 +42,26 @@ public actor OnlineRuleSession {
     }
     private func evaluate(_ rule:String,in input:String,list:Bool,baseURL:URL?,resolveURLs:Bool,key:String,page:Int,book:[String:JSONValue]?,chapter:[String:JSONValue]?)async throws->[String]{
         try Task.checkCancellation()
+        guard !active else{throw SearchFailure.limit}
+        active=true;defer{active=false}
         guard source.enabled,source.id==permission.sourceID,let sourceURL=URL(string:source.url),HTTPSOrigin(sourceURL)==permission.origin,
               baseURL.map({permission.origin.allows($0)}) ?? true,input.utf8.count<=512*1024 else{throw SearchFailure.permission}
         try Self.validate(rule,list:list,permission:permission)
         guard Self.isScript(rule) else{
             return list ? try RuleEngine().elements(rule,in:input) : try RuleEngine().strings(rule,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
         }
-        let library=try InlineSourceLibrary.resolve(source)
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
+        if library==nil{
+            library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)
+        }
+        if permission.allowScriptNetwork,network==nil{
+            guard let transport,!permission.allowLogin else{throw SearchFailure.permission}
+            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[sourceURL],allowPOST:permission.allowPOST,maxRequests:6),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:baseURL ?? sourceURL)
+        }
         guard remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         remaining-=1
         let context=SourceScriptContext(result:.string(input),key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:.string(input))
-        let value=try await session.evaluate(rule,context:context,library:library)
+        let value=try await session.evaluate(rule,context:context,library:library ?? "",limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
         try Task.checkCancellation()
         guard DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         let items:[JSONValue]

@@ -80,12 +80,12 @@ public struct ChapterContentPlan:Sendable {
         let next=Self.canonical(url)
         return boundaries.contains(next) ? nil:next
     }
-    public func nextPageOnline(_ response:SourceResponse)async throws->URL?{
+    public func nextPageOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->URL?{
         guard let nextRule else{return nil}
         guard permission.origin.allows(response.url),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let raw=try response.text()
         guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
-        let links=try await OnlineRuleSession(source:source,permission:permission).strings(nextRule,in:raw,baseURL:response.url,book:bookFields,chapter:chapter.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        let links=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(nextRule,in:raw,baseURL:response.url,book:bookFields,chapter:chapter.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         guard links.count<=1 else{throw SearchFailure.unsupported}
         guard let link=links.first else{return nil}
         guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
@@ -118,12 +118,12 @@ public struct ChapterContentPlan:Sendable {
         let resolvedTitle=try title.map{try extract($0)} ?? chapter.title
         return ChapterContent(title:String((resolvedTitle.isEmpty ? chapter.title:resolvedTitle).prefix(1024)),text:text)
     }
-    public func parseOnline(_ response:SourceResponse)async throws->ChapterContent {
+    public func parseOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->ChapterContent {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
         guard input.utf8.count<=512*1024 else{throw SearchFailure.limit}
-        let engine=OnlineRuleSession(source:source,permission:permission)
+        let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
         func extract(_ rule:String)async throws->String {
             try Task.checkCancellation()
             let result=try await engine.strings(rule,in:input,baseURL:response.url,book:bookFields,chapter:chapter.fields).joined(separator:"\n\n")
@@ -175,18 +175,18 @@ public struct ChapterLoader:Sendable {
     private let cache:ChapterCache
     public init(transport:any BookPageTransport,cache:ChapterCache){self.transport=transport;self.cache=cache}
     public func cached(_ plan:ChapterContentPlan)async throws->ChapterContent?{
-        guard !plan.permission.allowLogin else{return nil}
+        guard !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil else{return nil}
         return try await cache.read(plan.cacheKey)
     }
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
-        if !plan.permission.allowLogin,!refresh,let value=try await cache.read(plan.cacheKey){return value}
+        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil,!refresh,let value=try await cache.read(plan.cacheKey){return value}
         if MainSourceEngine.isMain(plan.source){
             let text=try await MainSourceEngine.content(source:plan.source,book:plan.bookFields,chapter:plan.chapter,nextChapterURL:plan.nextChapterURL,permission:plan.permission,transport:transport)
             let result=ChapterContent(title:plan.chapter.title,text:PlainChapterText.normalize(text))
             try Task.checkCancellation()
             guard !result.text.isEmpty else{throw SearchFailure.invalidResponse}
-            if !plan.permission.allowLogin{try await cache.write(result,key:plan.cacheKey)}
+            if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil{try await cache.write(result,key:plan.cacheKey)}
             return result
         }
         var request=plan.request,visited=Set<URL>(),parts:[String]=[],title=""
@@ -200,17 +200,17 @@ public struct ChapterLoader:Sendable {
             guard !plan.isOtherChapter(response.url) else{throw SearchFailure.invalidResponse}
             let actual=ChapterContentPlan.canonical(response.url)
             if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
-            let value=try await plan.parseOnline(response)
+            let value=try await plan.parseOnline(response,transport:transport)
             if parts.isEmpty{title=value.title}
             guard !parts.contains(value.text) else{throw SearchFailure.invalidResponse}
             total+=value.text.utf8.count+2
             guard total<=512*1024 else{throw SearchFailure.limit}
             parts.append(value.text)
-            guard let next=try await plan.nextPageOnline(response) else{
+            guard let next=try await plan.nextPageOnline(response,transport:transport) else{
                 let result=ChapterContent(title:title,text:parts.joined(separator:"\n\n"))
                 try Task.checkCancellation()
                 // Authenticated responses must never populate the anonymous cache.
-                if !plan.permission.allowLogin{try await cache.write(result,key:plan.cacheKey)}
+                if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil{try await cache.write(result,key:plan.cacheKey)}
                 return result
             }
             request=try StaticPageRequest.validate(SourceRequest(url:next),source:plan.source,permission:plan.permission)
