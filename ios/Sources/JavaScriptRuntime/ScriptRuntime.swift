@@ -152,7 +152,7 @@ public actor ScriptRuntime {
     for (const name of [...new Set([...names,...extra])]) Object.defineProperty(tools, name, {value:(...args)=>{
         const value=call(name,args);
         if (name==='ajaxAll') return value.map(wrap);
-        if (['connect','get','head','post'].includes(name)) return wrap(value);
+        if (['connect','head','post'].includes(name) || (name==='get' && args.length>=2)) return wrap(value);
         return value;
     },enumerable:true});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});

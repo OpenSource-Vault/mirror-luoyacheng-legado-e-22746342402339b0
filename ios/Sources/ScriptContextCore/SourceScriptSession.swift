@@ -70,11 +70,11 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
-        if !["get","put","getSourceVariable","putSourceVariable"].contains(name) {
+        if !["get","put","getSourceVariable","putSourceVariable"].contains(name) || (name=="get" && args.count>=2) {
             if let downstream,downstream.additionalMethods.contains(name) { return downstream.invoke(request,control:control) }
             return pure.invoke(request,control:control)
         }
-        guard let key=args.first?.string,!key.isEmpty,key.utf8.count<=256,!key.contains("\0") else { return ScriptEnvelope.fail("Invalid variable key") }
+        guard (name=="get" || name=="getSourceVariable" ? args.count==1 : args.count==2),let key=args.first?.string,!key.isEmpty,key.utf8.count<=256,!key.contains("\0") else { return ScriptEnvelope.fail("Invalid variable key") }
         lock.lock();defer{lock.unlock()}
         let bookID=context.book?["bookUrl"]?.string
         let chapterID=context.chapter?["url"]?.string.flatMap { url in

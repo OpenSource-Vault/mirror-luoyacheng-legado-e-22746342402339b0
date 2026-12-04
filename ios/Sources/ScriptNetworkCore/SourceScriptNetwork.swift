@@ -112,7 +112,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                 guard (2...3).contains(args.count),let body=args[1].string,body.utf8.count<=64*1024 else { throw ScriptNetworkError.invalid }
                 request=SourceRequest(url:resolved,method:method,headers:args.count==3 ? try headers(args[2]):[:],body:Data(body.utf8))
             } else {
-                guard (1...2).contains(args.count) else { throw ScriptNetworkError.invalid }
+                guard (1...2).contains(args.count),name != "get" || args.count==2 else { throw ScriptNetworkError.invalid }
                 request=SourceRequest(url:resolved,method:method,headers:args.count==2 ? try headers(args[1]):[:])
             }
         default:throw ScriptNetworkError.invalid

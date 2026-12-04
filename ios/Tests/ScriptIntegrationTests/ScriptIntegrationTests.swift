@@ -64,6 +64,13 @@ final class ScriptIntegrationTests:XCTestCase {
         }
         let count=await fixture.count();XCTAssertEqual(count,0)
     }
+    func testGetOverload() async throws {
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        let value=try await session.evaluate("java.put('x','saved');[java.get('x'),java.get('/a',{}).body()]",context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(value,.array([.string("saved"),.string("body:/a")]))
+        let count=await fixture.count();XCTAssertEqual(count,1)
+    }
     func testPOSTAndCancellation() async throws {
         let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:true),transport:fixture,baseURL:base)

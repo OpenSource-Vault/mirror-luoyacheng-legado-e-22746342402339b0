@@ -15,3 +15,5 @@
 
 ## 0.4.3/0.4.4
 新增 ScriptContextCore 和 ScriptNetworkCore，7 项集成测试，累计 52 项待 CI。变量按源实例隔离，书籍/章节分层，成功提交/失败回滚；持久化快照由宿主控制，未接数据库。jsLib 同次 eval，完整 Rhino 共享作用域及混合规则待补。网络默认关闭，宿主需显式批准 HTTPS origin，POST 单独授权；禁止任意敏感请求头、跨源重定向、跳过限流，单次预算和响应限制。ajaxAll 顺序执行，connect/get/head/post 返回简化响应对象；cookie 仅可由宿主启用独立会话自动携带，getCookie 与登录待 0.4.5。未接自动书源执行、真实网站、完整 DNS/IP 防护或全局限流注册器。模拟网络测试不代表真实网络验收。
+
+第一轮 CI [47318151787](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47318151787)：52 项，5 个断言/异常失败，集中在 java.get 同名重载。已按原版签名区分单参数变量读取与双参数 HTTP GET，响应包装同步调整；新增重载集成用例。53 项待新 CI。
