@@ -80,10 +80,15 @@ public struct RuleEngine: Sendable {
     public func elements(_ rule: String, in input: String) throws -> [String] {
         guard rule.utf8.count <= 8192, input.utf8.count <= 2 * 1024 * 1024 else { throw RuleError.limitExceeded }
         let (mode, expression) = identify(rule, mode: .automatic, input: input)
-        if mode == .css { return try strings("@CSS:" + expression + "@outerHtml", in: input) }
+        if mode == .css {
+            let parts = try RuleSyntax.split(expression, tokens: ["&&","||","%%"])
+            let selector = parts.parts.map { $0 + "@outerHtml" }.joined(separator: parts.separator ?? "")
+            return try strings("@CSS:" + selector, in: input)
+        }
         if mode == .jsonPath { return try strings(rule, in: input) }
         if mode == .xpath {
             guard !expression.contains("&&"), !expression.contains("||"), !expression.contains("%%") else { throw RuleError.unsupported("XPath 节点组合") }
+            guard !input.lowercased().contains("<!doctype"), !input.lowercased().contains("<!entity") else { throw RuleError.unsupported("XML DTD") }
             let doc = try Kanna.HTML(html: input, encoding: .utf8, option: .htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
             guard case .NodeSet(let nodes) = doc.xpath(expression) else { return [] }
             guard nodes.count <= 10000 else { throw RuleError.limitExceeded }

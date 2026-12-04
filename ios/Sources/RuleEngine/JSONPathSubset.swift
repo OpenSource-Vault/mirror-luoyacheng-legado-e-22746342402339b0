@@ -96,10 +96,10 @@ enum JSONPathSubset {
             let parts = try predicateParts(text, operator: op)
             if parts.count > 1 {
                 if op == "||" {
-                    for part in parts where try matches(part, item: item, depth: depth+1) { return true }
+                    for part in parts { if try matches(part, item: item, depth: depth+1) { return true } }
                     return false
                 }
-                for part in parts { if try !matches(part, item: item, depth: depth+1) { return false } }
+                for part in parts { if try matches(part, item: item, depth: depth+1) == false { return false } }
                 return true
             }
         }
@@ -184,7 +184,7 @@ enum JSONPathSubset {
                 let recursive = remaining.first == "."
                 if recursive { remaining = remaining.dropFirst() }
                 let key = remaining.prefix { $0 != "." && $0 != "[" }
-                guard !key.isEmpty, !key.contains("]"), !key.contains("?"), !key.contains("(") else { throw RuleError.unsupported(String(remaining)) }
+                guard !key.isEmpty, !key.contains("]"), !key.contains("?"), !key.contains("("), !key.contains(where: { $0.isWhitespace || "=<>!~/".contains($0) }) else { throw RuleError.unsupported(String(remaining)) }
                 if recursive { steps.append(.recursive(key == "*" ? nil : String(key))) }
                 else { steps.append(key == "*" ? .wildcard : .key(String(key))) }
                 remaining = remaining.dropFirst(key.count)
