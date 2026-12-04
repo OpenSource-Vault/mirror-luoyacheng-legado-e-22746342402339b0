@@ -441,6 +441,25 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    /// Apply one group to all selected records in a single transaction.
+    /// Keep titles, sources, progress and every unknown field intact.
+    public func moveShelf(ids:Set<String>,group:String)throws{
+        guard !ids.isEmpty,ids.count<=4096,group.utf8.count<=256 else{throw StorageError("Invalid shelf group selection")}
+        let group=group.trimmingCharacters(in:.whitespacesAndNewlines)
+        try withDatabase{db in try transaction(db){
+            for id in ids.sorted(){
+                let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+                }
+                guard let current else{throw ReadingStateError.conflict}
+                var fields=current.fields;fields["readerShelfGroup"] = .string(group)
+                try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                    try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                }
+            }
+        }}
+    }
     public func deleteShelf(ids:Set<String>)throws{
         guard !ids.isEmpty else{return}
         try withDatabase{db in try transaction(db){
@@ -619,6 +638,7 @@ public actor SourceRepository {
     public func clearOffline(bookID:String,removeContent:Bool)throws{try store.clearOffline(bookID:bookID,removeContent:removeContent)}
     public func editShelf(bookID:String,title:String,author:String,group:String)throws{try store.editShelf(bookID:bookID,title:title,author:author,group:group)}
     public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}
+    public func moveShelf(ids:Set<String>,group:String)throws{try store.moveShelf(ids:ids,group:group)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}

@@ -28,6 +28,9 @@ import CryptoKit
     @State private var textToolsSheet=false
     @State private var autoReading=false
     @State private var bookmarkNote=""
+    @State private var editingBookmark:UUID?
+    @State private var editingNote=""
+    @State private var noteEditor=false
     @State private var currentBook:LibraryRecord?
     @State private var saveTask:Task<LibraryRecord?,Never>?
     @State private var anchor=0
@@ -134,10 +137,19 @@ import CryptoKit
         .sheet(isPresented:$directory){NavigationStack{List{
             Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
-                    .swipeActions{Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}}
+                    .swipeActions{
+                        Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}
+                        Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
+                    }
             }}
             Section("章节目录"){ForEach(chapters,id:\.url){item in Button(item.title){jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}.disabled(work != nil)}}
-        }.navigationTitle("目录与书签").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}}}
+        }.navigationTitle("目录与书签").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
+            .alert("编辑书签备注",isPresented:$noteEditor){
+                TextField("备注",text:$editingNote)
+                Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
+                Button("取消",role:.cancel){editingBookmark=nil}
+            }
+        }}
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
             Button("加载静态规则"){loadNetwork()}

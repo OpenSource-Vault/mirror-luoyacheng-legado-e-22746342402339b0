@@ -138,6 +138,8 @@ import LocalBookCore
     @State private var selection=Set<String>()
     @State private var selecting=false
     @State private var deleting=false
+    @State private var moving=false
+    @State private var targetGroup=""
     @State private var editing:LibraryRecord?
     @State private var jobs:[OfflineJob]=[]
     private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:sort)}
@@ -153,6 +155,11 @@ import LocalBookCore
             .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
                 Button("删除",role:.destructive){deleteSelected()}
             }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
+            .alert("批量移动分组",isPresented:$moving){
+                TextField("分组名称（留空为未分组）",text:$targetGroup)
+                Button("移动"){moveSelected()}
+                Button("取消",role:.cancel){}
+            }message:{Text("仅修改所选书籍的分组，不改变进度和缓存。")}
             .onAppear{Task{await reload()}}
             .refreshable{await reload()}
     }
@@ -178,7 +185,12 @@ import LocalBookCore
                 Text("最近阅读").tag(ShelfSort.recent)
             }
             if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){jobList}}
-            if selecting{Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)}
+            if selecting{
+                Button("选择当前列表"){selection.formUnion(visible.map(\.id))}
+                Button("清空选择"){selection.removeAll()}.disabled(selection.isEmpty)
+                Button("移动所选 \(selection.count) 本到分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
+                Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)
+            }
         }
     }
     private var jobList:some View{
@@ -218,6 +230,13 @@ import LocalBookCore
             if book.isVideo{Text("视频").font(.caption)}
             Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
             if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}
+        }
+    }
+    private func moveSelected(){
+        let ids=selection,target=targetGroup
+        Task{@MainActor in
+            do{try await repository.moveShelf(ids:ids,group:target);selection.removeAll();await reload()}
+            catch{self.error="批量移动失败，未修改分组"}
         }
     }
     private func deleteSelected(){

@@ -26,7 +26,7 @@ public struct ReadingBookmark:Codable,Equatable,Sendable,Identifiable {
         self.id=id;self.position=position;self.note=note;self.created=created
     }
 }
-public enum BookmarkChange:Sendable {case add(ReadingBookmark),remove(UUID)}
+public enum BookmarkChange:Sendable {case add(ReadingBookmark),remove(UUID),editNote(UUID,String)}
 public enum ReadingStateError:Error {case invalid,limit,conflict}
 extension LibraryRecord {
     public var readingPosition:ReadingPosition? {
@@ -57,6 +57,11 @@ extension LibraryRecord {
                 guard value.position.valid,value.note.utf8.count<=2048 else{throw ReadingStateError.invalid}
                 if !items.contains(where:{$0.id==value.id}){items.append(value)}
             case .remove(let id):items.removeAll{$0.id==id}
+            case .editNote(let id,let note):
+                guard note.utf8.count<=2048 else{throw ReadingStateError.invalid}
+                guard let index=items.firstIndex(where:{$0.id==id}) else{throw ReadingStateError.conflict}
+                let previous=items[index]
+                items[index]=ReadingBookmark(id:previous.id,position:previous.position,note:note,created:previous.created)
             }
             guard items.count<=500 else{throw ReadingStateError.limit}
             next["readerBookmarks"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(items))

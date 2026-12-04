@@ -4,6 +4,26 @@ import SigmaCore
 import StorageCore
 
 final class BookShelfTests:XCTestCase {
+    func testBatchGroupMoveRollsBackAndPreservesFields()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        for id in ["a","b"]{
+            let book=LibraryRecord(fields:["bookUrl":.string(id),"name":.string(id),"unknown":.string("keep"),"durChapterPos":.integer(10)])
+            let chapter=ChapterRecord(fields:["bookUrl":.string(id),"url":.string("chapter-"+id),"index":.integer(0)])
+            try store.addBookWithChapters(book,chapters:[chapter])
+        }
+        XCTAssertThrowsError(try store.moveShelf(ids:["a","z"],group:"新组"))
+        XCTAssertEqual(try store.book(id:"a")?.shelfGroup,"")
+        try store.moveShelf(ids:["a","b"],group:" 新组 ")
+        for id in ["a","b"]{
+            let book=try XCTUnwrap(store.book(id:id))
+            XCTAssertEqual(book.shelfGroup,"新组");XCTAssertEqual(book.fields["unknown"],.string("keep"));XCTAssertEqual(book.characterOffset,10)
+            XCTAssertEqual(try store.chapters(bookID:id).count,1)
+        }
+        try store.moveShelf(ids:["a"],group:"")
+        XCTAssertEqual(try store.book(id:"a")?.shelfGroup,"")
+    }
     func testAtomicInsertAndNoOverwrite()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
