@@ -46,7 +46,7 @@ struct RootView: View {
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
                     Section("缓存") { Button("清除正文缓存",role:.destructive){clearCacheConfirm=true} }
-                    Section("关于") { LabeledContent("阅读", value: "0.6.2 · 原生阅读开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.6.4 · 阅读设置与进度开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

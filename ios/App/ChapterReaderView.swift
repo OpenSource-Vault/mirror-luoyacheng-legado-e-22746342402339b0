@@ -7,6 +7,8 @@ import NetworkCore
 import BookSearchCore
 import ContentCore
 import TypographyCore
+import StorageCore
+import CryptoKit
 
 @MainActor struct ChapterReaderView:View {
     let book:LibraryRecord
@@ -15,6 +17,21 @@ import TypographyCore
     let source:SourceDocument
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    let repository:SourceRepository
+    var resume:Bool=false
+    @AppStorage("reader.preferences.v1") private var preferenceData=Data()
+    @State private var preferences=ReadingPreferences()
+    @State private var settings=false
+    @State private var directory=false
+    @State private var bookmarkSheet=false
+    @State private var bookmarkNote=""
+    @State private var currentBook:LibraryRecord?
+    @State private var saveTask:Task<LibraryRecord?,Never>?
+    @State private var anchor=0
+    @State private var expectedDigest:String?
+    @State private var digest:String?
+    @State private var saveError=""
+    @State private var initialized=false
     @State private var position=0
     @State private var content:ChapterContent?
     @State private var work:Task<Void,Never>?
@@ -26,6 +43,7 @@ import TypographyCore
     @State private var size=CGSize.zero
     @State private var rendered:NSAttributedString?
     @Environment(\.colorScheme) private var scheme
+    private var palette:(background:CGColor,foreground:CGColor){preferences.palette(dark:scheme == .dark)}
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         VStack(spacing:12){
@@ -65,14 +83,44 @@ import TypographyCore
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }
-            if !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(.secondary)}
-        }.padding().navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+            if !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
+            if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
+        }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+            Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            Button("章节目录",systemImage:"list.bullet"){directory=true}
+            Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
+            Button("查看书签",systemImage:"bookmarks"){directory=true}
+        }label:{Image(systemName:"ellipsis.circle")}}}
+        .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$directory){NavigationStack{List{
+            Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
+                Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}}.disabled(work != nil)
+                    .swipeActions{Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}}
+            }}
+            Section("章节目录"){ForEach(chapters,id:\.url){item in Button(item.title){jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}.disabled(work != nil)}}
+        }.navigationTitle("目录与书签").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}}}
+        .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
             Button("加载"){loadNetwork()}
         }message:{Text("仅使用已支持的同源静态规则，不访问付费章节，不执行脚本。")}
         .task{
+            guard !initialized else{return};initialized=true
+            preferences=ReadingPreferences.decode(preferenceData)
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
+            do{
+                currentBook=try await repository.libraryBook(id:book.id)
+                if resume,let saved=currentBook?.readingPosition,let index=chapters.firstIndex(where:{$0.url==saved.chapterURL && $0.index==saved.chapterIndex}){
+                    position=index;anchor=saved.offset;expectedDigest=saved.contentDigest
+                }else if resume,let saved=currentBook,let index=chapters.firstIndex(where:{$0.index==saved.chapterIndex}){
+                    position=index;anchor=max(0,saved.characterOffset)
+                }
+            }catch{saveError="读取进度失败"}
             readCache()
+        }
+        .onChange(of:preferences){_,value in
+            if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
+            rebuild()
         }
         .onChange(of:scheme){_,_ in rebuild()}
         .onDisappear{work?.cancel()}
@@ -88,7 +136,7 @@ import TypographyCore
                 let plan=try plan()
                 content=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
                 message=content==nil ? "请确认后加载正文":"已读取本地缓存"
-                rebuild()
+                acceptContent()
             }catch{message="当前章节规则暂不支持"}
         }
     }
@@ -98,13 +146,14 @@ import TypographyCore
             defer{work=nil}
             do{
                 content=try await ChapterLoader(transport:transport,cache:cache).load(plan(),refresh:force)
-                page=0;message="";rebuild()
+                message="";acceptContent()
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
         }
     }
     private func changeChapter(_ delta:Int){
         guard chapters.indices.contains(position+delta),work==nil else{return}
-        position+=delta;content=nil;pages=[];rendered=nil;page=0;message="";readCache()
+        let target=chapters[position+delta]
+        jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
     }
     private func updateSize(_ value:CGSize){
         guard value != size else{return}
@@ -112,17 +161,48 @@ import TypographyCore
     }
     private func rebuild(){
         guard let content,size.width>=64,size.height>=64 else{return}
-        let offset=pages.indices.contains(page) ? pages[page].location:0
-        let color=CGColor(gray:scheme == .dark ? 0.92:0.12,alpha:1)
-        let text=Paginator.attributed(content.text,color:color)
+        let prefs=preferences.validated
+        let text=Paginator.attributed(content.text,fontName:prefs.font.postScriptName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground)
         do{
             pages=try Paginator.pages(text,size:size);rendered=text
-            page=Paginator.pageIndex(for:offset,in:pages)
+            page=Paginator.pageIndex(for:anchor,in:pages)
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
         guard pages.indices.contains(page+delta) else{return}
-        page+=delta
+        page+=delta;anchor=pages[page].location
+        if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private var currentPosition:ReadingPosition?{
+        guard let chapter,let digest,content != nil else{return nil}
+        return ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:anchor,contentDigest:digest)
+    }
+    private func acceptContent(){
+        guard let content else{return}
+        let next=SHA256.hash(data:Data(content.text.utf8)).map{String(format:"%02x",$0)}.joined()
+        if let old=expectedDigest ?? digest,old != next{anchor=0;message="正文已变化，从章节开头恢复"}
+        digest=next;expectedDigest=nil
+        let ns=content.text as NSString
+        anchor=min(max(0,anchor),max(0,ns.length-1))
+        if ns.length>0{anchor=ns.rangeOfComposedCharacterSequence(at:anchor).location}
+        rebuild()
+        if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private func jump(to target:ReadingPosition){
+        guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL && $0.index==target.chapterIndex}) else{return}
+        position=index;content=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+    }
+    private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
+        guard let baseline=currentBook else{return}
+        let previous=saveTask
+        saveTask=Task{@MainActor in
+            let expected:LibraryRecord
+            if let previous{guard let value=await previous.value else{return nil};expected=value}else{expected=baseline}
+            do{
+                let updated=try await repository.updateReading(expected:expected,position:position,bookmark:bookmark)
+                currentBook=updated;saveError="";return updated
+            }catch{saveError="进度或书签保存冲突，请重新打开阅读器";return nil}
+        }
     }
 }
 private struct PageSurface:UIViewRepresentable{

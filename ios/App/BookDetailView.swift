@@ -147,11 +147,14 @@ import ContentCore
     @State private var error=""
     var body:some View {
         List {
+            if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
+                NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
+            }
             NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:book)}
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in
                 if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
-                    NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache)}label:{Text(chapter.title)}
+                    NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
                 }else{Text(chapter.title).foregroundStyle(.secondary)}
             }
         }.navigationTitle(book.title).task{

@@ -12,12 +12,18 @@ public enum PaginationError:Error {case invalidSize,limit,noProgress}
 /// Core Text is used for both measurement and drawing. Positions are UTF-16,
 /// independent of page size. No arbitrary substring splitting inside graphemes.
 public enum Paginator {
-    public static func attributed(_ text:String,fontName:String="PingFangSC-Regular",fontSize:CGFloat=20,lineSpacing:CGFloat=8,color:CGColor=CGColor(gray:0,alpha:1))->NSAttributedString{
+    public static func attributed(_ text:String,fontName:String="PingFangSC-Regular",fontSize:CGFloat=20,lineSpacing:CGFloat=8,paragraphSpacing:CGFloat=0,color:CGColor=CGColor(gray:0,alpha:1))->NSAttributedString{
         let font=CTFontCreateWithName(fontName as CFString,max(12,min(40,fontSize)),nil)
         var spacing=max(0,min(24,lineSpacing))
-        let style=withUnsafePointer(to:&spacing){pointer in
-            var setting=CTParagraphStyleSetting(spec:.lineSpacingAdjustment,valueSize:MemoryLayout<CGFloat>.size,value:pointer)
-            return CTParagraphStyleCreate(&setting,1)
+        var paragraph=max(0,min(24,paragraphSpacing))
+        let style=withUnsafePointer(to:&spacing){line in
+            withUnsafePointer(to:&paragraph){para in
+                var settings=[
+                    CTParagraphStyleSetting(spec:.lineSpacingAdjustment,valueSize:MemoryLayout<CGFloat>.size,value:line),
+                    CTParagraphStyleSetting(spec:.paragraphSpacing,valueSize:MemoryLayout<CGFloat>.size,value:para)
+                ]
+                return CTParagraphStyleCreate(&settings,settings.count)
+            }
         }
         return NSAttributedString(string:text,attributes:[
             NSAttributedString.Key(kCTFontAttributeName as String):font,

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+
+public struct ReadingPosition: Codable, Equatable, Sendable {
+    public let chapterURL:String
+    public let chapterIndex:Int
+    public let chapterTitle:String
+    public let offset:Int
+    public let contentDigest:String?
+    public init(chapterURL:String,chapterIndex:Int,chapterTitle:String,offset:Int,contentDigest:String?=nil) {
+        self.chapterURL=chapterURL;self.chapterIndex=chapterIndex;self.chapterTitle=chapterTitle
+        self.offset=offset;self.contentDigest=contentDigest
+    }
+    public var valid:Bool {
+        !chapterURL.isEmpty && chapterURL.utf8.count<=8192 && !chapterURL.contains("\0") &&
+        chapterIndex>=0 && (0...524288).contains(offset) && chapterTitle.utf8.count<=8192 &&
+        (contentDigest.map{$0.utf8.count==64 && $0.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}} ?? true)
+    }
+}
+public struct ReadingBookmark:Codable,Equatable,Sendable,Identifiable {
+    public let id:UUID
+    public let position:ReadingPosition
+    public let note:String
+    public let created:Date
+    public init(id:UUID=UUID(),position:ReadingPosition,note:String="",created:Date=Date()){
+        self.id=id;self.position=position;self.note=note;self.created=created
+    }
+}
+public enum BookmarkChange:Sendable {case add(ReadingBookmark),remove(UUID)}
+public enum ReadingStateError:Error {case invalid,limit,conflict}
+extension LibraryRecord {
+    public var readingPosition:ReadingPosition? {
+        guard let url=fields["readerChapterURL"]?.string,!url.isEmpty else{return nil}
+        let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string)
+        return value.valid ? value:nil
+    }
+    public var readingBookmarks:[ReadingBookmark] {
+        guard let raw=fields["readerBookmarks"],let data=try? JSONEncoder().encode(raw),
+              let values=try? JSONDecoder().decode([ReadingBookmark].self,from:data) else{return []}
+        return values
+    }
+    public func updatingReading(position:ReadingPosition?=nil,bookmark:BookmarkChange?=nil)throws->LibraryRecord{
+        var next=fields
+        if let position {
+            guard position.valid else{throw ReadingStateError.invalid}
+            next["readerChapterURL"] = .string(position.chapterURL)
+            next["durChapterIndex"] = .integer(Int64(position.chapterIndex))
+            next["durChapterTitle"] = .string(position.chapterTitle)
+            next["durChapterPos"] = .integer(Int64(position.offset))
+            next["readerContentDigest"] = position.contentDigest.map{.string($0)}
+            next["durChapterTime"] = .integer(Int64(Date().timeIntervalSince1970*1000))
+        }
+        if let bookmark{
+            var items=readingBookmarks
+            switch bookmark {
+            case .add(let value):
+                guard value.position.valid,value.note.utf8.count<=2048 else{throw ReadingStateError.invalid}
+                if !items.contains(where:{$0.id==value.id}){items.append(value)}
+            case .remove(let id):items.removeAll{$0.id==id}
+            }
+            guard items.count<=500 else{throw ReadingStateError.limit}
+            next["readerBookmarks"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(items))
+        }
+        return LibraryRecord(fields:next)
+    }
+}

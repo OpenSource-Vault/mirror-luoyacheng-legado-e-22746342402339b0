@@ -74,6 +74,16 @@ public enum SourceSwitch {
         fields["readerPreviousPosition"] = .object(["bookUrl":.string(previous.id),"origin":.string(previous.origin ?? ""),
             "chapterIndex":.integer(Int64(previous.chapterIndex)),"characterOffset":.integer(Int64(previous.characterOffset)),
             "chapterTitle":previous.fields["durChapterTitle"] ?? .null])
+        // Preserve old bookmarks as an inert source-specific archive; do not map them to unrelated text.
+        if let archive=previous.fields["readerArchivedBookmarks"]{fields["readerArchivedBookmarks"]=archive}
+        if !previous.readingBookmarks.isEmpty {
+            var entries:[JSONValue]=[]
+            if case .array(let old)=fields["readerArchivedBookmarks"]{entries=old}
+            entries.append(.object(["bookUrl":.string(previous.id),"origin":.string(previous.origin ?? ""),"bookmarks":previous.fields["readerBookmarks"] ?? .array([])]))
+            guard entries.count<=32 else{throw SearchFailure.limit}
+            fields["readerArchivedBookmarks"] = .array(entries)
+        }
+        fields["readerChapterURL"] = .string(chapter.url)
         fields["durChapterIndex"] = .integer(Int64(chapter.index))
         fields["durChapterTitle"] = .string(chapter.title)
         fields["durChapterPos"] = .integer(0)
