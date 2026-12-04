@@ -809,3 +809,40 @@ extension SourceRepository{
     public func restoreBackup(_ data:Data,preview:BackupPreview)throws->[SourceDocument]{try store.restoreBackup(data,preview:preview)}
     public func safetyBackup()throws->Data{try store.safetyBackup()}
 }
+
+
+public struct StorageUsage:Sendable{
+    public let books:Int
+    public let localBodies:Int
+    public let offlineBodies:Int
+    public let jobs:Int
+    public let localBytes:Int64
+    public let imageBytes:Int64
+    public let offlineBytes:Int64
+    public let feedBytes:Int64
+    public let databaseBytes:Int64
+}
+extension SQLiteSourceStore{
+    public func storageUsage()throws->StorageUsage{
+        try withDatabase{db in try transaction(db){
+            func countAndBytes(_ table:BackupTable)throws->(Int,Int64){
+                try statement(db,"SELECT COUNT(*),COALESCE(SUM(length(payload)),0) FROM \(table.rawValue)"){stmt in
+                    guard sqlite3_step(stmt)==SQLITE_ROW else{throw failure(db)}
+                    return (Int(sqlite3_column_int64(stmt,0)),sqlite3_column_int64(stmt,1))
+                }
+            }
+            let local=try countAndBytes(.local_chapter_text),images=try countAndBytes(.local_book_assets)
+            let offline=try countAndBytes(.offline_chapters),feed=try countAndBytes(.rss_articles)
+            let books=try countAndBytes(.library_books),jobs=try countAndBytes(.offline_jobs)
+            let fm=FileManager.default
+            let disk=[file.path,file.path+"-wal",file.path+"-shm"].reduce(Int64(0)){sum,path in
+                let size=(try? fm.attributesOfItem(atPath:path)[.size] as? NSNumber) ?? nil
+                return sum+(size?.int64Value ?? 0)
+            }
+            return StorageUsage(books:books.0,localBodies:local.0,offlineBodies:offline.0,jobs:jobs.0,localBytes:local.1,imageBytes:images.1,offlineBytes:offline.1,feedBytes:feed.1,databaseBytes:disk)
+        }}
+    }
+}
+extension SourceRepository{
+    public func storageUsage()throws->StorageUsage{try store.storageUsage()}
+}

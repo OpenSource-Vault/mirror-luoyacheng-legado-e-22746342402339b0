@@ -22,7 +22,7 @@ import ComicCore
     @State private var confirm=false
     @State private var clearConfirm=false
     @State private var status=""
-    @State private var cache=ComicCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ComicCache-v1"))
+    @State private var cache=ComicCache.shared
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         VStack(spacing:8){

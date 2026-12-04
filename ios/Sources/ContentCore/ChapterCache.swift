@@ -52,6 +52,10 @@ public actor ChapterCache {
         let fm=FileManager.default
         guard fm.fileExists(atPath:folder.path) else{return}
         for url in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil) where url.pathExtension=="json"{
+            let key=url.deletingPathExtension().lastPathComponent
+            guard (try? location(key))==url else{continue}
+            let props=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+            guard props.isRegularFile==true,props.isSymbolicLink != true else{continue}
             try fm.removeItem(at:url)
         }
     }

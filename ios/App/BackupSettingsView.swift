@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import StorageCore
 import SourceCore
 import BackupCore
+import DiagnosticsCore
 
 private struct BackupFile:FileDocument{
     static var readableContentTypes:[UTType]{[.data]}
@@ -94,7 +95,7 @@ private struct BackupFile:FileDocument{
         guard !busy else{return};busy=true;message=""
         work=Task{@MainActor in
             defer{busy=false;work=nil}
-            do{try await operation()}catch is CancellationError{message="操作已取消"}catch{message=error.localizedDescription}
+            do{try await operation();await DiagnosticsJournal.shared.record(.backupOK)}catch is CancellationError{message="操作已取消";await DiagnosticsJournal.shared.record(.backupCancelled)}catch{message="备份操作失败，请检查文件、容量或服务器响应";await DiagnosticsJournal.shared.record(.backupFailed)}
         }
     }
     private func export()async throws{file=BackupFile(try await repository.exportBackup());exporting=true}
@@ -107,7 +108,7 @@ private struct BackupFile:FileDocument{
     private func restore()async throws{
         guard let data=pending,let preview else{throw BackupError.invalid}
         let updated=try await repository.restoreBackup(data,preview:preview)
-        pending=nil;self.preview=nil;onRestored(updated)
+        pending=nil;self.preview=nil;await DiagnosticsJournal.shared.record(.restoreOK);onRestored(updated)
     }
     private func upload()async throws{
         let target=try endpoint()

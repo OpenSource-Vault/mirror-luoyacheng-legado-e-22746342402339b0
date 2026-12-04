@@ -188,7 +188,7 @@ import LocalBookCore
             Button("导入 TXT"){importing=true}
             Button("导入 EPUB"){importingEPUB=true}
             Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}
-        }label:{Image(systemName:"plus")}
+        }label:{Image(systemName:"plus").accessibilityLabel("书架管理")}
     }
     @ViewBuilder private func shelfRow(_ book:LibraryRecord)->some View{
         if selecting{

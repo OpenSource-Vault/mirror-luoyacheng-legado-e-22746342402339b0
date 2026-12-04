@@ -4,6 +4,7 @@ import NetworkCore
 import BookSearchCore
 
 public actor ComicCache{
+    public static let shared=ComicCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ComicCache-v1"))
     private let folder:URL
     private let maxBytes:Int
     public init(folder:URL,maxBytes:Int=64*1024*1024){self.folder=folder;self.maxBytes=max(1024,min(maxBytes,128*1024*1024))}
@@ -35,7 +36,13 @@ public actor ComicCache{
     public func clear()throws{
         let fm=FileManager.default
         guard fm.fileExists(atPath:folder.path) else{return}
-        for url in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil) where url.pathExtension=="jpg"{try fm.removeItem(at:url)}
+        for url in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil) where url.pathExtension=="jpg"{
+            let key=url.deletingPathExtension().lastPathComponent
+            guard (try? file(key))==url else{continue}
+            let props=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+            guard props.isRegularFile==true,props.isSymbolicLink != true else{continue}
+            try fm.removeItem(at:url)
+        }
     }
 }
 public struct ComicLoader:Sendable{

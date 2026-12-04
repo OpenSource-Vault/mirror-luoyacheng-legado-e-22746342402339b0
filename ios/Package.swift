@@ -25,7 +25,8 @@ let package = Package(
         .library(name: "AudioCore", targets: ["AudioCore"]),
         .library(name: "VideoCore", targets: ["VideoCore"]),
         .library(name: "RSSCore", targets: ["RSSCore"]),
-        .library(name: "BackupCore", targets: ["BackupCore"])
+        .library(name: "BackupCore", targets: ["BackupCore"]),
+        .library(name: "DiagnosticsCore", targets: ["DiagnosticsCore"])
     ],
     dependencies: [.package(url: "https://github.com/tid-kijyun/Kanna.git", exact: "6.0.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.20"),
@@ -38,6 +39,8 @@ let package = Package(
         .target(name: "NetworkCore"),
         .target(name: "ContentCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine",.product(name: "Kanna",package:"Kanna")]),
         .target(name: "TypographyCore"),
+        .target(name: "DiagnosticsCore"),
+        .testTarget(name: "DiagnosticsCoreTests", dependencies: ["DiagnosticsCore","StorageCore","SigmaCore"]),
         .target(name: "BackupCore", dependencies: ["StorageCore","NetworkCore"]),
         .testTarget(name: "BackupCoreTests", dependencies: ["BackupCore","StorageCore","SigmaCore","SourceCore"]),
         .target(name: "RSSCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine","ContentCore"]),
