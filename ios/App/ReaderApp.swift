@@ -2,6 +2,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import SourceCore
+import StorageCore
 
 @main
 struct ReaderApp: App {
@@ -12,9 +13,9 @@ struct RootView: View {
     @State private var sources: [SourceDocument] = []
     @State private var importing = false
     @State private var status: String?
-    private var store: SourceStore {
+    private var store: SQLiteSourceStore {
         let folder = URL.applicationSupportDirectory.appendingPathComponent("Reader", isDirectory: true)
-        return SourceStore(file: folder.appendingPathComponent("sources.json"))
+        return SQLiteSourceStore(file: folder.appendingPathComponent("sources.sqlite"), legacyFile: folder.appendingPathComponent("sources.json"))
     }
     var body: some View {
         TabView {
@@ -38,7 +39,7 @@ struct RootView: View {
                         }
                         LabeledContent("订阅源", value: String(sources.filter { $0.kind == .rss }.count))
                     }
-                    Section("关于") { LabeledContent("阅读", value: "0.1.0 · 开发基础版"); Text("当前仅支持源文件导入和保存，不执行脚本。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.2.0 · 核心开发版"); Text("当前仅支持源文件导入和保存，不执行脚本。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
@@ -49,8 +50,7 @@ struct RootView: View {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let incoming = try SourceCodec.decode(Data(contentsOf: url))
-                let merged = SourceStore.merge(sources, incoming)
-                try store.save(merged)
+                let merged = try store.merge(incoming)
                 sources = merged
                 status = "已导入 \(incoming.count) 条源记录（相同地址及类型更新）。未验证可用性。"
             } catch { status = "导入失败：\(error.localizedDescription)" }
