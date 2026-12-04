@@ -39,6 +39,7 @@ import CryptoKit
     @State private var cleanup=CleanupPreferences()
     @State private var cleanupSheet=false
     @State private var reviewSheet=false
+    @State private var imageSheet=false
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
     @State private var refresh=false
@@ -84,7 +85,7 @@ import CryptoKit
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                else if !book.isLocalText{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text("本地阅读").font(.caption)}
+                else if !book.isLocalBook{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text("本地阅读").font(.caption)}
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }
@@ -94,13 +95,15 @@ import CryptoKit
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
-            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalText || work != nil)
+            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalBook || work != nil)
+            if let chapter,!chapter.localImageAssets.isEmpty { Button("章节插图",systemImage:"photo.on.rectangle"){imageSheet=true} }
             Button("章节目录",systemImage:"list.bullet"){directory=true}
             Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
             Button("查看书签",systemImage:"bookmarks"){directory=true}
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
+        .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
         .sheet(isPresented:$directory){NavigationStack{List{
             Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
@@ -152,7 +155,7 @@ import CryptoKit
             defer{work=nil}
             do{
                 let cached:ChapterContent?
-                if book.isLocalText {
+                if book.isLocalBook {
                     guard let chapter,let text=try await repository.localChapterText(bookID:book.id,url:chapter.url) else{throw SearchFailure.invalidResponse}
                     cached=ChapterContent(title:chapter.title,text:text)
                 }else{
@@ -161,9 +164,9 @@ import CryptoKit
                 }
                 try Task.checkCancellation()
                 originalContent=cached
-                message=cached==nil ? "请确认后加载正文":(book.isLocalText ? "":"已读取本地缓存")
+                message=cached==nil ? "请确认后加载正文":(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
-            }catch{message=book.isLocalText ? "本地章节读取失败":"当前章节规则暂不支持"}
+            }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
         }
     }
     private func loadNetwork(){
@@ -207,7 +210,7 @@ import CryptoKit
     }
     private func applyCleanup(){
         guard let originalContent else{return}
-        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? "本地 TXT")}
+        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? (book.isLocalEPUB ? "本地 EPUB":"本地 TXT"))}
         catch{content=originalContent;message="净化失败，已显示原文"}
         acceptContent()
     }

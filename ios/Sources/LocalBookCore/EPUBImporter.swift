@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import FoundationXML
+import CoreGraphics
+import ImageIO
+import CryptoKit
+import ZIPFoundation
+import Kanna
+import SigmaCore
+import StorageCore
+import ContentCore
+
+public enum EPUBError:Error,LocalizedError {
+    case invalid,limit,unsupported,path
+    public var errorDescription:String? {
+        switch self{case .invalid:return "EPUB 结构或校验无效";case .limit:return "EPUB 超过资源限制";case .unsupported:return "暂不支持此 EPUB 格式、加密或内容";case .path:return "EPUB 包内路径无效"}
+    }
+}
+public struct EPUBImport:Sendable{
+    public let book:LibraryRecord
+    public let chapters:[ChapterRecord]
+    public let bodies:[String:String]
+    public let assets:[String:Data]
+    public let skippedImages:Int
+}
+private final class XMLNode {
+    let name:String
+    let attrs:[String:String]
+    var own=""
+    var children:[XMLNode]=[]
+    init(_ name:String,_ attrs:[String:String]){self.name=name;self.attrs=attrs}
+    func all(_ name:String)->[XMLNode]{
+        (self.name==name ? [self]:[])+children.flatMap{$0.all(name)}
+    }
+    var text:String{(own+children.map(\.text).joined()).trimmingCharacters(in:.whitespacesAndNewlines)}
+}
+private final class XMLTree:NSObject,XMLParserDelegate{
+    var root:XMLNode?
+    var stack:[XMLNode]=[]
+    var count=0
+    var invalid=false
+    func parser(_ parser:XMLParser,didStartElement elementName:String,namespaceURI:String?,qualifiedName:String?,attributes attributeDict:[String:String]){
+        count+=1
+        guard stack.count<64,count<=20000 else{invalid=true;parser.abortParsing();return}
+        let node=XMLNode(elementName.split(separator:":").last.map(String.init) ?? elementName,attributeDict)
+        if let parent=stack.last{parent.children.append(node)}else{root=node}
+        stack.append(node)
+    }
+    func parser(_ parser:XMLParser,foundCharacters string:String){stack.last?.own+=string}
+    func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?){if !stack.isEmpty{stack.removeLast()}}
+    static func parse(_ bytes:Data)throws->XMLNode{
+        guard bytes.count<=2*1024*1024,let text=String(data:bytes,encoding:.utf8),!text.contains("\0"),
+              !text.uppercased().contains("<!DOCTYPE"),!text.uppercased().contains("<!ENTITY") else{throw EPUBError.unsupported}
+        let parser=XMLParser(data:bytes),delegate=XMLTree()
+        parser.shouldResolveExternalEntities=false
+        parser.shouldProcessNamespaces=false
+        parser.delegate=delegate
+        guard parser.parse(),!delegate.invalid,let root=delegate.root else{throw EPUBError.invalid}
+        return root
+    }
+}
+private final class EPUBArchive{
+    private let archive:Archive
+    private var entries:[String:Entry]=[:]
+    init(_ data:Data)throws{
+        guard !data.isEmpty,data.count<=32*1024*1024 else{throw EPUBError.limit}
+        archive=try Archive(data:data,accessMode:.read)
+        var count=0,total:UInt64=0
+        for entry in archive {
+            try Task.checkCancellation()
+            count+=1;guard count<=8192 else{throw EPUBError.limit}
+            if entry.type == .directory{continue}
+            guard entry.type == .file,Self.valid(entry.path),entries[entry.path]==nil else{throw EPUBError.path}
+            guard entry.uncompressedSize<=16*1024*1024,entry.uncompressedSize<=64*1024*1024-total else{throw EPUBError.limit}
+            total+=entry.uncompressedSize;entries[entry.path]=entry
+        }
+        guard entries["META-INF/encryption.xml"]==nil else{throw EPUBError.unsupported}
+    }
+    static func valid(_ path:String)->Bool{
+        !path.isEmpty && path.utf8.count<=2048 && !path.hasPrefix("/") && !path.contains("\\") && !path.contains(":") && !path.contains("\0") &&
+        path.split(separator:"/",omittingEmptySubsequences:false).allSatisfy{!$0.isEmpty && $0 != "." && $0 != ".."}
+    }
+    static func resolve(_ raw:String,relativeTo base:String)throws->String{
+        let href=String(raw.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false).first ?? "")
+        guard !href.isEmpty,let decoded=href.removingPercentEncoding,!decoded.hasPrefix("/"),!decoded.contains(":"),!decoded.contains("\\"),!decoded.contains("?"),!decoded.contains("\0") else{throw EPUBError.path}
+        var pieces=base.split(separator:"/").dropLast().map(String.init)
+        for part in decoded.split(separator:"/",omittingEmptySubsequences:false){
+            if part=="."{continue}
+            if part==".."{guard !pieces.isEmpty else{throw EPUBError.path};pieces.removeLast()}
+            else{guard !part.isEmpty else{throw EPUBError.path};pieces.append(String(part))}
+        }
+        let result=pieces.joined(separator:"/")
+        guard valid(result) else{throw EPUBError.path}
+        return result
+    }
+    func read(_ path:String,limit:Int)throws->Data{
+        guard let entry=entries[path],entry.uncompressedSize<=UInt64(limit) else{throw EPUBError.limit}
+        var result=Data()
+        let crc=try archive.extract(entry){chunk in
+            try Task.checkCancellation()
+            guard chunk.count<=limit-result.count else{throw EPUBError.limit}
+            result.append(chunk)
+        }
+        guard crc==entry.checksum,result.count==Int(entry.uncompressedSize) else{throw EPUBError.invalid}
+        return result
+    }
+}
+public enum EPUBImporter{
+    public static func read(_ url:URL)throws->Data{
+        let scoped=url.startAccessingSecurityScopedResource()
+        defer{if scoped{url.stopAccessingSecurityScopedResource()}}
+        let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
+        var result=Data()
+        while let chunk=try handle.read(upToCount:65536),!chunk.isEmpty{
+            try Task.checkCancellation()
+            guard chunk.count<=32*1024*1024-result.count else{throw EPUBError.limit}
+            result.append(chunk)
+        }
+        return result
+    }
+    private struct Item{let path:String;let type:String;let properties:String}
+    private static func thumbnail(_ data:Data)throws->Data{
+        guard let src=CGImageSourceCreateWithData(data as CFData,nil),
+              let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
+              let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+              w>0,h>0,w<=8192,h<=8192,w*h<=24_000_000,
+              let image=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1400] as CFDictionary)
+        else{throw EPUBError.unsupported}
+        let output=NSMutableData()
+        guard let dest=CGImageDestinationCreateWithData(output,"public.jpeg" as CFString,1,nil) else{throw EPUBError.unsupported}
+        CGImageDestinationAddImage(dest,image,[kCGImageDestinationLossyCompressionQuality:0.82] as CFDictionary)
+        guard CGImageDestinationFinalize(dest),output.length<=1024*1024 else{throw EPUBError.limit}
+        return output as Data
+    }
+    public static func prepare(data:Data,fallbackTitle:String)throws->EPUBImport{
+        let zip=try EPUBArchive(data)
+        guard try zip.read("mimetype",limit:64)==Data("application/epub+zip".utf8) else{throw EPUBError.invalid}
+        let container=try XMLTree.parse(zip.read("META-INF/container.xml",limit:256*1024))
+        guard let package=container.all("rootfile").first?.attrs["full-path"],EPUBArchive.valid(package) else{throw EPUBError.invalid}
+        let opf=try XMLTree.parse(zip.read(package,limit:2*1024*1024))
+        guard opf.name=="package",let version=opf.attrs["version"],version.hasPrefix("2.") || version.hasPrefix("3."),
+              let metadata=opf.all("metadata").first,let manifest=opf.all("manifest").first,let spine=opf.all("spine").first else{throw EPUBError.unsupported}
+        var items:[String:Item]=[:]
+        for item in manifest.children where item.name=="item"{
+            guard let id=item.attrs["id"],let href=item.attrs["href"],let type=item.attrs["media-type"],items[id]==nil else{throw EPUBError.invalid}
+            // Remote assets are never retrieved. Non-local manifest items are ignored.
+            if let path=try? EPUBArchive.resolve(href,relativeTo:package){items[id]=Item(path:path,type:type,properties:item.attrs["properties"] ?? "")}
+        }
+        let ordered=try spine.children.filter{$0.name=="itemref" && $0.attrs["linear"] != "no"}.map{node -> Item in
+            guard let id=node.attrs["idref"],let item=items[id],["application/xhtml+xml","text/html"].contains(item.type) else{throw EPUBError.unsupported}
+            return item
+        }
+        guard !ordered.isEmpty,ordered.count<=2048 else{throw EPUBError.limit}
+        var labels:[String:String]=[:]
+        if let nav=items.values.first(where:{$0.properties.split(separator:" ").contains("nav")}),
+           let bytes=try? zip.read(nav.path,limit:512*1024),let raw=String(data:bytes,encoding:.utf8),
+           let doc=try? Kanna.HTML(html:raw,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING])){
+            for a in doc.css("nav a"){
+                if let href=a["href"],let path=try? EPUBArchive.resolve(href,relativeTo:nav.path),let title=a.text,!title.isEmpty,labels[path]==nil{labels[path]=String(title.prefix(200))}
+            }
+        }
+        if let id=spine.attrs["toc"],let ncx=items[id],let root=try? XMLTree.parse(zip.read(ncx.path,limit:2*1024*1024)){
+            for point in root.all("navPoint"){
+                if let href=point.children.first(where:{$0.name=="content"})?.attrs["src"],
+                   let path=try? EPUBArchive.resolve(href,relativeTo:ncx.path),
+                   let label=point.children.first(where:{$0.name=="navLabel"})?.text,!label.isEmpty,labels[path]==nil{labels[path]=String(label.prefix(200))}
+            }
+        }
+        let hash=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined(),id="reader-local://epub/"+hash
+        let title=metadata.all("title").first?.text ?? fallbackTitle
+        let author=metadata.all("creator").first?.text ?? ""
+        var assets:[String:Data]=[:],assetIDs:[String:String]=[:],skipped=0,assetBytes=0
+        let imagePaths=Set(items.values.filter{["image/jpeg","image/png","image/gif","image/webp"].contains($0.type)}.map(\.path))
+        func asset(_ path:String)->String?{
+            if let value=assetIDs[path]{return value}
+            guard imagePaths.contains(path),assets.count<128 else{skipped+=1;return nil}
+            do{
+                let image=try thumbnail(zip.read(path,limit:8*1024*1024))
+                guard image.count<=16*1024*1024-assetBytes else{throw EPUBError.limit}
+                let key=SHA256.hash(data:Data(path.utf8)).map{String(format:"%02x",$0)}.joined()
+                assets[key]=image;assetIDs[path]=key;assetBytes+=image.count;return key
+            }catch{skipped+=1;return nil}
+        }
+        let coverItem=items.values.first(where:{$0.properties.split(separator:" ").contains("cover-image")}) ??
+            metadata.all("meta").first(where:{$0.attrs["name"]=="cover"}).flatMap{$0.attrs["content"]}.flatMap{items[$0]}
+        let cover=coverItem.flatMap{asset($0.path)}
+        var chapters:[ChapterRecord]=[],bodies:[String:String]=[:],total=0
+        for item in ordered{
+            try Task.checkCancellation()
+            let raw=try zip.read(item.path,limit:512*1024)
+            guard let html=String(data:raw,encoding:.utf8),!html.contains("\0") else{throw EPUBError.unsupported}
+            let doc=try Kanna.HTML(html:html,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
+            let heading=doc.css("h1,h2,h3,title").first?.text
+            let label=String((labels[item.path] ?? heading ?? "第 \(chapters.count+1) 章").prefix(200))
+            var images:[String]=[]
+            for image in doc.css("img"){
+                if let src=image["src"],let path=try? EPUBArchive.resolve(src,relativeTo:item.path),let key=asset(path){
+                    if !images.contains(key){images.append(key)}
+                }else{skipped+=1}
+            }
+            var text=try PlainChapterText.fromHTML(html)
+            if text.isEmpty {
+                guard !images.isEmpty else{continue}
+                text="（本章为插图，请打开章节图片。）"
+            }
+            let sections=try TXTImporter.sections(text,mode:.fixed,chunkBytes:128*1024)
+            for (offset,section) in sections.enumerated(){
+                let url=id+"/chapter/"+String(chapters.count)
+                total+=section.text.utf8.count
+                guard chapters.count<4096,total<=32*1024*1024 else{throw EPUBError.limit}
+                let fields:[String:JSONValue]=["bookUrl":.string(id),"url":.string(url),"index":.integer(Int64(chapters.count)),
+                    "title":.string(offset==0 ? label:"\(label)（续 \(offset)）"),"readerImageAssets":.array(images.map{.string($0)})]
+                chapters.append(ChapterRecord(fields:fields));bodies[url]=section.text
+            }
+        }
+        guard !chapters.isEmpty else{throw EPUBError.invalid}
+        var fields:[String:JSONValue]=["bookUrl":.string(id),"origin":.string("reader-local-epub"),"originName":.string("本地 EPUB"),"readerLocalFormat":.string("epub"),
+            "name":.string(String((title.isEmpty ? fallbackTitle:title).prefix(256))),"author":.string(String(author.prefix(256))),"totalChapterNum":.integer(Int64(chapters.count))]
+        if let cover{fields["readerCoverAsset"] = .string(cover)}
+        return EPUBImport(book:LibraryRecord(fields:fields),chapters:chapters,bodies:bodies,assets:assets,skippedImages:skipped)
+    }
+    public static func save(_ value:EPUBImport,repository:SourceRepository)async throws{
+        try Task.checkCancellation()
+        try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets)
+    }
+}

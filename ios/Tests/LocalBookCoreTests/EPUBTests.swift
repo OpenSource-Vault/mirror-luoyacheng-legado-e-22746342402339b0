@@ -1,0 +1,69 @@
+import XCTest
+import Foundation
+import ZIPFoundation
+import LocalBookCore
+import SigmaCore
+import StorageCore
+
+final class EPUBTests:XCTestCase{
+    private func archive(_ files:[String:Data])throws->Data{
+        let archive=try Archive(accessMode:.create)
+        for (path,data) in files {
+            try archive.addEntry(with:path,type:.file,uncompressedSize:Int64(data.count),compressionMethod:.none){position,size in
+                let start=Int(position);return data.subdata(in:start..<min(start+size,data.count))
+            }
+        }
+        return try XCTUnwrap(archive.data)
+    }
+    private func files(epub3:Bool=true)->[String:Data]{
+        let manifest=epub3 ? #"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"# : #"<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#
+        let toc=epub3 ? "" : #" toc="ncx""#
+        let package="""
+        <package version="\(epub3 ? "3.0":"2.0")" xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>测试书</dc:title><dc:creator>作者</dc:creator></metadata><manifest>\(manifest)<item id="one" href="Text/a.xhtml" media-type="application/xhtml+xml"/><item id="cover" href="Images/cover.png" media-type="image/png" properties="cover-image"/></manifest><spine\(toc)><itemref idref="one"/></spine></package>
+        """
+        var f=[
+            "mimetype":Data("application/epub+zip".utf8),
+            "META-INF/container.xml":Data(#"<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#.utf8),
+            "OPS/book.opf":Data(package.utf8),
+            "OPS/nav.xhtml":Data(#"<html><body><nav><a href="Text/a.xhtml#start">目录名称</a></nav></body></html>"#.utf8),
+            "OPS/toc.ncx":Data(#"<ncx><navMap><navPoint><navLabel><text>目录名称</text></navLabel><content src="Text/a.xhtml"/></navPoint></navMap></ncx>"#.utf8),
+            "OPS/Text/a.xhtml":Data(#"<html><body><p>正文</p><script>BAD</script><img src="../Images/cover.png"/></body></html>"#.utf8)
+        ]
+        f["OPS/Images/cover.png"]=Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvVEAAAAASUVORK5CYII=")!
+        return f
+    }
+    func testEPUB3AndImages()throws{
+        let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")
+        XCTAssertEqual(value.book.title,"测试书");XCTAssertEqual(value.book.author,"作者")
+        XCTAssertTrue(value.book.isLocalEPUB);XCTAssertEqual(value.chapters.map(\.title),["目录名称"])
+        let chapter=try XCTUnwrap(value.chapters.first)
+        XCTAssertEqual(value.bodies[chapter.url],"正文")
+        XCTAssertEqual(chapter.localImageAssets.count,1)
+        XCTAssertNotNil(value.book.localCoverAsset)
+        XCTAssertEqual(value.assets.count,1)
+    }
+    func testEPUB2NCX()throws{
+        let value=try EPUBImporter.prepare(data:archive(files(epub3:false)),fallbackTitle:"file")
+        XCTAssertEqual(value.chapters.map(\.title),["目录名称"])
+    }
+    func testRejectTraversalEncryptionAndDTD()throws{
+        var f=files();f["../evil"]=Data("x".utf8)
+        XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
+        f=files();f["META-INF/encryption.xml"]=Data("<encryption/>".utf8)
+        XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
+        f=files();f["META-INF/container.xml"]=Data("<!DOCTYPE x [<!ENTITY y 'x'>]><container/>".utf8)
+        XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
+    }
+    func testPersistenceAndCascade()async throws{
+        let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite")),repo=SourceRepository(store:store)
+        try await EPUBImporter.save(value,repository:repo)
+        let cover=try XCTUnwrap(value.book.localCoverAsset)
+        XCTAssertEqual(try store.localAsset(bookID:value.book.id,id:cover),value.assets[cover])
+        XCTAssertEqual(try store.localChapterText(bookID:value.book.id,url:value.chapters[0].url),"正文")
+        try store.removeBook(id:value.book.id)
+        XCTAssertNil(try store.localAsset(bookID:value.book.id,id:cover))
+    }
+}

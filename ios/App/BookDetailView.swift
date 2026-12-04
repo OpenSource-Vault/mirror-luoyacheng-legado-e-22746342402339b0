@@ -124,6 +124,7 @@ import LocalBookCore
     let cache:ChapterCache
     @State private var books:[LibraryRecord]=[]
     @State private var importing=false
+    @State private var importingEPUB=false
     @State private var error=""
     var body:some View {
         List {
@@ -131,9 +132,9 @@ import LocalBookCore
             ForEach(books){book in
                 NavigationLink{
                     SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
-                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalText ? "本地 TXT · "+book.author:book.author).font(.caption)}}
+                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)}}
             }
-        }.navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Button("导入 TXT",systemImage:"plus"){importing=true}}}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
+        }.navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Button("导入 TXT"){importing=true};Button("导入 EPUB"){importingEPUB=true}}label:{Image(systemName:"plus")}}}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
     }
     private func reload()async {
         do{books=try await repository.libraryBooks();error=""}catch{self.error="读取书架失败"}
@@ -150,17 +151,18 @@ import LocalBookCore
     @State private var error=""
     var body:some View {
         List {
-            if book.isLocalText,!chapters.isEmpty{
+            if let cover=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:cover,repository:repository).frame(maxHeight:220)}
+            if book.isLocalBook,!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
             }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
             }
-            if let latestBook,!book.isLocalText {
+            if let latestBook,!book.isLocalBook {
                 NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
             }
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in
-                if book.isLocalText {
+                if book.isLocalBook {
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:nil,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
                 }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}

@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "LocalBookCore", targets: ["LocalBookCore"])
     ],
     dependencies: [.package(url: "https://github.com/tid-kijyun/Kanna.git", exact: "6.0.0"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.20"),
         .package(url: "https://github.com/zqqf16/QuickJS-Swift.git", revision: "50eb132d6bc89736f478cf8336948fb62133a264")],
     targets: [
         .target(name: "SigmaCore"),
@@ -31,8 +32,8 @@ let package = Package(
         .target(name: "NetworkCore"),
         .target(name: "ContentCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine",.product(name: "Kanna",package:"Kanna")]),
         .target(name: "TypographyCore"),
-        .target(name: "LocalBookCore", dependencies: ["SigmaCore", "StorageCore"]),
-        .testTarget(name: "LocalBookCoreTests", dependencies: ["LocalBookCore","SigmaCore","StorageCore"]),
+        .target(name: "LocalBookCore", dependencies: ["SigmaCore", "StorageCore","ContentCore",.product(name:"Kanna",package:"Kanna"),.product(name:"ZIPFoundation",package:"ZIPFoundation")]),
+        .testTarget(name: "LocalBookCoreTests", dependencies: ["LocalBookCore","SigmaCore","StorageCore",.product(name:"ZIPFoundation",package:"ZIPFoundation")]),
         .testTarget(name: "ContentCoreTests", dependencies: ["ContentCore","SourceCore","SigmaCore","NetworkCore","BookSearchCore"]),
         .testTarget(name: "TypographyCoreTests", dependencies: ["TypographyCore"]),
         .target(name: "BookSearchCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","RuleEngine"]),
