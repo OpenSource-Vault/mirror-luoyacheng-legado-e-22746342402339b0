@@ -17,6 +17,7 @@ public struct BookDetailPlan:Sendable {
     public let request:SourceRequest
     private let info:[String:String]
     private let toc:[String:String]
+    private let reverseTOC:Bool
     public init(source:SourceDocument,hit:SearchHit,permission:SearchPermission)throws {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
@@ -33,8 +34,9 @@ public struct BookDetailPlan:Sendable {
             return result
         }
         info=try rules("ruleBookInfo",allowed:["name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["init","downloadUrls"])
-        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay"],unsupported:["preUpdateJs","formatJs","nextTocUrl"])
-        guard toc["chapterList"] != nil,toc["chapterName"] != nil,toc["chapterUrl"] != nil else { throw SearchFailure.unsupported }
+        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl"],unsupported:["preUpdateJs","formatJs"])
+        guard let list=toc["chapterList"],toc["chapterName"] != nil,toc["chapterUrl"] != nil else { throw SearchFailure.unsupported }
+        reverseTOC=list.hasPrefix("-")
     }
     private func text(_ response:SourceResponse)throws->String {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
@@ -96,15 +98,50 @@ public struct BookDetailPlan:Sendable {
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
         return output
     }
+    private static func canonical(_ url:URL)->URL{
+        var parts=URLComponents(url:url,resolvingAgainstBaseURL:false);parts?.fragment=nil
+        if parts?.port==443{parts?.port=nil}
+        return parts?.url ?? url
+    }
+    private func nextTOC(_ response:SourceResponse)throws->URL?{
+        guard let rule=toc["nextTocUrl"] else{return nil}
+        let raw=try text(response)
+        let links=try RuleEngine().strings(rule,in:raw).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        guard links.count<=1 else{throw SearchFailure.unsupported}
+        guard let link=links.first else{return nil}
+        guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+        return Self.canonical(url)
+    }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         let response=try await transport.fetchPage(request,source:source,permission:permission)
         let book=try parseInfo(response)
         let tocRequest=try tocRequest(book)
-        let tocResponse:SourceResponse
-        if tocRequest.url==response.url {tocResponse=response}
-        else {tocResponse=try await transport.fetchPage(tocRequest,source:source,permission:permission)}
-        let chapters=try parseTOC(tocResponse,book:book)
-        var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))
-        return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
+        var request=tocRequest,visited=Set<URL>(),pages:[[ChapterRecord]]=[],total=0
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            let key=Self.canonical(request.url)
+            guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
+            let tocResponse:SourceResponse
+            if pages.isEmpty,request.url==response.url {tocResponse=response}
+            else {tocResponse=try await transport.fetchPage(request,source:source,permission:permission)}
+            let actual=Self.canonical(tocResponse.url)
+            if actual != key,!visited.insert(actual).inserted {throw SearchFailure.invalidResponse}
+            let parsed=try parseTOC(tocResponse,book:book)
+            total+=parsed.count
+            guard total<=5000 else{throw SearchFailure.limit}
+            pages.append(parsed)
+            guard let next=try nextTOC(tocResponse) else{
+                if reverseTOC{pages.reverse()}
+                var seen=Set<String>(),chapters:[ChapterRecord]=[]
+                for item in pages.flatMap({$0}) where seen.insert(item.url).inserted{
+                    var fields=item.fields;fields["index"] = .integer(Int64(chapters.count))
+                    chapters.append(ChapterRecord(fields:fields))
+                }
+                var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))
+                return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
+            }
+            request=try StaticPageRequest.validate(SourceRequest(url:next),source:source,permission:permission)
+        }
+        throw SearchFailure.limit
     }
 }

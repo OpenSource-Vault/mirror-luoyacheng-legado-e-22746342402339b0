@@ -633,6 +633,10 @@ public actor SourceRepository {
     public func importManagedFile(_ url:URL,mode:SourceImportMode)throws->ManagedImportResult {
         try store.importManaged(readFile(url),mode:mode)
     }
+    public func importPreview(_ documents:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
+        // Revalidate the complete payload at the transaction boundary.
+        try store.importManaged(SourceCodec.decode(SourceCodec.encode(documents)),mode:mode)
+    }
     public func importText(_ raw:String,mode:SourceImportMode)throws->ManagedImportResult {
         try store.importManaged(SourceCodec.decode(Data(raw.utf8)),mode:mode)
     }

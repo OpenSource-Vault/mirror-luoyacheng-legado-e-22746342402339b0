@@ -8,19 +8,55 @@ import BookSearchCore
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
+    private var eligible:[SourceDocument]{records.filter{$0.kind == .book && $0.enabled && $0.discoveryEnabled}}
+    @State private var selectedID=""
+    @State private var dynamic:[ExploreCategory]=[]
+    @State private var work:Task<Void,Never>?
+    @State private var confirm=false
+    @State private var message=""
+    private var selected:SourceDocument?{eligible.first{$0.id==selectedID}}
     var body:some View{
         List{
-            ForEach(records.filter{$0.kind == .book && $0.enabled && $0.discoveryEnabled}){source in
-                if let categories=try? ExploreCategory.categories(source),!categories.isEmpty{
-                    Section(source.name){
-                        ForEach(categories){category in
-                            NavigationLink(category.title){CategoryBooksView(source:source,category:category,transport:transport,repository:repository)}
-                        }
+            Section{
+                Picker("发现书源",selection:$selectedID){
+                    Text("请选择").tag("")
+                    ForEach(eligible){Text($0.name).tag($0.id)}
+                }.disabled(work != nil)
+                if let source=selected,ExploreCategory.usesScript(source){
+                    if work != nil{Button("取消计算",role:.cancel){work?.cancel()}}
+                    else{Button("计算动态分类"){confirm=true}}
+                    Text("仅在明确确认后离线运行分类脚本，不能访问网络、文件或登录凭证。").font(.caption)
+                }
+                if !message.isEmpty{Text(message).font(.caption)}
+            }
+            if let source=selected{
+                let categories=ExploreCategory.usesScript(source) ? dynamic : ((try? ExploreCategory.categories(source)) ?? [])
+                Section(source.name){
+                    if categories.isEmpty{Text("暂无可用分类").foregroundStyle(.secondary)}
+                    ForEach(categories){category in
+                        NavigationLink(category.title){CategoryBooksView(source:source,category:category,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))}
                     }
                 }
             }
-            Text("仅显示支持的静态同源发现分类。动态分类暂不执行。").font(.caption)
-        }.navigationTitle("发现分类")
+        }.navigationTitle("发现")
+            .onAppear{if selectedID.isEmpty{selectedID=eligible.first?.id ?? ""}}
+            .onChange(of:selectedID){_,_ in dynamic=[];message=""}
+            .onChange(of:records){_,_ in work?.cancel();dynamic=[]}
+            .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){Button("允许离线计算"){prepare()}}
+            .onDisappear{work?.cancel()}
+    }
+    private func prepare(){
+        guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url),work==nil else{return}
+        dynamic=[];message="计算中"
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin),allowScript:true)
+                try Task.checkCancellation()
+                guard selected==source else{return}
+                dynamic=values;message="\(values.count) 个分类"
+            }catch is CancellationError{message="已取消"}catch{message="动态分类规则未通过兼容检查"}
+        }
     }
 }
 @MainActor private struct CategoryBooksView:View{
@@ -28,6 +64,7 @@ import BookSearchCore
     let category:ExploreCategory
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
+    var allowScript=false
     @State private var hits:[SearchHit]=[]
     @State private var page=1
     @State private var work:Task<Void,Never>?
@@ -45,7 +82,7 @@ import BookSearchCore
             }
             ForEach(hits){hit in
                 NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository)}label:{
-                    VStack(alignment:.leading){Text(hit.name);Text(hit.author).font(.caption)}
+                    VStack(alignment:.leading,spacing:5){Text(hit.name).font(.headline);Text(hit.author+" · "+hit.sourceName).font(.caption).foregroundStyle(.secondary);if !hit.intro.isEmpty{Text(hit.intro).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)}}
                 }
             }
         }.navigationTitle(category.title)
@@ -59,7 +96,7 @@ import BookSearchCore
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post)
-                let plan=try SearchPlan(source:source,keyword:"",page:current,permission:permission,category:category)
+                let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
                 let response=try await transport.fetch(plan)
                 hits=try plan.parse(response);message="第 \(current) 页 · \(hits.count) 条结果"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}

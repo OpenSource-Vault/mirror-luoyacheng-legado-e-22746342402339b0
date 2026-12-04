@@ -4,6 +4,7 @@ import SourceCore
 import SigmaCore
 import NetworkCore
 import RuleEngine
+import ScriptContextCore
 
 public struct ExploreCategory:Identifiable,Equatable,Sendable {
     public let title:String
@@ -12,6 +13,31 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
     public static func categories(_ source:SourceDocument)throws->[ExploreCategory] {
         guard source.kind == .book,source.enabled,source.discoveryEnabled else { return [] }
         guard let raw=source.fields["exploreUrl"]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty else { return [] }
+        return try parse(raw,source:source)
+    }
+    public static func usesScript(_ source:SourceDocument)->Bool{
+        let rule=(source.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return rule.hasPrefix("@js:") || (rule.hasPrefix("<js>") && rule.hasSuffix("</js>"))
+    }
+    /// User-approved offline category calculation; each returned URL must still
+    /// pass the static request compiler and exact-origin authorization.
+    public static func prepare(_ source:SourceDocument,permission:SearchPermission,allowScript:Bool=false)async throws->[ExploreCategory]{
+        guard source.kind == .book,source.enabled,source.discoveryEnabled,source.id==permission.sourceID,
+              let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw SearchFailure.permission}
+        guard usesScript(source) else{return try categories(source)}
+        guard allowScript,let raw=source.fields["exploreUrl"]?.string else{throw SearchFailure.permission}
+        for field in ["jsLib","mainJs"] where !(source.fields[field]?.string ?? "").isEmpty {throw SearchFailure.unsupported}
+        let result=try await SourceScriptSession(sourceID:source.id).evaluate(raw,context:SourceScriptContext(source:source.fields,baseURL:base))
+        try Task.checkCancellation()
+        let output:String
+        switch result{
+        case .string(let value):output=value
+        case .array:output=String(decoding:try JSONEncoder().encode(result),as:UTF8.self)
+        default:throw SearchFailure.invalidResponse
+        }
+        return try parse(output,source:source)
+    }
+    private static func parse(_ raw:String,source:SourceDocument)throws->[ExploreCategory]{
         guard raw.utf8.count<=64*1024,!raw.lowercased().contains("@js:"),!raw.lowercased().contains("<js>") else { throw SearchFailure.unsupported }
         var pairs:[(String,String)]=[]
         if raw.hasPrefix("[") {

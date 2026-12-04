@@ -12,10 +12,9 @@ public struct SourceCheckResult:Sendable {
 public struct SourceChecker:Sendable {
     let transport:any BookSearchTransport & BookPageTransport
     public init(transport:any BookSearchTransport & BookPageTransport){self.transport=transport}
-    public func check(source:SourceDocument,keyword:String,permission:SearchPermission,includeDetail:Bool)async throws->SourceCheckResult {
-        let plan=try SearchPlan(source:source,keyword:keyword,permission:permission)
+    public func check(source:SourceDocument,keyword:String,permission:SearchPermission,includeDetail:Bool,allowScript:Bool=false)async throws->SourceCheckResult {
         let hits:[SearchHit]
-        do{hits=try plan.parse(await transport.fetch(plan))}
+        do{let plan=try await SearchPlan.prepare(source:source,keyword:keyword,permission:permission,allowScript:allowScript);hits=try plan.parse(await transport.fetch(plan))}
         catch is CancellationError{throw CancellationError()}
         catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchFailed,count:0,chapters:0)}
         try Task.checkCancellation()

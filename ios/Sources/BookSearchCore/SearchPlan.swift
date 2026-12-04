@@ -4,6 +4,7 @@ import SourceCore
 import SigmaCore
 import NetworkCore
 import RuleEngine
+import ScriptContextCore
 
 public enum SearchFailure:Error,LocalizedError {
     case disabled,unsupported,permission,invalidResponse,limit
@@ -49,6 +50,21 @@ public enum OnlineSelector {
         guard !rule.isEmpty,rule.utf8.count<=512,!rule.contains("##") else { throw SearchFailure.unsupported }
         var value=rule
         if list, value.first=="-" || value.first=="+" { value.removeFirst() }
+        // Bounded same-mode compositions only; all branches must pass the
+        // existing allowlist before any network request or rule execution.
+        let operators=["&&","||","%%"].filter{value.contains($0)}
+        if !operators.isEmpty {
+            guard operators.count==1 else{throw SearchFailure.unsupported}
+            let branches=value.components(separatedBy:operators[0]).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}
+            guard (2...8).contains(branches.count),branches.allSatisfy({!$0.isEmpty}) else{throw SearchFailure.unsupported}
+            let json=branches[0].hasPrefix("$") || branches[0].lowercased().hasPrefix("@json:")
+            for branch in branches {
+                let isJSON=branch.hasPrefix("$") || branch.lowercased().hasPrefix("@json:")
+                guard json==isJSON,!branch.hasPrefix("-"),!branch.hasPrefix("+") else{throw SearchFailure.unsupported}
+                try validate(branch,list:list)
+            }
+            return
+        }
         let lower=value.lowercased()
         if lower.hasPrefix("@json:"){value=String(value.dropFirst(6))}
         if value.hasPrefix("$") {
@@ -86,6 +102,33 @@ public struct SearchPlan:Sendable {
     private let rules:[String:String]
     private let reverse:Bool
     public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil)throws {
+        try self.init(source:source,keyword:keyword,page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:nil)
+    }
+    /// Explicit opt-in for whole-script search URL rules. No JS network, files,
+    /// credentials or persistent variables; result passes existing request checks.
+    public static func prepare(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,allowScript:Bool=false)async throws->SearchPlan {
+        guard let raw=source.fields["searchUrl"]?.string else {throw SearchFailure.unsupported}
+        let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
+        guard lower.hasPrefix("@js:") || (lower.hasPrefix("<js>") && lower.hasSuffix("</js>")) else {
+            return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission)
+        }
+        guard allowScript,source.kind == .book,source.enabled,source.id==permission.sourceID,
+              let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
+              !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,keyword.utf8.count<=512,(1...100).contains(page)
+        else{throw SearchFailure.permission}
+        // External or inline jsLib and mainJs need a separate full source lifecycle.
+        for field in ["jsLib","mainJs"] where !(source.fields[field]?.string ?? "").isEmpty {throw SearchFailure.unsupported}
+        let context=SourceScriptContext(key:keyword,page:page,source:source.fields,baseURL:base)
+        let value=try await SourceScriptSession(sourceID:source.id).evaluate(trimmed,context:context)
+        guard let resolved=value.string,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
+        try Task.checkCancellation()
+        return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:resolved,approvedCategories:nil)
+    }
+    public static func prepareDiscovery(source:SourceDocument,category:ExploreCategory,page:Int=1,permission:SearchPermission,allowScript:Bool=false)async throws->SearchPlan {
+        let categories=try await ExploreCategory.prepare(source,permission:permission,allowScript:allowScript)
+        return try SearchPlan(source:source,keyword:"",page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:categories)
+    }
+    private init(source:SourceDocument,keyword:String,page:Int,permission:SearchPermission,category:ExploreCategory?,resolvedSearch:String?,approvedCategories:[ExploreCategory]?)throws {
         guard source.kind == .book,source.enabled,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video) else { throw SearchFailure.disabled }
         guard (category != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty),keyword.utf8.count<=512,(1...100).contains(page),
               let base=URL(string:source.url),let origin=HTTPSOrigin(base),
@@ -93,14 +136,15 @@ public struct SearchPlan:Sendable {
         let search:String
         let fields:[String:JSONValue]
         if let category {
-            guard source.discoveryEnabled,try ExploreCategory.categories(source).contains(category) else { throw SearchFailure.permission }
+            let available=try approvedCategories ?? ExploreCategory.categories(source)
+            guard source.discoveryEnabled,available.contains(category) else { throw SearchFailure.permission }
             search=category.rule
             if case .object(let explore)=source.fields["ruleExplore"],let list=explore["bookList"]?.string,!list.isEmpty { fields=explore }
             else if case .object(let fallback)=source.fields["ruleSearch"] { fields=fallback }
             else { throw SearchFailure.unsupported }
         } else {
             guard let raw=source.fields["searchUrl"]?.string,!raw.isEmpty,case .object(let searchFields)=source.fields["ruleSearch"] else { throw SearchFailure.unsupported }
-            search=raw;fields=searchFields
+            search=resolvedSearch ?? raw;fields=searchFields
         }
         var rules:[String:String]=[:]
         for key in ["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"] {

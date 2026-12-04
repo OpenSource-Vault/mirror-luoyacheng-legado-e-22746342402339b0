@@ -64,7 +64,7 @@ public struct SearchOutcome:Sendable {
 public struct SearchCoordinator:Sendable {
     private let transport:any BookSearchTransport
     public init(transport:any BookSearchTransport){self.transport=transport}
-    public func search(sources:[SourceDocument],keyword:String,page:Int=1,permissions:[String:SearchPermission],
+    public func search(sources:[SourceDocument],keyword:String,page:Int=1,permissions:[String:SearchPermission],allowScript:Bool=false,
                        onOutcome:@escaping @Sendable (SearchOutcome) async->Void) async throws {
         guard !sources.isEmpty,sources.count<=12,Set(sources.map(\.id)).count==sources.count else { throw SearchFailure.limit }
         // Three workers at most. Child failures do not discard other source results.
@@ -75,7 +75,7 @@ public struct SearchCoordinator:Sendable {
                     try Task.checkCancellation()
                     do {
                         guard let permission=permissions[source.id] else {throw SearchFailure.permission}
-                        let plan=try SearchPlan(source:source,keyword:keyword,page:page,permission:permission)
+                        let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript)
                         let response=try await transport.fetch(plan)
                         try Task.checkCancellation()
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:try plan.parse(response),error:nil)

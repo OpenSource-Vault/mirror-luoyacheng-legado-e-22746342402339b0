@@ -54,7 +54,7 @@ final class DetailExploreTests:XCTestCase {
         let source=try source(),hit=try hit(source)
         let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))
         XCTAssertThrowsError(try plan.parseInfo(response(plan.request.url,#"{"toc":"https://other.test/toc"}"#)))
-        let bad=try self.source(["ruleToc":["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url","nextTocUrl":"$.next"]])
+        let bad=try self.source(["ruleToc":["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url","nextTocUrl":"@js:result"]])
         XCTAssertThrowsError(try BookDetailPlan(source:bad,hit:hit,permission:permission(bad)))
     }
 }

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import SourceCore
 import StorageCore
 import WebLoginCore
+import NetworkCore
 
 struct SourceJSONFile:FileDocument {
     static var readableContentTypes:[UTType] { [.json] }
@@ -39,12 +40,22 @@ struct SourceJSONFile:FileDocument {
     @State private var importing=false
     @State private var importMode:SourceImportMode = .keepExisting
     @State private var textImport=false
+    @State private var networkImport=false
+    private var kindRecords:[SourceDocument] { records.filter{$0.kind==kind} }
     private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records) }
     private var targets:Set<String> { selecting ? selection : Set(visible.map(\.id)) }
     private var title:String { kind == .book ? "书源管理" : "订阅源管理" }
 
     var body:some View {
         List {
+            Section {
+                HStack {
+                    Button { networkImport=true } label:{Label("网络导入",systemImage:"globe").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent)
+                    Button { importMode = .keepExisting;importing=true } label:{Label("本地导入",systemImage:"doc.badge.plus").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
+                }
+                HStack { Label("已启用",systemImage:"checkmark.circle.fill");Spacer();Text("\(kindRecords.filter{$0.enabled}.count)") }
+                if kind == .book { HStack { Label("支持发现（已启用）",systemImage:"safari");Spacer();Text("\(kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields[\"exploreUrl\"]?.string ?? \"\").isEmpty}.count)") } }
+            }
             Section {
                 Picker("分组",selection:$group) {
                     Text("全部分组").tag(SourceGroupFilter.all)
@@ -67,7 +78,8 @@ struct SourceJSONFile:FileDocument {
                     HStack {
                         Button("全选当前结果"){selection.formUnion(visible.map(\.id))}
                         Spacer()
-                        Button("清空选择"){selection.removeAll()}
+                        Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids)}
+                        Button("清空"){selection.removeAll()}
                     }
                     Menu("批量操作（\(selection.count)）") {
                         Button("启用"){patch(SourceMetadataPatch(enabled:true))}
@@ -95,6 +107,7 @@ struct SourceJSONFile:FileDocument {
                         NavigationLink {
                             SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
                         } label:{sourceLabel(source)}
+                        .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
                     }
                 }
             }
@@ -108,6 +121,7 @@ struct SourceJSONFile:FileDocument {
                     Button("导入文件（保留已有）",systemImage:"square.and.arrow.down"){importMode = .keepExisting;importing=true}
                     Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
                     Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
+                    Button("网络导入",systemImage:"globe"){networkImport=true}
                     Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
                     Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
                 } label:{Image(systemName:"ellipsis.circle")}
@@ -119,6 +133,7 @@ struct SourceJSONFile:FileDocument {
             SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
         }
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
             let mode=importMode
             perform {

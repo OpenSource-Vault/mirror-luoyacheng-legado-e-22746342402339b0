@@ -10,6 +10,7 @@ import BookSearchCore
     @State private var keyword=""
     @State private var includeDetail=true
     @State private var allowPOST=false
+    @State private var allowScript=false
     @State private var confirm=false
     @State private var work:Task<Void,Never>?
     @State private var message=""
@@ -21,12 +22,13 @@ import BookSearchCore
                 TextField("输入测试书名",text:$keyword)
                 Toggle("继续检测首条结果详情与目录",isOn:$includeDetail)
                 Toggle("允许 POST",isOn:$allowPOST)
+                Toggle("允许离线 JS 计算搜索地址",isOn:$allowScript)
             }.disabled(work != nil)
             Section{
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
                 else{Button("开始检测"){confirm=true}.disabled(id.isEmpty || keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || keyword.utf8.count>512)}
                 Text(message)
-                Text("仅检测指定静态书源，不自动修改启用状态。空结果并不证明书源失效；不验证正文和登录。").font(.caption)
+                Text("仅检测指定书源；JS 搜索地址需要授权，不自动修改启用状态。空结果不证明失效；不验证正文和登录。").font(.caption)
             }
         }.navigationTitle("书源检测")
         .confirmationDialog("向所选可信网站发送测试关键词？",isPresented:$confirm,titleVisibility:.visible){Button("检测"){run()}}
@@ -34,12 +36,12 @@ import BookSearchCore
     }
     private func run(){
         guard let source=sources.first(where:{$0.id==id}),let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{message="来源不符合 HTTPS 要求";return}
-        let key=keyword,detail=includeDetail,permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST)
+        let key=keyword,detail=includeDetail,script=allowScript,permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST)
         message="检测中"
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let result=try await SourceChecker(transport:transport).check(source:source,keyword:key,permission:permission,includeDetail:detail)
+                let result=try await SourceChecker(transport:transport).check(source:source,keyword:key,permission:permission,includeDetail:detail,allowScript:script)
                 switch result.stage{
                 case .searchFailed:message="搜索请求或解析失败"
                 case .empty:message="搜索返回空列表，不能据此判定失效"

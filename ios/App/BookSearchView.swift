@@ -17,6 +17,8 @@ import SigmaCore
     @State private var query=""
     @State private var selected=Set<String>()
     @State private var allowPOST=false
+    @State private var allowScript=false
+    @State private var exact=false
     @State private var confirming=false
     @State private var work:Task<Void,Never>?
     @State private var hits:[SearchHit]=[]
@@ -28,7 +30,8 @@ import SigmaCore
             guard let old=switchFrom else{return true}
             return hit.bookURL.absoluteString != old.id && records.first(where:{$0.id==hit.sourceID})?.url != old.origin && SearchGrouping.sameBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
         }
-        return SearchGrouping.groups(candidates,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
+        let filtered=exact ? candidates.filter{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame || $0.author.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame} : candidates
+        return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
     }
     private var eligible:[SourceDocument] {
         records.filter{ $0.kind == .book && $0.enabled && $0.bookType == mediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
@@ -37,7 +40,7 @@ import SigmaCore
     var body:some View {
         List {
             if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
-            Section("在线搜索（静态规则试验版）") {
+            Section("在线搜索") {
                 if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
@@ -54,10 +57,12 @@ import SigmaCore
                         }.buttonStyle(.plain)
                     }.navigationTitle("选择书源")
                 }.disabled(work != nil)
+                Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
+                Toggle("允许 JS 计算搜索地址",isOn:$allowScript).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
-                Text("仅访问你明确选择的同源 HTTPS 网站；不使用登录 Cookie，不执行脚本，不自动请求封面。暂支持基础 CSS / JSONPath 列表。").font(.caption).foregroundStyle(.secondary)
+                Text("仅访问你明确选择的同源 HTTPS 网站；不使用登录 Cookie，不自动请求封面。JS 开关仅允许离线计算搜索地址，不开放脚本网络或文件权限；列表字段仍为静态规则。").font(.caption).foregroundStyle(.secondary)
             }
             if total>0 {
                 Section("搜索进度") {
@@ -101,7 +106,7 @@ import SigmaCore
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){
         guard canStart else{return}
-        let sources=chosen,keyword=query,post=allowPOST
+        let sources=chosen,keyword=query,post=allowPOST,script=allowScript
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post))
@@ -111,7 +116,7 @@ import SigmaCore
         work=Task { @MainActor in
             defer{work=nil}
             do {
-                try await coordinator.search(sources:sources,keyword:keyword,permissions:permissions){result in
+                try await coordinator.search(sources:sources,keyword:keyword,permissions:permissions,allowScript:script){result in
                     await MainActor.run {
                         guard !Task.isCancelled else { return }
                         outcomes.append(result)
