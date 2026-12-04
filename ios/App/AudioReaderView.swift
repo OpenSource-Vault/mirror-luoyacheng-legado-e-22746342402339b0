@@ -27,15 +27,22 @@ import AudioCore
         try AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio)
         try AVAudioSession.sharedInstance().setActive(true)
         player.rate=Float(rate)
-        guard player.play() else{throw SearchFailure.invalidResponse}
+        if time>=duration{player.currentTime=0;time=0}
+        guard player.play() else{
+            try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+            throw SearchFailure.invalidResponse
+        }
         playing=true
     }
     func pause(){player?.pause();tick();try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
     func tick(){
         guard let player else{return}
-        if playing && !player.isPlaying && player.currentTime<0.1 && time>duration-2{time=duration}
+        if !playing,!player.isPlaying,time>=duration{return}
+        let ended=playing && !player.isPlaying
+        if ended && player.currentTime<0.1 && time>duration-2{time=duration}
         else{time=player.currentTime}
         playing=player.isPlaying
+        if ended{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
     }
     func seek(_ seconds:Double){guard let player else{return};player.currentTime=max(0,min(seconds,max(0,duration-0.05)));time=player.currentTime}
     func setRate(_ value:Double){rate=value;player?.rate=Float(value)}

@@ -17,6 +17,15 @@ private final class ErrorFixture:URLProtocol,@unchecked Sendable {
     override func stopLoading(){}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testPerRequestLimitCannotExceedClientCap() async throws {
+        let client=SourceHTTPClient(cookiesEnabled:false,maxBytes:8,protocolClasses:[ErrorFixture.self])
+        let request=SourceRequest(url:URL(string:"https://example.test/missing")!)
+        do{_=try await client.perform(request,acceptHTTPError:true,responseLimit:4);XCTFail("expected body limit")}catch NetworkError.bodyTooLarge{}
+        let response=try await client.perform(request,acceptHTTPError:true,responseLimit:8)
+        XCTAssertEqual(response.data.count,7)
+        let small=SourceHTTPClient(cookiesEnabled:false,maxBytes:4,protocolClasses:[ErrorFixture.self])
+        do{_=try await small.perform(request,acceptHTTPError:true,responseLimit:8);XCTFail("cannot raise client cap")}catch NetworkError.bodyTooLarge{}
+    }
     func testOptInHTTPErrorResponse() async throws {
         let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
         let request=SourceRequest(url:URL(string:"https://example.test/missing")!)
