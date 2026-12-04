@@ -29,3 +29,5 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.5.3/0.5.4：BookSearchCore 复用 StaticPageRequest 和匿名客户端，增加 ExploreCategory、BookDetailPlan；App 单独 ExploreView、BookDetailView、LocalShelfView。StorageCore 原子新增书籍+目录，不覆盖已有记录。保留模块依赖方向。
 
 0.5.5/0.5.6：BookSearchCore SearchGrouping/SourceSwitch/SourceChecker，StorageCore 原子换源，UI 显式选章和同源检查，保留旧位置快照但不承诺字符偏移映射。根视图共享匿名搜索 transport。
+
+0.6.1/0.6.2：ContentCore 依赖 BookSearchCore 既有 transport/授权及 RuleEngine/Kanna；正文静态 JSON/CSS 规则，拒绝脚本/付费动作/多页及任意正则。ChapterCache 独立 actor，Caches 目录，哈希键绑定源定义、书与章，默认128章/32MiB LRU，可清理。TypographyCore 独立 Core Text 测量及绘制，UTF-16 连续页跨度和组合字符边界；App 连接书架目录。正文下载、跨章节自动翻页、持久进度、主题/字号和真实 UI 测试待后续。

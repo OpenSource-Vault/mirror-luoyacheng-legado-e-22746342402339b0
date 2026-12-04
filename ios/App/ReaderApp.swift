@@ -7,6 +7,7 @@ import RuleEngine
 import WebLoginCore
 import NetworkCore
 import BookSearchCore
+import ContentCore
 
 @main
 struct ReaderApp: App {
@@ -16,6 +17,8 @@ struct ReaderApp: App {
 struct RootView: View {
     @State private var sources: [SourceDocument] = []
     @State private var searchTransport=AnonymousSearchTransport()
+    @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
+    @State private var clearCacheConfirm=false
     @State private var importing = false
     @State private var status: String?
     @State private var busy = false
@@ -23,7 +26,7 @@ struct RootView: View {
     @State private var repository = SourceRepository(store: SQLiteSourceStore(file: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"), legacyFile: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     var body: some View {
         TabView {
-            NavigationStack { LocalShelfView(repository:repository,records:sources,transport:searchTransport) }
+            NavigationStack { LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache) }
                 .tabItem { Label("书架", systemImage: "books.vertical") }
             NavigationStack { BookSearchView(records:sources,repository:repository,transport:searchTransport) }
                 .tabItem { Label("发现", systemImage: "safari") }
@@ -42,7 +45,8 @@ struct RootView: View {
                         }
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.5.6 · 换源与联调开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("缓存") { Button("清除正文缓存",role:.destructive){clearCacheConfirm=true} }
+                    Section("关于") { LabeledContent("阅读", value: "0.6.2 · 原生阅读开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
@@ -63,6 +67,7 @@ struct RootView: View {
                 } catch { status = "导入失败：\(error.localizedDescription)" }
             }
         }
+        .confirmationDialog("清除正文缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{@MainActor in do{try await chapterCache.clear();status="正文缓存已清除"}catch{status="清除缓存失败"}}}}
         .alert("阅读", isPresented: Binding(get: { status != nil }, set: { if !$0 { status = nil } })) {
             Button("确定") { status = nil }
         } message: { Text(status ?? "") }

@@ -1,0 +1,66 @@
+import XCTest
+import Foundation
+import SourceCore
+import SigmaCore
+import NetworkCore
+import BookSearchCore
+import ContentCore
+private actor ContentFixture:BookPageTransport {
+    var count=0
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        count+=1
+        return SourceResponse(data:Data(#"{"body":"第一段\n第二段","title":"新标题"}"#.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+    }
+    func requests()->Int{count}
+}
+final class ContentTests:XCTestCase{
+    private func plan(rule:[String:String]=["content":"$.body","title":"$.title"],chapterURL:String="https://example.test/chapter",paid:Bool=false)throws->ChapterContentPlan{
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","ruleContent":rule]))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(chapterURL),"title":.string("旧标题"),"index":.integer(0),"isPay":.bool(paid)])
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))))
+    }
+    func testJSON()throws{
+        let plan=try plan()
+        let response=SourceResponse(data:Data(#"{"body":"第一段\n第二段","title":"新标题"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try plan.parse(response),ChapterContent(title:"新标题",text:"第一段\n\n第二段"))
+    }
+    func testHTMLInert()throws{
+        let plan=try plan(rule:["content":"@CSS:div.content@html"])
+        let response=SourceResponse(data:Data("<div class='content'><p>第一段</p><script>BAD</script><p>第二段<br>第三段</p></div>".utf8),url:plan.request.url,status:200,contentType:"text/html",charset:nil)
+        let text=try plan.parse(response).text
+        XCTAssertTrue(text.contains("第一段"));XCTAssertTrue(text.contains("第二段"));XCTAssertTrue(text.contains("第三段"));XCTAssertFalse(text.contains("BAD"));XCTAssertTrue(text.contains("\n\n"))
+    }
+    func testRejectUnsupported()throws{
+        XCTAssertThrowsError(try plan(rule:["content":"@js:result"]))
+        XCTAssertThrowsError(try plan(rule:["content":"$.body","nextContentUrl":"$.next"]))
+        XCTAssertThrowsError(try plan(chapterURL:"https://other.test/chapter"))
+        XCTAssertThrowsError(try plan(paid:true))
+    }
+    func testCacheReuseAndClear()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let cache=ChapterCache(folder:folder),fixture=ContentFixture(),plan=try plan()
+        let loader=ChapterLoader(transport:fixture,cache:cache)
+        let a=try await loader.load(plan),b=try await loader.load(plan)
+        XCTAssertEqual(a,b)
+        let requests=await fixture.requests();XCTAssertEqual(requests,1)
+        let reopened=ChapterCache(folder:folder)
+        let stored=try await reopened.read(plan.cacheKey);XCTAssertEqual(stored,a)
+        let changed=try self.plan(rule:["content":"$.other"])
+        let missing=try await cache.read(changed.cacheKey);XCTAssertNil(missing)
+        try await cache.clear()
+        let cleared=try await cache.read(plan.cacheKey);XCTAssertNil(cleared)
+    }
+    func testCacheEviction()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let cache=ChapterCache(folder:folder,maxEntries:1)
+        let a=String(repeating:"a",count:64),b=String(repeating:"b",count:64)
+        try await cache.write(ChapterContent(title:"a",text:"one"),key:a)
+        try await Task.sleep(nanoseconds:20_000_000)
+        try await cache.write(ChapterContent(title:"b",text:"two"),key:b)
+        let removed=try await cache.read(a),kept=try await cache.read(b)
+        XCTAssertNil(removed);XCTAssertNotNil(kept)
+    }
+}

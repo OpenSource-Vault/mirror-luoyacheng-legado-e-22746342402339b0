@@ -43,8 +43,8 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
 }
 /// The online path deliberately accepts a much narrower grammar than offline
 /// RuleEngine: no imported regex, XPath functions, scripts or dynamic templates.
-enum OnlineSelector {
-    static func validate(_ raw:String,list:Bool)throws {
+public enum OnlineSelector {
+    public static func validate(_ raw:String,list:Bool)throws {
         let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !rule.isEmpty,rule.utf8.count<=512,!rule.contains("##") else { throw SearchFailure.unsupported }
         var value=rule

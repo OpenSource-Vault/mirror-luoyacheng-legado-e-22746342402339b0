@@ -2,8 +2,8 @@ import Foundation
 import NetworkCore
 import SourceCore
 import SigmaCore
-enum StaticPageRequest {
-    static func validate(_ input:SourceRequest,source:SourceDocument,permission:SearchPermission)throws->SourceRequest {
+public enum StaticPageRequest {
+    public static func validate(_ input:SourceRequest,source:SourceDocument,permission:SearchPermission)throws->SourceRequest {
         guard source.enabled,source.id==permission.sourceID,let base=URL(string:source.url),let origin=HTTPSOrigin(base),origin==permission.origin else { throw SearchFailure.permission }
         var request=input
         // Request-level options override source defaults only when names are identical

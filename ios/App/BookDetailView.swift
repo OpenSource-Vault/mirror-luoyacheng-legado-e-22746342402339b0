@@ -6,6 +6,7 @@ import SigmaCore
 import NetworkCore
 import StorageCore
 import BookSearchCore
+import ContentCore
 
 @MainActor struct BookDetailView:View {
     let hit:SearchHit
@@ -49,7 +50,7 @@ import BookSearchCore
                     ForEach(detail.chapters,id:\.url){chapter in
                         Text(chapter.title)
                     }
-                    Text("正文阅读将在 0.6 接入。").font(.caption)
+                    Text("加入书架后，从书架目录打开正文。").font(.caption)
                 }
             }
         }.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
@@ -119,6 +120,7 @@ import BookSearchCore
     let repository:SourceRepository
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
+    let cache:ChapterCache
     @State private var books:[LibraryRecord]=[]
     @State private var error=""
     var body:some View {
@@ -126,7 +128,7 @@ import BookSearchCore
             if books.isEmpty{Text(error.isEmpty ? "书架为空":error).foregroundStyle(.secondary)}
             ForEach(books){book in
                 NavigationLink{
-                    SavedTOCView(book:book,repository:repository,records:records,transport:transport)
+                    SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
                 }label:{VStack(alignment:.leading){Text(book.title);Text(book.author).font(.caption)}}
             }
         }.navigationTitle("书架").task{await reload()}.refreshable{await reload()}
@@ -140,13 +142,18 @@ import BookSearchCore
     let repository:SourceRepository
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
+    let cache:ChapterCache
     @State private var chapters:[ChapterRecord]=[]
     @State private var error=""
     var body:some View {
         List {
             NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:book)}
             if !error.isEmpty{Text(error)}
-            ForEach(chapters,id:\.url){Text($0.title)}
+            ForEach(chapters,id:\.url){chapter in
+                if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
+                    NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache)}label:{Text(chapter.title)}
+                }else{Text(chapter.title).foregroundStyle(.secondary)}
+            }
         }.navigationTitle(book.title).task{
             do{chapters=try await repository.libraryChapters(bookID:book.id)}catch{self.error="目录读取失败"}
         }
