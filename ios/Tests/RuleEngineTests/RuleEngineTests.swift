@@ -18,7 +18,7 @@ final class RuleEngineTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$.books[*].name", in: json), ["甲","乙"])
         XCTAssertEqual(try engine.strings("$.books[-1].url", in: json), ["/2"])
         XCTAssertEqual(try engine.strings("$['a.b']", in: json), ["special"])
-        XCTAssertThrowsError(try engine.strings("$.books[?(@.name=='甲')]", in: json))
+        XCTAssertEqual(try engine.strings("$.books[?(@.name=='甲')].url", in: json), ["/1"])
     }
     func testCombination() throws {
         XCTAssertEqual(try engine.strings("@CSS:#missing@text||#list a@text", in: html), ["甲","乙"])

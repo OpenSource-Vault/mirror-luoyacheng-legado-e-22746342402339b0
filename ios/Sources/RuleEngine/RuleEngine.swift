@@ -28,8 +28,10 @@ public struct RuleEngine: Sendable {
         guard !lower.contains("@js:"), !lower.contains("<js>"), !lower.contains("@get:"), !lower.contains("@put:"), !lower.contains("{{") else {
             throw RuleError.unsupported("JavaScript / 变量")
         }
-        let pieces = try RuleSyntax.split(trimmed, tokens: ["##"])
-        guard pieces.parts.count <= 3 else { throw RuleError.unsupported("首次匹配替换 ###") }
+        let firstOnly = trimmed.hasSuffix("###")
+        let replacementRule = firstOnly ? String(trimmed.dropLast(3)) : trimmed
+        let pieces = try RuleSyntax.split(replacementRule, tokens: ["##"])
+        guard pieces.parts.count <= 3, !firstOnly || pieces.parts.count == 3 else { throw RuleError.malformed("替换规则") }
         let expression = pieces.parts[0]
         let (selectedMode, body) = identify(expression, mode: mode, input: input)
         let split = selectedMode == .regex ? (parts: [body], separator: Optional<String>.none) : try RuleSyntax.split(body, tokens: ["&&", "||", "%%"])
@@ -37,7 +39,7 @@ public struct RuleEngine: Sendable {
         for branch in split.parts {
             guard !branch.isEmpty || pieces.parts.count > 1 else { throw RuleError.malformed("空规则分支") }
             let (branchMode, content) = identify(branch, mode: selectedMode, input: input)
-            let values = branch.isEmpty ? [input] : try evaluate(content, in: input, mode: branchMode)
+            let values = branch.isEmpty ? [input] : try evaluate(content.trimmingCharacters(in: .whitespacesAndNewlines), in: input, mode: branchMode)
             if !values.isEmpty {
                 lists.append(values)
                 if split.separator == "||" { break }
@@ -52,7 +54,14 @@ public struct RuleEngine: Sendable {
             guard !pieces.parts[1].isEmpty else { throw RuleError.malformed("空替换正则") }
             let rx = try NSRegularExpression(pattern: pieces.parts[1])
             let replacement = pieces.parts.count == 3 ? pieces.parts[2] : ""
-            values = values.map { rx.stringByReplacingMatches(in: $0, range: NSRange($0.startIndex..., in: $0), withTemplate: replacement) }
+            values = values.map { value in
+                let range = NSRange(value.startIndex..., in: value)
+                if firstOnly {
+                    guard let match = rx.firstMatch(in: value, range: range) else { return "" }
+                    return rx.replacementString(for: match, in: value, offset: 0, template: replacement)
+                }
+                return rx.stringByReplacingMatches(in: value, range: range, withTemplate: replacement)
+            }
         }
         if resolveURLs {
             var seen = Set<String>()
@@ -65,6 +74,46 @@ public struct RuleEngine: Sendable {
             }
         }
         return values
+    }
+    /// Extract list items as independent HTML fragments or JSON values; subsequent rules
+    /// can evaluate each fragment. Not equivalent to retaining a live DOM parent context.
+    public func elements(_ rule: String, in input: String) throws -> [String] {
+        guard rule.utf8.count <= 8192, input.utf8.count <= 2 * 1024 * 1024 else { throw RuleError.limitExceeded }
+        let (mode, expression) = identify(rule, mode: .automatic, input: input)
+        if mode == .css { return try strings("@CSS:" + expression + "@outerHtml", in: input) }
+        if mode == .jsonPath { return try strings(rule, in: input) }
+        if mode == .xpath {
+            guard !expression.contains("&&"), !expression.contains("||"), !expression.contains("%%") else { throw RuleError.unsupported("XPath 节点组合") }
+            let doc = try Kanna.HTML(html: input, encoding: .utf8, option: .htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
+            guard case .NodeSet(let nodes) = doc.xpath(expression) else { return [] }
+            guard nodes.count <= 10000 else { throw RuleError.limitExceeded }
+            return nodes.compactMap { $0.toHTML }
+        }
+        throw RuleError.unsupported("节点类型")
+    }
+    /// Original all-in-one regex list convention: intermediate matches are joined,
+    /// final match returns group zero and all capture groups.
+    public func regexGroups(_ rule: String, in input: String) throws -> [[String]] {
+        guard rule.utf8.count <= 8192, input.utf8.count <= 2 * 1024 * 1024 else { throw RuleError.limitExceeded }
+        let raw = rule.hasPrefix(":") ? String(rule.dropFirst()) : rule
+        let stages = try RuleSyntax.split(raw, tokens: ["&&"]).parts
+        guard !stages.isEmpty, stages.count <= 16, stages.allSatisfy({ !$0.isEmpty }) else { throw RuleError.malformed("regex stages") }
+        var current = input
+        for (index, stage) in stages.enumerated() {
+            let regex = try NSRegularExpression(pattern: stage)
+            let matches = regex.matches(in: current, range: NSRange(current.startIndex..., in: current))
+            guard matches.count <= 10000 else { throw RuleError.limitExceeded }
+            let text = current
+            if index == stages.count - 1 {
+                return matches.map { match in
+                    (0..<match.numberOfRanges).map { group in
+                        Range(match.range(at: group), in: text).map { String(text[$0]) } ?? ""
+                    }
+                }
+            }
+            current = matches.compactMap { Range($0.range, in: text).map { String(text[$0]) } }.joined()
+        }
+        return []
     }
     private func identify(_ text: String, mode: RuleMode, input: String) -> (RuleMode, String) {
         for (prefix, value) in [("@css:", RuleMode.css),("@xpath:", .xpath),("@json:", .jsonPath),("@regex:", .regex)] where text.lowercased().hasPrefix(prefix) {

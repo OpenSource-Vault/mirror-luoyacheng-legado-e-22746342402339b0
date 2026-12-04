@@ -39,7 +39,7 @@ struct RootView: View {
                         LabeledContent("订阅源", value: String(sources.filter { $0.kind == .rss }.count))
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.3.0 · 规则开发版"); Text("当前仅支持源文件导入和保存，不执行脚本。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.3.1 · 规则完善版"); Text("当前仅支持源文件导入和保存，不执行脚本。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

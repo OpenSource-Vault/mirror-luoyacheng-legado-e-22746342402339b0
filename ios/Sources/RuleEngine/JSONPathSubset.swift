@@ -3,37 +3,175 @@ import Foundation
 import SigmaCore
 
 enum JSONPathSubset {
-    enum Step { case key(String), index(Int), wildcard }
+    indirect enum Step {
+        case key(String), index(Int), wildcard, recursive(String?), union([Step]), slice(Int?,Int?,Int), filter(String)
+    }
     static func evaluate(_ expression: String, input: String) throws -> [String] {
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(input.utf8))
-        let steps = try parse(expression)
-        var values = [root]
+        let values = try select(parse(expression), from: [root])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let flattened = values.flatMap { value -> [JSONValue] in
+            if case .array(let items) = value { return items }; return [value]
+        }
+        guard flattened.count <= 10000 else { throw RuleError.limitExceeded }
+        return try flattened.map { value in
+            if case .string(let text) = value { return text }
+            return String(decoding: try encoder.encode(value), as: UTF8.self)
+        }
+    }
+    private static func select(_ steps: [Step], from roots: [JSONValue]) throws -> [JSONValue] {
+        var values = roots
+        var budget = 200000
         for step in steps {
             var next: [JSONValue] = []
             for value in values {
-                switch (step, value) {
-                case (.key(let key), .object(let fields)):
-                    if let child = fields[key] { next.append(child) }
-                case (.index(let index), .array(let items)):
-                    let i = index >= 0 ? index : items.count + index
-                    if items.indices.contains(i) { next.append(items[i]) }
-                case (.wildcard, .array(let items)): next.append(contentsOf: items)
-                case (.wildcard, .object(let fields)): next.append(contentsOf: fields.keys.sorted().compactMap { fields[$0] })
-                default: break
-                }
+                try apply(step, to: value, into: &next, budget: &budget)
                 guard next.count <= 10000 else { throw RuleError.limitExceeded }
             }
             values = next
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try values.flatMap { value -> [JSONValue] in
-            if case .array(let items) = value { return items }
-            return [value]
-        }.map { value in
-            if case .string(let text) = value { return text }
-            return String(decoding: try encoder.encode(value), as: UTF8.self)
+        return values
+    }
+    private static func apply(_ step: Step, to value: JSONValue, into output: inout [JSONValue], budget: inout Int, depth: Int = 0) throws {
+        budget -= 1
+        guard budget >= 0, depth < 128, output.count <= 10000 else { throw RuleError.limitExceeded }
+        switch (step, value) {
+        case (.key(let key), .object(let fields)):
+            if let child = fields[key] { output.append(child) }
+        case (.index(let index), .array(let items)):
+            let i = index >= 0 ? index : items.count + index
+            if items.indices.contains(i) { output.append(items[i]) }
+        case (.wildcard, .array(let items)): output.append(contentsOf: items)
+        case (.wildcard, .object(let fields)): output.append(contentsOf: fields.keys.sorted().compactMap { fields[$0] })
+        case (.union(let steps), _):
+            for child in steps { try apply(child, to: value, into: &output, budget: &budget, depth: depth + 1) }
+        case (.recursive(let key), .object(let fields)):
+            for field in fields.keys.sorted() {
+                guard let child = fields[field] else { continue }
+                if key == nil || key == field { output.append(child) }
+                try apply(step, to: child, into: &output, budget: &budget, depth: depth + 1)
+            }
+        case (.recursive(let key), .array(let items)):
+            for child in items {
+                if key == nil { output.append(child) }
+                try apply(step, to: child, into: &output, budget: &budget, depth: depth + 1)
+            }
+        case (.slice(let start, let end, let stride), .array(let items)):
+            let n = items.count
+            func normalize(_ index: Int, lower: Int, upper: Int) -> Int {
+                min(upper, max(lower, index < 0 ? n + index : index))
+            }
+            if stride > 0 {
+                var i = normalize(start ?? 0, lower: 0, upper: n)
+                let stop = normalize(end ?? n, lower: 0, upper: n)
+                while i < stop {
+                    output.append(items[i])
+                    if stride >= stop - i { break }; i += stride
+                }
+            } else {
+                var i = start.map { normalize($0, lower: -1, upper: n-1) } ?? n-1
+                let stop = end.map { normalize($0, lower: -1, upper: n-1) } ?? -1
+                while i > stop {
+                    output.append(items[i])
+                    if stride <= stop - i { break }; i += stride
+                }
+            }
+        case (.filter(let predicate), .array(let items)):
+            for item in items {
+                budget -= 1
+                guard budget >= 0 else { throw RuleError.limitExceeded }
+                if try matches(predicate, item: item, depth: 0) { output.append(item) }
+            }
+        default: break
         }
+        guard output.count <= 10000 else { throw RuleError.limitExceeded }
+    }
+    // Deliberately limited predicates; no eval, regex or script injection.
+    private static func matches(_ raw: String, item: JSONValue, depth: Int) throws -> Bool {
+        guard depth < 16 else { throw RuleError.limitExceeded }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Wrap in a bracket pair so the lexer can handle quoted literals at top level.
+        for op in ["||", "&&"] {
+            let parts = try predicateParts(text, operator: op)
+            if parts.count > 1 {
+                if op == "||" {
+                    for part in parts where try matches(part, item: item, depth: depth+1) { return true }
+                    return false
+                }
+                for part in parts { if try !matches(part, item: item, depth: depth+1) { return false } }
+                return true
+            }
+        }
+        for op in ["==","!=",">=","<=",">","<"] {
+            let parts = try predicateParts(text, operator: op)
+            if parts.count == 2 {
+                let left = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard left.hasPrefix("@"), !left.contains("?") else { throw RuleError.unsupported(text) }
+                let right = try literal(parts[1].trimmingCharacters(in: .whitespacesAndNewlines))
+                let found = try select(parse("$" + left.dropFirst()), from: [item])
+                return found.contains { compare($0, right, op: op) }
+            } else if parts.count > 2 { throw RuleError.unsupported(text) }
+        }
+        guard text.hasPrefix("@"), !text.contains("?"), !text.contains("(") else { throw RuleError.unsupported(text) }
+        return try !select(parse("$" + text.dropFirst()), from: [item]).isEmpty
+    }
+    private static func compare(_ a: JSONValue, _ b: JSONValue, op: String) -> Bool {
+        func numeric(_ value: JSONValue) -> Decimal? {
+            switch value {
+            case .integer(let n): return Decimal(n)
+            case .unsigned(let n): return Decimal(n)
+            case .decimal(let n): return n
+            default: return nil
+            }
+        }
+        if let x = numeric(a), let y = numeric(b) {
+            switch op { case "==": return x == y; case "!=": return x != y; case ">": return x > y; case "<": return x < y; case ">=": return x >= y; case "<=": return x <= y; default: return false }
+        }
+        if op == "==" { return a == b }; if op == "!=" { return a != b }
+        if case .string(let x) = a, case .string(let y) = b {
+            switch op { case ">": return x > y; case "<": return x < y; case ">=": return x >= y; case "<=": return x <= y; default: return false }
+        }
+        return false
+    }
+    private static func literal(_ text: String) throws -> JSONValue {
+        if text.first == "'" { return .string(try quoted(text)) }
+        do { return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
+        catch { throw RuleError.unsupported("过滤值 \(text)") }
+    }
+    private static func quoted(_ token: String) throws -> String {
+        guard token.count >= 2, let quote = token.first, quote == token.last, quote == "'" || quote == "\"" else { throw RuleError.malformed(token) }
+        if quote == "\"" { return try JSONDecoder().decode(String.self, from: Data(token.utf8)) }
+        var result = "", escaped = false
+        for c in token.dropFirst().dropLast() {
+            if escaped {
+                guard c == "'" || c == "\\" else { throw RuleError.unsupported("单引号转义") }
+                result.append(c); escaped = false
+            } else if c == "\\" { escaped = true }
+            else { result.append(c) }
+        }
+        guard !escaped else { throw RuleError.malformed(token) }
+        return result
+    }
+    private static func predicateParts(_ text: String, operator op: String) throws -> [String] {
+        var parts: [String] = [], quote: Character?, escaped = false, depth = 0
+        var i = text.startIndex, start = i
+        while i < text.endIndex {
+            let c = text[i]
+            if escaped { escaped = false }
+            else if c == "\\" { escaped = true }
+            else if let q = quote { if c == q { quote = nil } }
+            else if c == "'" || c == "\"" { quote = c }
+            else if c == "[" || c == "(" { depth += 1 }
+            else if c == "]" || c == ")" { depth -= 1 }
+            else if depth == 0, text[i...].hasPrefix(op) {
+                parts.append(String(text[start..<i]))
+                i = text.index(i, offsetBy: op.count); start = i; continue
+            }
+            i = text.index(after: i)
+        }
+        guard quote == nil, depth == 0 else { throw RuleError.malformed(text) }
+        parts.append(String(text[start...])); return parts
     }
     static func parse(_ expression: String) throws -> [Step] {
         guard expression.first == "$" else { throw RuleError.malformed("JSONPath 必须以 $ 开始") }
@@ -43,28 +181,55 @@ enum JSONPathSubset {
             guard steps.count < 128 else { throw RuleError.limitExceeded }
             if remaining.first == "." {
                 remaining = remaining.dropFirst()
+                let recursive = remaining.first == "."
+                if recursive { remaining = remaining.dropFirst() }
                 let key = remaining.prefix { $0 != "." && $0 != "[" }
-                guard !key.isEmpty else { throw RuleError.unsupported("递归 JSONPath") }
-                if key == "*" { steps.append(.wildcard) }
-                else {
-                    guard !key.contains("]"), !key.contains("?"), !key.contains("(") else { throw RuleError.unsupported(String(key)) }
-                    steps.append(.key(String(key)))
-                }
+                guard !key.isEmpty, !key.contains("]"), !key.contains("?"), !key.contains("(") else { throw RuleError.unsupported(String(remaining)) }
+                if recursive { steps.append(.recursive(key == "*" ? nil : String(key))) }
+                else { steps.append(key == "*" ? .wildcard : .key(String(key))) }
                 remaining = remaining.dropFirst(key.count)
             } else if remaining.first == "[" {
                 remaining = remaining.dropFirst()
-                guard let end = remaining.firstIndex(of: "]") else { throw RuleError.malformed("JSONPath bracket") }
-                let token = remaining[..<end].trimmingCharacters(in: .whitespacesAndNewlines)
-                remaining = remaining[remaining.index(after: end)...]
-                if token == "*" { steps.append(.wildcard) }
-                else if let number = Int(token) { steps.append(.index(number)) }
-                else if token.count >= 2, let first = token.first, first == token.last, first == "'" || first == "\"" {
-                    let key = String(token.dropFirst().dropLast())
-                    guard !key.contains("\\") else { throw RuleError.unsupported("转义 JSONPath 键") }
-                    steps.append(.key(key))
-                } else { throw RuleError.unsupported("JSONPath filter/slice/union: \(token)") }
+                var index = remaining.startIndex, level = 1, quote: Character?, escaped = false
+                while index < remaining.endIndex {
+                    let c = remaining[index]
+                    if escaped { escaped = false }
+                    else if c == "\\" { escaped = true }
+                    else if let q = quote { if c == q { quote = nil } }
+                    else if c == "'" || c == "\"" { quote = c }
+                    else if c == "[" { level += 1 }
+                    else if c == "]" { level -= 1; if level == 0 { break } }
+                    index = remaining.index(after: index)
+                }
+                guard level == 0, quote == nil else { throw RuleError.malformed("JSONPath bracket") }
+                let token = remaining[..<index].trimmingCharacters(in: .whitespacesAndNewlines)
+                remaining = remaining[remaining.index(after: index)...]
+                steps.append(try bracket(token))
             } else { throw RuleError.malformed("JSONPath: \(remaining)") }
         }
         return steps
+    }
+    private static func bracket(_ token: String) throws -> Step {
+        if token == "*" { return .wildcard }
+        if token.hasPrefix("?("), token.hasSuffix(")") { return .filter(String(token.dropFirst(2).dropLast())) }
+        let union = try predicateParts(token, operator: ",")
+        if union.count > 1 {
+            return .union(try union.map {
+                let t = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let n = Int(t) { return .index(n) }
+                return .key(try quoted(t))
+            })
+        }
+        if token.first == "'" || token.first == "\"" { return .key(try quoted(token)) }
+        if let n = Int(token) { return .index(n) }
+        let slice = token.split(separator: ":", omittingEmptySubsequences: false)
+        if slice.count == 2 || slice.count == 3 {
+            let parsed = slice.map { Int($0) }
+            guard zip(slice,parsed).allSatisfy({ $0.0.isEmpty || $0.1 != nil }) else { throw RuleError.malformed(token) }
+            let stride = slice.count == 3 ? parsed[2] ?? 1 : 1
+            guard stride != 0 else { throw RuleError.malformed(token) }
+            return .slice(parsed[0],parsed[1],stride)
+        }
+        throw RuleError.unsupported("JSONPath: \(token)")
     }
 }

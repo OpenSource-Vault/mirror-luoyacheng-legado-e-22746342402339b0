@@ -1,0 +1,39 @@
+import XCTest
+import RuleEngine
+import Foundation
+
+final class AdvancedRuleTests: XCTestCase {
+    let engine = RuleEngine()
+    let json = #"{"books":[{"name":"A","price":2},{"name":"B","price":5},{"name":"C","price":8}],"extra":{"name":"D"},"a]b":"ok"}"#
+    func testRecursive() throws {
+        XCTAssertEqual(try engine.strings("$..name", in: json), ["A","B","C","D"])
+    }
+    func testSlicesAndUnion() throws {
+        XCTAssertEqual(try engine.strings("$.books[0:3:2].name", in: json), ["A","C"])
+        XCTAssertEqual(try engine.strings("$.books[::-1].name", in: json), ["C","B","A"])
+        XCTAssertEqual(try engine.strings("$.books[2,0].name", in: json), ["C","A"])
+        XCTAssertEqual(try engine.strings("$['a]b']", in: json), ["ok"])
+        XCTAssertThrowsError(try engine.strings("$.books[::0]", in: json))
+    }
+    func testFilters() throws {
+        XCTAssertEqual(try engine.strings("$.books[?(@.price>=5 && @.name!='C')].name", in: json), ["B"])
+        XCTAssertEqual(try engine.strings("$.books[?(@.price==2 || @.price==8)].name", in: json), ["A","C"])
+        XCTAssertEqual(try engine.strings("$.books[?(@.name)].name", in: json), ["A","B","C"])
+        XCTAssertThrowsError(try engine.strings("$.books[?(@.name =~ /A/)]", in: json))
+    }
+    func testFirstReplacement() throws {
+        XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "before 12 after 34"), ["[12]"])
+        XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "nothing"), [""])
+    }
+    func testRegexGroups() throws {
+        XCTAssertEqual(try engine.regexGroups(#":(\w+):(\d+)"#, in: "a:12 b:34"), [["a:12","a","12"],["b:34","b","34"]])
+        XCTAssertEqual(try engine.regexGroups(#":<b>.*?</b>&&<b>(.*?)</b>"#, in: "<b>x</b> noise <b>y</b>"), [["<b>x</b>","x"],["<b>y</b>","y"]])
+    }
+    func testElementContext() throws {
+        let html = "<ul><li><a href='/1'>A</a></li><li><a href='/2'>B</a></li></ul>"
+        let fragments = try engine.elements("@CSS:li", in: html)
+        XCTAssertEqual(try fragments.map { try engine.strings("@CSS:a@href", in: $0).first }, ["/1","/2"])
+        let objects = try engine.elements("$.books[*]", in: json)
+        XCTAssertEqual(try objects.map { try engine.strings("$.name", in: $0).first }, ["A","B","C"])
+    }
+}
