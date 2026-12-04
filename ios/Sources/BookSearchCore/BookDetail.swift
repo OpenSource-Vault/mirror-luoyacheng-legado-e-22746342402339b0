@@ -18,6 +18,13 @@ public struct BookDetailPlan:Sendable {
     private let info:[String:String]
     private let toc:[String:String]
     private let reverseTOC:Bool
+    public init(source:SourceDocument,book:LibraryRecord,permission:SearchPermission)throws{
+        guard !book.isLocalBook,book.origin==source.url,let url=URL(string:book.id) else{throw SearchFailure.invalidResponse}
+        let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:book.title,author:book.author,bookURL:url,
+                          coverURL:book.fields["coverUrl"]?.string.flatMap{URL(string:$0)},intro:book.fields["intro"]?.string ?? "",
+                          kind:book.fields["kind"]?.string ?? "",lastChapter:book.fields["latestChapterTitle"]?.string ?? "",wordCount:book.fields["wordCount"]?.string ?? "")
+        try self.init(source:source,hit:hit,permission:permission)
+    }
     public init(source:SourceDocument,hit:SearchHit,permission:SearchPermission)throws {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
@@ -29,12 +36,12 @@ public struct BookDetailPlan:Sendable {
             var result:[String:String]=[:]
             for key in allowed {
                 if let value=fields[key]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!value.isEmpty {
-                    try OnlineRuleSession.validate(value,list:key=="chapterList",permission:permission);result[key]=value
+                    try OnlineRuleSession.validate(value,list:key=="chapterList" || key=="init",permission:permission);result[key]=value
                 }
             }
             return result
         }
-        info=try rules("ruleBookInfo",allowed:["name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["init","downloadUrls"])
+        info=try rules("ruleBookInfo",allowed:["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["downloadUrls"])
         toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl"],unsupported:["preUpdateJs","formatJs"])
         guard let list=toc["chapterList"],toc["chapterName"] != nil,toc["chapterUrl"] != nil else { throw SearchFailure.unsupported }
         reverseTOC=list.hasPrefix("-")
@@ -47,7 +54,12 @@ public struct BookDetailPlan:Sendable {
     }
     public func parseInfo(_ response:SourceResponse)throws->LibraryRecord {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
-        let input=try text(response),engine=RuleEngine()
+        var input=try text(response)
+        let engine=RuleEngine()
+        if let rule=info["init"]{
+            guard let selected=try engine.elements(rule,in:input).first,!selected.isEmpty,selected.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+            input=selected
+        }
         func field(_ key:String,_ fallback:String)throws->String {
             guard let rule=info[key] else {return fallback}
             let value=try engine.strings(rule,in:input).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -73,7 +85,12 @@ public struct BookDetailPlan:Sendable {
     }
     public func parseInfoOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->LibraryRecord {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
-        let input=try text(response),engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
+        var input=try text(response)
+        let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
+        if let rule=info["init"]{
+            guard let selected=try await engine.elements(rule,in:input,baseURL:response.url).first,!selected.isEmpty,selected.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+            input=selected
+        }
         func field(_ key:String,_ fallback:String)async throws->String {
             guard let rule=info[key] else {return fallback}
             let value=try await engine.strings(rule,in:input,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)

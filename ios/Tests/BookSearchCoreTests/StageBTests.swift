@@ -205,6 +205,16 @@ final class StageBTests:XCTestCase{
         let items=try await ExploreCategory.prepare(src,permission:grant)
         XCTAssertEqual(items.map(\.title),["推荐"])
     }
+    func testBookDetailInitializationNode()async throws{
+        let src=try XCTUnwrap(SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","ruleBookInfo":{"init":"$.detail","name":"$.title","tocUrl":"$.toc"},"ruleToc":{"chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"}}"#.utf8)).first)
+        let record=LibraryRecord(fields:["bookUrl":.string("https://books.example.test/book"),"origin":.string(src.url),"name":.string("旧名")])
+        let plan=try BookDetailPlan(source:src,book:record,permission:permission(src))
+        let response=SourceResponse(data:Data(#"{"title":"错误","detail":{"title":"新名","toc":"/toc"}}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try plan.parseInfo(response).title,"新名")
+        let online=try await plan.parseInfoOnline(response)
+        XCTAssertEqual(online.title,"新名")
+        XCTAssertEqual(online.tocURL,"https://books.example.test/toc")
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

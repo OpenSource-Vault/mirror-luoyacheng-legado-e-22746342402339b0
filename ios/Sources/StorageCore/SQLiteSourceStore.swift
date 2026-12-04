@@ -544,18 +544,22 @@ extension SQLiteSourceStore {
             }
         }
     }
-    public func replaceChapters(bookID: String, chapters: [ChapterRecord]) throws {
+    public func replaceChapters(bookID: String, chapters: [ChapterRecord],expected:LibraryRecord?=nil,refreshed:LibraryRecord?=nil) throws {
         // The online TOC refresh must never cascade-delete imported local text.
         guard !bookID.hasPrefix("reader-local://"),validKey(bookID), chapters.allSatisfy({ $0.bookURL == bookID && validKey($0.url) && $0.index >= 0 }),
               Set(chapters.map(\.url)).count == chapters.count, Set(chapters.map(\.index)).count == chapters.count else {
             throw StorageError("Invalid or duplicate chapter identity")
         }
+        if let refreshed{
+            guard let expected,expected.id==bookID,refreshed.id==bookID,expected.origin==refreshed.origin,!chapters.isEmpty else{throw ReadingStateError.conflict}
+        }
         try withDatabase { db in
             try transaction(db) {
-                try statement(db, "SELECT 1 FROM library_books WHERE id=?") { stmt in
-                    try bindText(db, stmt, 1, bookID)
-                    guard sqlite3_step(stmt) == SQLITE_ROW else { throw StorageError("Book not found") }
+                let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
                 }
+                guard let current else{throw StorageError("Book not found")}
+                if let expected,expected != current{throw ReadingStateError.conflict}
                 // Retain only downloads whose chapter definition is unchanged.
                 // Ordinal changes alone do not change the chapter text identity.
                 let old=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
@@ -599,6 +603,19 @@ extension SQLiteSourceStore {
                     try bindText(db,stmt,1,bookID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
                 }
                 try execute(db,"DROP TABLE retained_downloads")
+                if let refreshed{
+                    var fields=current.fields
+                    for key in ["tocUrl","originName","intro","kind","latestChapterTitle","wordCount","coverUrl","totalChapterNum"]{
+                        if let value=refreshed.fields[key]{fields[key]=value}
+                    }
+                    if let position=current.readingPosition,let chapter=chapters.first(where:{$0.url==position.chapterURL}){
+                        fields["durChapterIndex"] = .integer(Int64(chapter.index));fields["durChapterTitle"] = .string(chapter.title)
+                    }
+                    try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                        try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,bookID)
+                        guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                    }
+                }
             }
         }
     }
@@ -670,6 +687,9 @@ public actor SourceRepository {
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
+    public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord])throws{
+        try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed)
+    }
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:])throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets)}
     public func localAsset(bookID:String,id:String)throws->Data?{try store.localAsset(bookID:bookID,id:id)}

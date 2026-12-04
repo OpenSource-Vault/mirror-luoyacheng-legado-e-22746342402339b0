@@ -259,6 +259,9 @@ import LocalBookCore
     @State private var chapters:[ChapterRecord]=[]
     @State private var latestBook:LibraryRecord?
     @State private var offline=Set<String>()
+    @State private var refreshing:Task<Void,Never>?
+    @State private var refreshConfirm=false
+    @State private var refreshStatus=""
     private var activeSource:SourceDocument?{records.first{$0.kind == .book && $0.enabled && $0.url==book.origin}}
     @State private var error=""
     var body:some View{
@@ -266,11 +269,21 @@ import LocalBookCore
             if let cover=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:cover,repository:repository).frame(maxHeight:220)}
             management
             resumeLink
+            if !refreshStatus.isEmpty{Text(refreshStatus).font(.caption)}
             if !error.isEmpty{Text(error)}
-            ForEach(chapters,id:\.url){chapter in chapterRow(chapter)}
+            ForEach(chapters,id:\.url){chapter in chapterRow(chapter).disabled(refreshing != nil)}
         }.navigationTitle(book.title).onAppear{Task{await reload()}}
+            .confirmationDialog("重新访问此书源并更新目录？",isPresented:$refreshConfirm,titleVisibility:.visible){
+                Button("静态规则更新"){refreshTOC(allowScript:false)}
+                Button("允许 JS 更新"){refreshTOC(allowScript:true)}
+            }message:{Text("仅同源匿名访问；更新前不会删除旧目录，已保存的未变章节将保留。正在进行的旧下载任务需重新选择。")}
+            .onDisappear{refreshing?.cancel()}
     }
     @ViewBuilder private var management:some View{
+        if !book.isLocalBook,activeSource != nil{
+            if refreshing != nil{Button("取消目录更新",role:.cancel){refreshing?.cancel()}}
+            else{Button("刷新书籍详情与目录",systemImage:"arrow.clockwise"){refreshConfirm=true}.disabled(latestBook==nil)}
+        }
         if !book.isLocalBook,book.isTextBook,!chapters.isEmpty{
             NavigationLink("离线下载（\(offline.count) 章）"){
                 OfflineDownloadView(book:latestBook ?? book,chapters:chapters,source:activeSource,repository:repository,transport:transport,cache:cache)
@@ -325,6 +338,22 @@ import LocalBookCore
     }
     private func textDestination(_ source:SourceDocument?,index:Int,resume:Bool=false)->some View{
         ChapterReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume)
+    }
+    private func refreshTOC(allowScript:Bool){
+        guard refreshing==nil,let baseline=latestBook,let source=activeSource,
+              let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
+        refreshStatus="更新中"
+        refreshing=Task{@MainActor in
+            defer{refreshing=nil}
+            do{
+                let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript))
+                let result=try await plan.load(using:transport)
+                try Task.checkCancellation()
+                try await repository.refreshBook(expected:baseline,refreshed:result.book,chapters:result.chapters)
+                await reload()
+                refreshStatus="目录已更新 · \(result.chapters.count) 章"
+            }catch is CancellationError{refreshStatus="已取消更新"}catch{refreshStatus="目录更新失败，旧数据未被替换"}
+        }
     }
     private func reload()async{
         do{

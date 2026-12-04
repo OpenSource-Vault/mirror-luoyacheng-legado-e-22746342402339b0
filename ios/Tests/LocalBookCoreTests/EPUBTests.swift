@@ -69,7 +69,7 @@ final class EPUBTests:XCTestCase{
         let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")
         let exported=try EPUBExporter.build(book:value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets)
         let zip=try Archive(data:exported,accessMode:.read)
-        XCTAssertEqual(zip.first?.path,"mimetype")
+        XCTAssertEqual(Array(zip).first?.path,"mimetype")
         let reopened=try EPUBImporter.prepare(data:exported,fallbackTitle:"export")
         XCTAssertEqual(reopened.book.title,value.book.title)
         XCTAssertEqual(reopened.book.author,value.book.author)

@@ -24,6 +24,24 @@ final class LibraryTests: XCTestCase {
         try store.removeBook(id: "b")
         XCTAssertEqual(try store.chapters(bookID: "b"), [])
     }
+    func testRefreshBookKeepsUserStateAndRejectsStaleSnapshot()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("b"),"name":.string("用户书名"),"origin":.string("s"),"readerShelfGroup":.string("收藏")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("b"),"url":.string("a"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let saved=try store.updateReading(expected:book,position:ReadingPosition(chapterURL:"a",chapterIndex:0,chapterTitle:"一",offset:5),bookmark:nil)
+        let updated=LibraryRecord(fields:["bookUrl":.string("b"),"origin":.string("s"),"name":.string("网站书名"),"latestChapterTitle":.string("最新")])
+        let moved=ChapterRecord(fields:["bookUrl":.string("b"),"url":.string("a"),"index":.integer(1)])
+        XCTAssertThrowsError(try store.replaceChapters(bookID:"b",chapters:[moved],expected:book,refreshed:updated))
+        XCTAssertEqual(try store.chapters(bookID:"b"),[chapter])
+        try store.replaceChapters(bookID:"b",chapters:[moved],expected:saved,refreshed:updated)
+        let result=try XCTUnwrap(store.book(id:"b"))
+        XCTAssertEqual(result.title,"用户书名");XCTAssertEqual(result.shelfGroup,"收藏")
+        XCTAssertEqual(result.characterOffset,5);XCTAssertEqual(result.chapterIndex,1)
+        XCTAssertEqual(result.fields["latestChapterTitle"],.string("最新"))
+    }
     func testIncrementalSourceUpdate() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
