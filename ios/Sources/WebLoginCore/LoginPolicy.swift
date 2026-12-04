@@ -35,6 +35,14 @@ public struct LoginPolicy:Sendable {
               let url=URL(string:raw,relativeTo:base)?.absoluteURL else { throw WebLoginError.invalidURL }
         try self.init(sourceID:source.id,sourceURL:base,loginURL:url,rate:RatePolicy(rule:source.fields["concurrentRate"]?.string))
     }
+    /// Authentication transport may use a V2 script-created cookie session.
+    /// Never reinterpret an arbitrary invalid static login URL as permission.
+    public static func session(for source:SourceDocument)throws->LoginPolicy{
+        if let policy=try? LoginPolicy(source:source){return policy}
+        guard source.enabled,LoginFormContract.isV2(source),let base=URL(string:source.url) else{throw WebLoginError.invalidURL}
+        _=try LoginFormContract.library(source)
+        return try LoginPolicy(sourceID:source.id,sourceURL:base,loginURL:base,rate:RatePolicy(rule:source.fields["concurrentRate"]?.string))
+    }
     public var vaultID:String { "web-login:\(sourceID.utf8.count):\(sourceID):\(origin.host)" }
     /// Top-level and frame navigations must remain on the approved origin.
     public func permits(_ url:URL?,hasTargetFrame:Bool)->Bool {

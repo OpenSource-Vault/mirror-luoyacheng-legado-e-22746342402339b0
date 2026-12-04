@@ -83,17 +83,24 @@ public enum LoginFormContract{
         // Deliberately do not return the login object to the offline preview.
         return LoginFormCommand(state:state,errors:errors,close:close,requestsLogin:login != nil)
     }
-    private static func library(_ source:SourceDocument)throws->String{
-        // Independent mainJs login and remote libraries need separate host contracts.
-        guard (source.fields["mainJs"]?.string ?? "").isEmpty,(source.fields["jsLib"]?.string ?? "").isEmpty,
-              let raw=source.fields["loginUrl"]?.string else{throw LoginFormError.unsupported}
+    static func library(_ source:SourceDocument)throws->String{
+        let main=(source.fields["mainJs"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        let inline=(source.fields["jsLib"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+        // Remote library resolution for credential-bearing scripts is not permitted.
+        if !inline.isEmpty{
+            if let url=URL(string:inline),url.scheme != nil,url.host != nil{throw LoginFormError.unsupported}
+            if let decoded=try? JSONDecoder().decode(JSONValue.self,from:Data(inline.utf8)),case .object=decoded{throw LoginFormError.unsupported}
+        }
+        guard let raw=main.isEmpty ? source.fields["loginUrl"]?.string : main else{throw LoginFormError.unsupported}
         let text=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=text.lowercased()
         let script:String
         if lower.hasPrefix("@js:"){script=String(text.dropFirst(4))}
         else if lower.hasPrefix("<js>"),lower.hasSuffix("</js>"){script=String(text.dropFirst(4).dropLast(5))}
         else{script=text}
         guard !script.isEmpty,script.utf8.count<=128*1024,!script.contains("\0") else{throw LoginFormError.limit}
-        return script
+        let combined=inline.isEmpty ? script:inline+"\n;\n"+script
+        guard combined.utf8.count<=128*1024,!combined.contains("\0") else{throw LoginFormError.limit}
+        return combined
     }
     public static func render(_ source:SourceDocument,state:[String:JSONValue]=[:])async throws->[LoginFormRow]{
         guard let raw=source.fields["loginUi"]?.string else{throw LoginFormError.invalid}

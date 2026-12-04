@@ -2,6 +2,7 @@ import SwiftUI
 import SourceCore
 import NetworkCore
 import BookSearchCore
+import WebLoginCore
 import ContentCore
 import SigmaCore
 import StorageCore
@@ -43,7 +44,7 @@ import StorageCore
                 Toggle("允许 POST",isOn:$allowPOST)
                 Toggle("允许 JS 搜索、详情和目录规则",isOn:$allowScript)
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(!allowScript)
-                Toggle("使用此来源的手动登录会话",isOn:$allowLogin)
+                Toggle("使用此来源的登录会话",isOn:$allowLogin)
             }.disabled(work != nil)
             Section{
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
@@ -68,7 +69,7 @@ import StorageCore
                 guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{
                     reports.append(source.name+"：不符合 HTTPS 要求");completed+=1;continue
                 }
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && !(source.fields["loginUrl"]?.string ?? "").isEmpty,allowScriptNetwork:network)
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && ((try? LoginPolicy.session(for:source)) != nil),allowScriptNetwork:network)
                 do{
                     let client=transport
                     let probe:(@Sendable (BookDetail,SearchPermission)async throws->Bool?)?

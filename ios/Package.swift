@@ -59,7 +59,7 @@ let package = Package(
         .testTarget(name: "TypographyCoreTests", dependencies: ["TypographyCore"]),
         .target(name: "BookSearchCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","RuleEngine","ScriptContextCore","WebLoginCore","ScriptNetworkCore","JavaScriptRuntime","StorageCore"]),
         .testTarget(name: "BookSearchCoreTests", dependencies: ["BookSearchCore","SourceCore","NetworkCore","SigmaCore"]),
-        .target(name: "WebLoginCore", dependencies: ["NetworkCore", "SourceCore", "SigmaCore","JavaScriptRuntime"]),
+        .target(name: "WebLoginCore", dependencies: ["NetworkCore", "SourceCore", "SigmaCore","JavaScriptRuntime","ScriptContextCore","ScriptNetworkCore"]),
         .testTarget(name: "WebLoginCoreTests", dependencies: ["WebLoginCore", "NetworkCore", "SourceCore","SigmaCore"]),
         .target(name: "JavaCompat"),
         .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore","SourceCore"]),

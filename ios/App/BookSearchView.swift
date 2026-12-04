@@ -3,6 +3,7 @@ import SwiftUI
 import SourceCore
 import NetworkCore
 import BookSearchCore
+import WebLoginCore
 import StorageCore
 import SigmaCore
 
@@ -65,7 +66,7 @@ import SigmaCore
                 Toggle("允许 JS 书源规则",isOn:$allowScript).disabled(work != nil)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
-                Toggle("使用已选来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)
+                Toggle("使用已选来源的登录会话",isOn:$allowLogin).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
                 Text("仅访问你明确选择的同源 HTTPS 网站；默认匿名；开启登录会话后仅对声明登录地址的来源使用已有 Cookie。不自动请求封面。JS 默认离线；另行开启网络才允许 JS 规则发送同源匿名请求，不提供文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
@@ -115,7 +116,7 @@ import SigmaCore
         let sources=chosen,keyword=query,post=allowPOST,script=allowScript,login=allowLogin,scriptNetwork=allowScript && allowScriptNetwork
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
-            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && !(source.fields["loginUrl"]?.string ?? "").isEmpty,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil))
+            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && ((try? LoginPolicy.session(for:source)) != nil),allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil))
         })
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)

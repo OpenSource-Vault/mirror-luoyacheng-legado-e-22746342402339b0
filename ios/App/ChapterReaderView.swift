@@ -5,6 +5,7 @@ import SourceCore
 import SigmaCore
 import NetworkCore
 import BookSearchCore
+import WebLoginCore
 import ContentCore
 import TypographyCore
 import StorageCore
@@ -100,7 +101,7 @@ import CryptoKit
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
             if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
-            if let source,!(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
+            if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
             Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
             Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalBook || work != nil)

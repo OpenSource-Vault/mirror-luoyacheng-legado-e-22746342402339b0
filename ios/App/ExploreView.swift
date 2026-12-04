@@ -3,6 +3,7 @@ import SourceCore
 import NetworkCore
 import StorageCore
 import BookSearchCore
+import WebLoginCore
 
 @MainActor struct ExploreView:View {
     let records:[SourceDocument]
@@ -87,7 +88,7 @@ import BookSearchCore
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !(allowScript || allowFieldScripts || MainSourceEngine.isMain(source)))
                 Text("脚本网络默认关闭，不使用登录 Cookie。").font(.caption)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
-                if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
+                if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
                 Stepper("页码 \(page)",value:$page,in:1...100).disabled(work != nil)
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
                 else{Button("加载该页"){confirm=true}}

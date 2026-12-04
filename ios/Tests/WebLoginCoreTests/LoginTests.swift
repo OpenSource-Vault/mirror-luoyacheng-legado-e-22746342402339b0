@@ -3,7 +3,7 @@ import Foundation
 import WebKit
 import NetworkCore
 import SourceCore
-import WebLoginCore
+@testable import WebLoginCore
 
 private final class MemoryVault:CookieVault,@unchecked Sendable {
     private let lock=NSLock()
@@ -11,6 +11,20 @@ private final class MemoryVault:CookieVault,@unchecked Sendable {
     func load(sourceID:String)throws->Data? { lock.lock();defer{lock.unlock()};return values[sourceID] }
     func save(_ data:Data,sourceID:String)throws { lock.lock();defer{lock.unlock()};values[sourceID]=data }
     func remove(sourceID:String)throws { lock.lock();defer{lock.unlock()};values.removeValue(forKey:sourceID) }
+}
+private final class ScriptLoginHTTPFixture:URLProtocol,@unchecked Sendable{
+    override class func canInit(with request:URLRequest)->Bool{true}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        guard let url=request.url,url.host=="books.example.test",url.path=="/session",request.httpMethod=="POST",
+              let response=HTTPURLResponse(url:url,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"application/json"]) else{
+            client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse));return
+        }
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:Data("{\"accepted\":true}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading(){}
 }
 final class LoginTests:XCTestCase {
     let base=URL(string:"https://books.example.test")!
@@ -81,6 +95,66 @@ final class LoginTests:XCTestCase {
         catch WebLoginError.notReady{}
         do{_ = try await registry.performAuthenticated(SourceRequest(url:URL(string:"https://other.test")!),for:p);XCTFail("origin must be rejected")}
         catch WebLoginError.denied{}
+    }
+    private func scriptFixture()throws->SourceDocument{
+        let program="""
+        function loginUi(state){return {rows:[{name:'User',key:'user'}, {name:'Password',key:'password',type:'password'}, {name:'Send',type:'button',action:'send',countdown:60}, {name:'Login',type:'button',action:'submit'}]}}
+        function loginAction(action,state,form){
+            if(action==='send') return {state:{step:1}};
+            return form.user==='ok' ? {login:{user:form.user,password:form.password},close:true} : {error:{user:'bad'}};
+        }
+        """
+        return try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":base.absoluteString,"bookSourceName":"fixture","loginUi":"{\"version\":2}","loginUrl":program])).first)
+    }
+    func testScriptLoginPolicyAndEmptyCookieCannotCommit()async throws{
+        let source=try scriptFixture()
+        XCTAssertThrowsError(try LoginPolicy(source:source))
+        let policy=try LoginPolicy.session(for:source)
+        XCTAssertEqual(policy.origin,HTTPSOrigin(base))
+        let session=try ScriptLoginSession(source:source),registry=LoginRegistry(vault:MemoryVault())
+        let rows=try await session.start()
+        XCTAssertEqual(rows.count,4)
+        do{_ = try await session.perform(action:"unlisted",form:[:]);XCTFail("unlisted action")}catch{}
+        do{_ = try await session.perform(action:"submit",form:["unexpected":"x"]);XCTFail("unexpected field")}catch{}
+        let sent=try await session.perform(action:"send",form:[:])
+        XCTAssertNotNil(sent.cooldowns["send"])
+        do{_ = try await session.perform(action:"send",form:[:]);XCTFail("cooldown")}catch{}
+        let result=try await session.perform(action:"submit",form:["user":"ok","password":"fixture"])
+        XCTAssertTrue(result.loginRequested)
+        XCTAssertFalse(result.pendingCookies)
+        do{try await session.commit(to:registry,persist:false);XCTFail("empty cookie session")}catch{}
+    }
+    func testScriptLoginNetworkRequiresPOSTGrant()async throws{
+        let program="""
+        function loginUi(state){return {rows:[{name:state.accepted?'accepted':'ready',type:'label'},{name:'Submit',type:'button',action:'submit'}]}}
+        function loginAction(action,state,form){const reply=java.post('/session','{}',{'Content-Type':'application/json'});return {state:JSON.parse(reply.body())}}
+        """
+        let source=try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":base.absoluteString,"loginUi":"{\"version\":2}","loginUrl":program])).first)
+        let policy=try LoginPolicy.session(for:source)
+        let client=SourceHTTPClient(cookiesEnabled:true,protocolClasses:[ScriptLoginHTTPFixture.self],loginOrigin:policy.origin)
+        let session=try ScriptLoginSession(source:source,fixtureClient:client)
+        _=try await session.start()
+        do{_ = try await session.perform(action:"submit",form:[:]);XCTFail("POST requires permission")}catch{}
+        let result=try await session.perform(action:"submit",form:[:],allowPOST:true)
+        XCTAssertEqual(result.rows.first?.name,"accepted")
+        XCTAssertFalse(result.pendingCookies)
+    }
+    func testScriptLoginRequiresConfirmationBeforeReplacingRegistry()async throws{
+        let source=try scriptFixture(),policy=try LoginPolicy.session(for:source)
+        let registry=LoginRegistry(vault:MemoryVault())
+        try await registry.save([try cookie("old")],for:policy,persist:false)
+        // Isolated host-side fixture: tests commit boundary, not HTTP cookie capture.
+        let client=SourceHTTPClient(cookiesEnabled:true,loginOrigin:policy.origin)
+        try await client.replaceLoginCookies([try cookie("new")])
+        let session=try ScriptLoginSession(source:source,fixtureClient:client)
+        _=try await session.start()
+        let result=try await session.perform(action:"submit",form:["user":"ok","password":"fixture"])
+        XCTAssertTrue(result.pendingCookies)
+        let before=try await registry.cookies(for:policy)
+        XCTAssertEqual(before.map(\.name),["old"])
+        try await session.commit(to:registry,persist:false)
+        let after=try await registry.cookies(for:policy)
+        XCTAssertEqual(after.map(\.name),["new"])
     }
     func testImportedRatePolicy() throws {
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","loginUrl":"/login","concurrentRate":"1/1500"}"#.utf8))[0]

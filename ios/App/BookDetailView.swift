@@ -6,6 +6,7 @@ import SigmaCore
 import NetworkCore
 import StorageCore
 import BookSearchCore
+import WebLoginCore
 import ContentCore
 import LocalBookCore
 
@@ -40,7 +41,7 @@ import LocalBookCore
             Section {
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
-                if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
+                if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}
                 else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
                 if let detail {
