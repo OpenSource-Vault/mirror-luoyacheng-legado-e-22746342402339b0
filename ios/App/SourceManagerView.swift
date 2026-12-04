@@ -134,7 +134,7 @@ struct SourceJSONFile:FileDocument {
                 let ids=selection
                 perform { records=try await repository.delete(ids:ids);selection.removeAll() }
             }
-        } message:{Text("删除定义及脚本变量，不删除书架书籍或 Keychain 登录会话。需要清除登录时，请先在来源详情中退出本地会话。")}
+        } message:{Text(kind == .rss ? "删除订阅源将同时永久删除该源已保存的文章、已读记录与收藏，保留 Keychain 登录会话。":"删除定义及脚本变量，不删除书架书籍或 Keychain 登录会话。需要清除登录时，请先在来源详情中退出本地会话。")}
         .alert("设置分组",isPresented:$groupDialog) {
             TextField("多个分组用逗号隔开",text:$groupText)
             Button("保存"){patch(SourceMetadataPatch(groups:groupText))}

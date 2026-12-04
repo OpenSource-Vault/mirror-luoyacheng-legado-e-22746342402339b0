@@ -32,6 +32,20 @@ final class FeedTests:XCTestCase{
         let standard=try FeedPlan(source:source())
         XCTAssertThrowsError(try parse(standard,"<!DOCTYPE rss [<!ENTITY x 'x'>]><rss/>"))
         XCTAssertThrowsError(try parse(standard,"<html/>"))
+        XCTAssertThrowsError(try parse(standard,"<rss/>"))
+        XCTAssertTrue(try parse(standard,"<rss><channel/></rss>").isEmpty)
+    }
+    func testEditedSourceRejectsStaleRefresh()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let src=try source()
+        _=try store.merge([src])
+        let items=try parse(FeedPlan(source:src),"<rss><channel><item><title>文章</title></item></channel></rss>")
+        try store.mergeFeed(expected:src,incoming:items)
+        _=try store.patchSources(ids:[src.id],patch:SourceMetadataPatch(enabled:false))
+        XCTAssertThrowsError(try store.mergeFeed(expected:src,incoming:[]))
+        XCTAssertEqual(try store.feedArticles(),items)
     }
     func testPersistenceFavoritesAndSourceDeletion()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

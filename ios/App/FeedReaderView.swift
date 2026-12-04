@@ -27,7 +27,7 @@ import RSSCore
     private var selected:SourceDocument?{feeds.first{$0.id==sourceID}}
     private var groups:[String]{SourceQuery.groups(in:sources,kind:.rss)}
     private var visible:[FeedArticle]{
-        let ids=Set(feeds.filter{(group==nil || $0.groups.contains(group!)) && (sourceID==nil || $0.id==sourceID)}.map(\.id))
+        let ids=Set(feeds.filter{source in (group.map{source.groups.contains($0)} ?? true) && (sourceID==nil || source.id==sourceID)}.map(\.id))
         return articles.filter{a in
             ids.contains(a.sourceID) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) &&
             (keyword.isEmpty || a.title.localizedCaseInsensitiveContains(keyword) || a.body.localizedCaseInsensitiveContains(keyword))
@@ -57,6 +57,7 @@ import RSSCore
         .onAppear{Task{await reload()}}
         .onChange(of:sources){_,_ in
             if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
+            if let group,!groups.contains(group){self.group=nil}
             Task{await reload()}
         }
         .onDisappear{work?.cancel()}
@@ -69,7 +70,7 @@ import RSSCore
             }
             Picker("订阅源",selection:$sourceID){
                 Text("全部（浏览缓存）").tag(Optional<String>.none)
-                ForEach(feeds.filter{group==nil || $0.groups.contains(group!)}){source in Text(source.name).tag(Optional(source.id))}
+                ForEach(feeds.filter{source in group.map{source.groups.contains($0)} ?? true}){source in Text(source.name).tag(Optional(source.id))}
             }
             .onChange(of:group){_,_ in sourceID=nil}
             Picker("文章",selection:$filter){

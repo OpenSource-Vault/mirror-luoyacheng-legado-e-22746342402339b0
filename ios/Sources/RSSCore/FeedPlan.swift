@@ -69,7 +69,7 @@ public struct FeedPlan:Sendable{
             let parser=XMLParser(data:Data(xml.utf8)),delegate=FeedXML()
             parser.shouldResolveExternalEntities=false;parser.shouldProcessNamespaces=true
             parser.delegate=delegate
-            guard parser.parse(),!delegate.invalid,delegate.recognized else{throw SearchFailure.invalidResponse}
+            guard parser.parse(),!delegate.invalid,delegate.recognized,delegate.validContainer else{throw SearchFailure.invalidResponse}
             entries=delegate.entries
         }
         var seen=Set<String>(),result:[FeedArticle]=[]
@@ -81,8 +81,7 @@ public struct FeedPlan:Sendable{
             try Task.checkCancellation()
             let title=String(try plain(item.title).prefix(512))
             let body=String(try plain(item.body).prefix(16000))
-            let link=URL(string:item.link.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:response.url)?.absoluteURL
-                .absoluteString
+            let link=URL(string:item.link.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:response.url)?.absoluteURL.absoluteString
             let safeLink=item.link.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? nil:link.flatMap{FeedArticle.externalURL($0)?.absoluteString}
             guard !title.isEmpty || !body.isEmpty else{continue}
             let identity=item.guid.isEmpty ? (safeLink ?? title+"\n"+body):item.guid
@@ -104,6 +103,7 @@ private struct RawEntry{
 }
 private final class FeedXML:NSObject,XMLParserDelegate{
     var recognized=false,invalid=false
+    var validContainer=false
     var entries:[RawEntry]=[]
     private var stack:[String]=[]
     private var count=0
@@ -118,7 +118,11 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         guard count<=30000,stack.count<64 else{invalid=true;parser.abortParsing();return}
         let name=elementName.lowercased()
         stack.append(name)
-        if stack.count==1{recognized=(name=="rss" || name=="feed");if !recognized{invalid=true;parser.abortParsing()}}
+        if stack.count==1{
+            recognized=(name=="rss" || name=="feed");validContainer=name=="feed"
+            if !recognized{invalid=true;parser.abortParsing()}
+        }
+        if stack==["rss","channel"]{validContainer=true}
         if entry==nil,(stack==["rss","channel","item"] || stack==["feed","entry"]){
             entry=RawEntry();depth=stack.count;preferredBody=false;return
         }
