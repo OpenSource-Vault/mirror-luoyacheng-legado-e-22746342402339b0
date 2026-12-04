@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 guard CommandLine.arguments.count == 3,
       let input = NSImage(contentsOfFile: CommandLine.arguments[1]),
-      let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+      let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
       let context = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Cannot read original icon") }
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = context

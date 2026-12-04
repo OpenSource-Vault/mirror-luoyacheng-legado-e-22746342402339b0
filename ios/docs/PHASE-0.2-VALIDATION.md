@@ -4,10 +4,10 @@
 
 本次修复：增量更新源表；保留旧 JSON；书籍与章节事务/外键；有界文件导入及非 UI actor；可选 Keychain 持久 Cookie；Apple AsyncBytes 读取上限；取消与体积测试。仍不执行书源脚本，不预置第三方源。
 
-- [ ] Swift 全量测试通过（SourceCore、StorageCore、NetworkCore）。
+- [x] Swift 全量测试通过（SourceCore、StorageCore、NetworkCore）：8f6866f 上 16/16，0 failures。
 - [ ] macOS XcodeGen 与 iOS Simulator 编译通过。
 - [ ] iPhone/iPad 验证图标、导入、重启保存、无 UI 卡死。
 - [ ] 真实 Cookie 持久化、Apple 编码和重定向兼容测试。
 - [ ] 原版差分测试准备，记录仍不支持的功能。
 
-CI 在前次检查中尚无运行记录；请以 GitHub Actions 实际结果为准。Swift 单元测试不能代替 iOS 真机测试。默认跨源重定向拒绝；后续应明确授权与凭据隔离后再支持。SQLite 与网络模块尚未连接规则引擎。
+CI [47302539510](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47302539510) 已完成：Swift 16/16 通过；图标脚本缺 isPlanar 参数导致工程生成失败，模拟器构建跳过。本提交补齐该参数，须以新运行验证工程生成及编译。另独立运行 Linux Swift Cookie 快照与过期过滤、限流及取消、SQLite SQL upsert/回滚/级联删除专项检查均通过；非完整仓库测试。Swift 单元测试不能代替 iOS 真机测试。默认跨源重定向拒绝；后续应明确授权与凭据隔离后再支持。SQLite 与网络模块尚未连接规则引擎。
