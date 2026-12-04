@@ -54,6 +54,10 @@ private final class ExecutionBudget: @unchecked Sendable {
 /// No std/os, native class reflection, timers, module file loader, or automatic Promise draining.
 public actor ScriptRuntime {
     private var running=false
+    private static let cryptoProgram:String?={
+        guard let url=Bundle.module.url(forResource:"cryptojs.min",withExtension:"js"),let data=try? Data(contentsOf:url),data.count<=128*1024 else{return nil}
+        return String(data:data,encoding:.utf8)
+    }()
     public init() {}
     public func evaluate(_ source:String, limits:ScriptLimits=ScriptLimits(), utilities:(any ScriptUtilityProvider)?=nil, bindings:[String:JSONValue]=[:], library:String="") async throws -> JSONValue {
         guard !running, source.utf8.count <= 64*1024, library.utf8.count <= 128*1024, !source.contains("\0"), !library.contains("\0") else { throw ScriptFailure.limit }
@@ -78,6 +82,18 @@ public actor ScriptRuntime {
         guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{budget.expired()},flushJobsAfterEval:false)),
               let context=runtime.createContext() else { throw ScriptFailure.unavailable }
         do {
+            // Install the pinned upstream CryptoJS into each isolated context.
+            // Expose only a bounded random-word generator, not a system API.
+            guard let crypto=Self.cryptoProgram else{throw ScriptFailure.unavailable}
+            let randomModule:JSModule?=context.module("reader-crypto-random"){
+                JSModuleFunction("nextWord",argc:0){ _,_,argc,_ in
+                    guard argc==0,!budget.expired() else{return JSError.interrupted}
+                    return String(Int32.random(in:Int32.min...Int32.max))
+                }
+            }
+            guard randomModule != nil else{throw ScriptFailure.unavailable}
+            try context.evaluate(crypto,options:EvalOptions(filename:"cryptojs.min.js"))
+            try context.evaluate(Self.cryptoBootstrap,options:EvalOptions(type:.module,filename:"reader-crypto.js"))
             if let utilities {
                 let module:JSModule?=context.module("reader-pure-utils") {
                     JSModuleFunction("invoke",argc:1) { ctx,_,argc,argv in
@@ -109,6 +125,19 @@ public actor ScriptRuntime {
             throw ScriptFailure.exception(String(error.message.prefix(1024)))
         } catch { throw ScriptFailure.invalidResult }
     }
+    private static let cryptoBootstrap = """
+    import { nextWord } from 'reader-crypto-random';
+    const wordArray=globalThis.CryptoJS.lib.WordArray;
+    const create=wordArray.create.bind(wordArray);
+    let remaining=256*1024;
+    Object.defineProperty(wordArray,'random',{value:n=>{
+        if (!Number.isSafeInteger(n) || n<0 || n>remaining) throw new RangeError('Random byte limit');
+        remaining-=n;
+        const words=[];
+        for(let i=0;i<n;i+=4) words.push(Number(nextWord()));
+        return create(words,n);
+    },writable:false,configurable:false});
+    """
     private static let bindingsBootstrap = """
     (() => {
       const bindings=JSON.parse(globalThis.__reader_bindings);
@@ -143,7 +172,7 @@ public actor ScriptRuntime {
       if (!response.ok) throw new Error(response.error);
       return response.value;
     };
-    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','randomUUID','md5Encode','sha256','toURL'];
+    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
     const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
     const wrap = r => Object.freeze({body:()=>r.body,code:()=>r.code,statusCode:()=>r.code,url:()=>r.url,

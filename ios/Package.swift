@@ -65,7 +65,7 @@ let package = Package(
         .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore","SourceCore"]),
         .target(name: "ScriptNetworkCore", dependencies: ["ScriptContextCore", "JavaScriptRuntime", "NetworkCore", "RuleEngine", "SigmaCore"]),
         .testTarget(name: "ScriptIntegrationTests", dependencies: ["ScriptContextCore", "ScriptNetworkCore", "JavaScriptRuntime", "SigmaCore", "NetworkCore", "StorageCore","SourceCore"]),
-        .target(name: "JavaScriptRuntime", dependencies: ["SigmaCore", .product(name: "QuickJS", package: "QuickJS-Swift")]),
+        .target(name: "JavaScriptRuntime", dependencies: ["SigmaCore", .product(name: "QuickJS", package: "QuickJS-Swift")],resources:[.copy("Resources/cryptojs.min.js"),.copy("Resources/cryptojs.LICENSE.txt")]),
         .target(name: "JavaScriptBridge", dependencies: ["JavaScriptRuntime", "JavaCompat", "SigmaCore"]),
         .testTarget(name: "JavaScriptBridgeTests", dependencies: ["JavaScriptBridge", "JavaScriptRuntime", "JavaCompat", "SigmaCore"]),
         .target(name: "RuleEngine", dependencies: ["SigmaCore", "NetworkCore", .product(name: "Kanna", package: "Kanna")]),

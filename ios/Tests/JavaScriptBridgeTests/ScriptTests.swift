@@ -42,6 +42,33 @@ final class ScriptTests:XCTestCase {
         XCTAssertThrowsError(try JavaUtilities.urlFields("https://user:pass@example.test"))
         XCTAssertNil(try JavaUtilities.urlFields("https://example.test").searchParams)
     }
+    func testBundledCryptoJSKnownVectors()async throws{
+        let runtime=ScriptRuntime()
+        let result=try await runtime.evaluate("""
+        const key=CryptoJS.enc.Hex.parse('000102030405060708090a0b0c0d0e0f');
+        const plain=CryptoJS.enc.Hex.parse('00112233445566778899aabbccddeeff');
+        const cipher=CryptoJS.AES.encrypt(plain,key,{mode:CryptoJS.mode.ECB,padding:CryptoJS.pad.NoPadding});
+        [CryptoJS.MD5('abc').toString(),CryptoJS.SHA256('abc').toString(),cipher.ciphertext.toString(),
+         CryptoJS.AES.decrypt(cipher,key,{mode:CryptoJS.mode.ECB,padding:CryptoJS.pad.NoPadding}).toString()]
+        """)
+        XCTAssertEqual(result,.array([.string("900150983cd24fb0d6963f7d28e17f72"),.string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),.string("69c4e0d86a7b0430d8cdb78070b4c55a"),.string("00112233445566778899aabbccddeeff")]))
+        let random=try await runtime.evaluate("const a=CryptoJS.lib.WordArray.random(17);const b=CryptoJS.lib.WordArray.random(17);[a.sigBytes,a.toString().length,a.toString()!==b.toString(),typeof require,typeof fetch]")
+        XCTAssertEqual(random,.array([.integer(17),.integer(34),.bool(true),.string("undefined"),.string("undefined")]))
+        do{_ = try await runtime.evaluate("CryptoJS.lib.WordArray.random(262145)");XCTFail("random budget")}catch{}
+    }
+    func testCryptoAvailableInLibraryAndFreshContext()async throws{
+        let runtime=ScriptRuntime()
+        let value=try await runtime.evaluate("decorate('abc')",library:"function decorate(x){return CryptoJS.MD5(x).toString()}")
+        XCTAssertEqual(value,.string("900150983cd24fb0d6963f7d28e17f72"))
+        _=try await runtime.evaluate("CryptoJS.custom=123")
+        let fresh=try await runtime.evaluate("typeof CryptoJS.custom")
+        XCTAssertEqual(fresh,.string("undefined"))
+    }
+    func testDigestAndHmacBridge()async throws{
+        let value=try await ScriptRuntime().evaluate(#"[java.md5Encode16('abc'),java.digestHex('abc','SHA-256'),java.digestBase64Str('abc','MD5'),java.HMacHex('The quick brown fox jumps over the lazy dog','HmacSHA256','key')]"#,utilities:JavaUtilityBridge())
+        XCTAssertEqual(value,.array([.string("3cd24fb0d6963f7d"),.string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),.string("kAFQmDzST7DWlj99KOF/cg=="),.string("f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")]))
+        XCTAssertThrowsError(try JavaUtilities.digest("abc",algorithm:"unsupported"))
+    }
     func testErrorsAndPromise() async throws {
         let runtime=ScriptRuntime()
         for script in ["throw new Error('test')","Promise.resolve(1)","java.ajax('https://example.test')","java.hexDecodeToString('zzz')"] {

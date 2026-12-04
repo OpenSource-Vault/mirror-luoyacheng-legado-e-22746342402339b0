@@ -59,6 +59,11 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "randomUUID":return .string(JavaUtilities.randomUUID())
         case "md5Encode":return .string(try JavaUtilities.md5(str(0)))
         case "sha256":return .string(try JavaUtilities.sha256(str(0)))
+        case "md5Encode16":return .string(String(try JavaUtilities.md5(str(0)).dropFirst(8).prefix(16)))
+        case "digestHex":return .string(JavaUtilities.hex(try JavaUtilities.digest(str(0),algorithm:str(1))))
+        case "digestBase64Str":return .string(try JavaUtilities.digest(str(0),algorithm:str(1)).base64EncodedString())
+        case "HMacHex":return .string(JavaUtilities.hex(try JavaUtilities.hmac(str(0),algorithm:str(1),key:str(2))))
+        case "HMacBase64":return .string(try JavaUtilities.hmac(str(0),algorithm:str(1),key:str(2)).base64EncodedString())
         default:throw JavaUtilityError.unknownMethod
         }
     }

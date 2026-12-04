@@ -110,6 +110,30 @@ public enum JavaUtilities {
         formatter.dateFormat="yyyy/MM/dd HH:mm"
         return formatter.string(from:Date(timeIntervalSince1970:Double(milliseconds)/1000))
     }
+    /// UTF-8 digest algorithms supported by CryptoKit. Legacy MD5/SHA1
+    /// are provided solely for compatibility, not as secure password hashes.
+    public static func digest(_ text:String,algorithm:String)throws->Data{
+        let input=try bytes(text)
+        switch algorithm.uppercased(){
+        case "MD5":return Data(Insecure.MD5.hash(data:input))
+        case "SHA1","SHA-1":return Data(Insecure.SHA1.hash(data:input))
+        case "SHA256","SHA-256":return Data(SHA256.hash(data:input))
+        case "SHA384","SHA-384":return Data(SHA384.hash(data:input))
+        case "SHA512","SHA-512":return Data(SHA512.hash(data:input))
+        default:throw JavaUtilityError.unknownMethod
+        }
+    }
+    public static func hmac(_ text:String,algorithm:String,key:String)throws->Data{
+        let input=try bytes(text),secret=SymmetricKey(data:try bytes(key))
+        switch algorithm.uppercased(){
+        case "HMACMD5":return Data(HMAC<Insecure.MD5>.authenticationCode(for:input,using:secret))
+        case "HMACSHA1","HMACSHA-1":return Data(HMAC<Insecure.SHA1>.authenticationCode(for:input,using:secret))
+        case "HMACSHA256","HMACSHA-256":return Data(HMAC<SHA256>.authenticationCode(for:input,using:secret))
+        case "HMACSHA384","HMACSHA-384":return Data(HMAC<SHA384>.authenticationCode(for:input,using:secret))
+        case "HMACSHA512","HMACSHA-512":return Data(HMAC<SHA512>.authenticationCode(for:input,using:secret))
+        default:throw JavaUtilityError.unknownMethod
+        }
+    }
     public struct URLFields:Sendable,Equatable{
         public let host:String
         public let origin:String

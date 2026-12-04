@@ -64,3 +64,6 @@ B UI 集成批次：发现页分类横向切换、原页书籍列表/网格、�
 提交 `7cd16e335bfa8563a5a779850901f0625fcf332e`，运行 47410920196：176/176 单元测试通过，XcodeGen、模拟器及 ARM64 编译成功，CI 请求文件触发有效。未发行、未真机运行，B01–B08 仍为部分兼容，未宣布功能验收完成。
 
 后续兼容批次：上游 SharedJsScope 的 jsLib 字符串 JSON map 多依赖按声明顺序解析，最多6个、总128KiB；全部 URL 预授权同源 HTTPS 后再按序请求，拒绝重复键与非字符串项，同 URL 本次只下载一次，执行拼接保持顺序。仍非 Rhino 共享可变作用域或 CryptoJS 完整兼容，不支持自动跨域与永久库缓存。新增依赖顺序、跨域预检查、重复键、合计预算回归测试，待下次集中 CI。
+
+
+B CryptoJS 兼容批次：固定上游 330e606c4d57e08adc056ff8ab7a4132c784da9a 的 cryptojs.min.js 与 MIT 许可证作为 SwiftPM 本地资源，每个 QuickJS 新上下文先加载；随机字由 Swift 系统随机数生成器提供，每次执行累计最多256KiB，不暴露文件、网络、require 或其他宿主 API。新增 java.md5Encode16、digestHex/digestBase64Str、HMacHex/HMacBase64（CryptoKit MD5/SHA1/SHA256/384/512 子集）。新增已知向量、AES、随机限额、库上下文隔离测试。并不等于原版全部 Java 对称/非对称加密对象和签名接口；未执行新 CI。
