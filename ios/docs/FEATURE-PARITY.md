@@ -1,0 +1,17 @@
+# 功能对照（初步清单，尚未完整源码审计）
+
+| 原版功能 | 参考路径（main 下 app/src/main/java/io/legado/app） | 当前状态 |
+|---|---|---|
+| 5 种书源类型及字段 | data/entities/BookSource.kt | JSON 结构导入，未执行 |
+| 订阅规则 | data/entities/RssSource.kt; model/rss | JSON 结构导入，未执行 |
+| 书源搜索/发现/详情/目录/正文 | model/webBook | 待移植 |
+| 组合规则、JS、动态 URL | model/analyzeRule; help/JsExtensions | 待移植 |
+| 书架/分组/书签/记录 | data/entities; ui/book | 待移植 |
+| 本地 TXT/EPUB、替换、字典 | model/localBook; ui/replace; ui/dict | 待移植 |
+| 阅读/排版/仿真/滚动/段评 | model/ReadBook.kt; data/entities/rule/ReviewRule.kt | 待移植；原版未实现项另标 |
+| 漫画/音频/视频/歌词/弹幕 | model/ReadManga.kt; AudioPlay.kt; VideoPlay.kt | 待移植 |
+| 文件下载/缓存 | model/Download.kt; CacheBook.kt | 待移植 |
+| 自定义 TTS | model/ReadAloud.kt; data/entities/HttpTTS.kt | 待移植 |
+| 规则订阅、同步、API/URL Scheme | model/RuleUpdate.kt; model/remote; api | 待审计 |
+
+验收字段后续细化为原版实现位置、iOS 模块、用例、结果、限制、证据。使用自建或合法授权测试源及固定响应，比较 Android 与 iOS 的搜索、目录、正文等输出。不承诺所有第三方源可用。

@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+Reader.xcodeproj/
+DerivedData/
+App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
