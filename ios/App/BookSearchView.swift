@@ -12,6 +12,8 @@ import SigmaCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     var switchFrom:LibraryRecord?=nil
+    var initialSourceID:String?=nil
+    @State private var initialized=false
     @State private var mediaType:BookSourceType = .text
     @State private var sort:SearchResultSort = .relevance
     @State private var executedQuery=""
@@ -37,15 +39,16 @@ import SigmaCore
         let filtered=exact ? candidates.filter{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame || $0.author.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame} : candidates
         return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
     }
+    private var activeMediaType:BookSourceType{initialSourceID.flatMap{id in records.first(where:{$0.id==id})?.bookType} ?? mediaType}
     private var eligible:[SourceDocument] {
-        records.filter{ $0.kind == .book && $0.enabled && $0.bookType == mediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
+        records.filter{ $0.kind == .book && $0.enabled && $0.bookType == activeMediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
             if switchFrom==nil { Section { NavigationLink("批量书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索") {
-                if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
+                if switchFrom==nil && initialSourceID==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
                     List(eligible){source in
@@ -101,8 +104,9 @@ import SigmaCore
                     }
                 }
             }
-        }.navigationTitle(switchFrom == nil ? "发现":"查找其他书源")
+        }.navigationTitle(switchFrom == nil ? "搜索":"查找其他书源")
         .task {if let old=switchFrom,query.isEmpty{query=old.title}}
+        .task{if !initialized{initialized=true;if let id=initialSourceID,eligible.contains(where:{$0.id==id}){selected.insert(id)}}}
         .confirmationDialog("向所选可信书源发送关键词？",isPresented:$confirming,titleVisibility:.visible) {
             Button("开始搜索"){start()}
         }message:{Text("关键词将发送至 \(chosen.count) 个你选择的网站。仅在你确认来源可信且有权访问时继续。")}

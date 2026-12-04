@@ -10,6 +10,8 @@ import StorageCore
 @MainActor struct SourceCheckView:View {
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
+    var initialSourceID:String?=nil
+    @State private var initialized=false
     @State private var selected=Set<String>()
     @AppStorage(SourceCheckHistory.key) private var historyData=Data()
     @State private var completed=0
@@ -54,6 +56,7 @@ import StorageCore
                 Text("按顺序检测最多 12 个明确选择的书源；JS 字段需要授权，不自动修改启用状态。空结果不证明失效。正文检测仅检查第一个未标记付费/卷名的章节首屏（独立 JS 源为函数结果），不写缓存，不验证自动登录。").font(.caption)
             }
         }.navigationTitle("书源检测")
+        .task{if !initialized{initialized=true;if let id=initialSourceID,sources.contains(where:{$0.id==id}){selected.insert(id)}}}
         .confirmationDialog("向所选可信网站逐一发送测试关键词？",isPresented:$confirm,titleVisibility:.visible){Button("检测"){run()}}
         .onDisappear{work?.cancel()}
     }

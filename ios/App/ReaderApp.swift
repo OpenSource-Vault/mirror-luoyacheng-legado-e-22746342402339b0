@@ -86,37 +86,56 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private var profile:some View{
         List{
-            Section("阅读与外观"){
-                NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{Label("外观与阅读设置",systemImage:"paintbrush")}
+            Section{
+                HStack(spacing:16){
+                    ReaderMetric(title:"书源",value:sources.filter{$0.kind == .book}.count,icon:"books.vertical")
+                    ReaderMetric(title:"订阅源",value:sources.filter{$0.kind == .rss}.count,icon:"newspaper")
+                    ReaderMetric(title:"已启用来源",value:sources.filter{$0.enabled}.count,icon:"checkmark.circle")
+                }.padding(.vertical,6)
             }
-            Section("书源与订阅"){
-                Button("导入 JSON 文件",systemImage:"square.and.arrow.down"){importing=true}.disabled(busy)
-                NavigationLink{
-                    SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry)
-                }label:{Label("书源（\(sources.filter{$0.kind == .book}.count)）",systemImage:"books.vertical")}
-                NavigationLink{
-                    SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
-                }label:{Label("订阅源（\(sources.filter{$0.kind == .rss}.count)）",systemImage:"newspaper")}
-            }
-            Section("数据与存储"){
-                NavigationLink{
-                    BackupSettingsView(repository:repository){updated in
-                        sources=updated;generation=UUID();status="恢复成功，请重新进入书架与订阅"
-                    }
-                }label:{Label("备份与恢复",systemImage:"externaldrive")}
-                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{Label("存储空间",systemImage:"internaldrive")}
-            }
-            Section("工具与诊断"){
-                NavigationLink{SourceCheckView(records:sources,transport:searchTransport)}label:{Label("批量书源检测",systemImage:"checklist")}
-                NavigationLink{DiagnosticsView()}label:{Label("诊断日志",systemImage:"list.bullet.rectangle")}
-                NavigationLink{RuleDebugView()}label:{Label("离线规则调试",systemImage:"text.magnifyingglass")}
-                NavigationLink{ScriptDebugView()}label:{Label("离线脚本调试",systemImage:"terminal")}
-            }
+            resourceSection
+            readingSection
+            dataSection
+            toolsSection
             Section("关于"){
                 LabeledContent("阅读",value:versionLabel)
                 NavigationLink{CompatibilityView()}label:{Label("兼容范围与使用提示",systemImage:"info.circle")}
             }
-        }.navigationTitle("我的")
+        }.listStyle(.insetGrouped).navigationTitle("我的")
+    }
+    private var resourceSection:some View{
+        Section("资源管理"){
+            NavigationLink{
+                SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)
+            }label:{Label("书源管理",systemImage:"books.vertical")}
+            NavigationLink{
+                SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
+            }label:{Label("订阅源管理",systemImage:"newspaper")}
+            Button("导入 JSON 文件",systemImage:"square.and.arrow.down"){importing=true}.disabled(busy)
+        }
+    }
+    private var readingSection:some View{
+        Section("阅读与外观"){
+            NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{Label("外观与阅读设置",systemImage:"paintbrush")}
+        }
+    }
+    private var dataSection:some View{
+        Section("数据与存储"){
+            NavigationLink{
+                BackupSettingsView(repository:repository){updated in
+                    sources=updated;generation=UUID();status="恢复成功，请重新进入书架与订阅"
+                }
+            }label:{Label("备份与恢复",systemImage:"externaldrive")}
+            NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{Label("存储空间",systemImage:"internaldrive")}
+        }
+    }
+    private var toolsSection:some View{
+        Section("工具与诊断"){
+            NavigationLink{SourceCheckView(records:sources,transport:searchTransport)}label:{Label("批量书源检测",systemImage:"checklist")}
+            NavigationLink{DiagnosticsView()}label:{Label("诊断日志",systemImage:"list.bullet.rectangle")}
+            NavigationLink{RuleDebugView()}label:{Label("离线规则调试",systemImage:"text.magnifyingglass")}
+            NavigationLink{ScriptDebugView()}label:{Label("离线脚本调试",systemImage:"terminal")}
+        }
     }
     private var versionLabel:String{
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0.0"

@@ -23,6 +23,7 @@ struct SourceJSONFile:FileDocument {
     @Binding var records:[SourceDocument]
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
+    var transport:AnonymousSearchTransport?=nil
     @State private var keyword=""
     @State private var group:SourceGroupFilter = .all
     @State private var enabled:SourceEnabledFilter = .all
@@ -47,6 +48,7 @@ struct SourceJSONFile:FileDocument {
     @State private var scriptImport=false
     @State private var collapsed=Set<String>()
     @State private var onlyScript=false
+    @State private var advancedFilters=false
     @AppStorage(SourceCheckHistory.key) private var historyData=Data()
     @State private var checkFilter="全部"
     @State private var structuredEditor:EditorTarget?
@@ -88,7 +90,8 @@ struct SourceJSONFile:FileDocument {
             filterSection
             if selecting { batchSection }
             groupedSections
-        }
+        }.listStyle(.insetGrouped)
+        .safeAreaInset(edge:.bottom){if selecting{selectionBar}}
     }
     @ViewBuilder private var importSection:some View {
             Section {
@@ -96,12 +99,31 @@ struct SourceJSONFile:FileDocument {
                     Button { networkImport=true } label:{Label("网络导入",systemImage:"globe").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent)
                     Button { importMode = .keepExisting;importing=true } label:{Label("本地导入",systemImage:"doc.badge.plus").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
                 }
-                HStack { Label("已启用",systemImage:"checkmark.circle.fill");Spacer();Text("\(kindRecords.filter{$0.enabled}.count)") }
-                if kind == .book { HStack { Label("支持发现（已启用）",systemImage:"safari");Spacer();Text("\(discoveryCount)") } }
+                HStack(spacing:16){
+                    ReaderMetric(title:"全部",value:kindRecords.count,icon:"books.vertical")
+                    ReaderMetric(title:"已启用",value:kindRecords.filter{$0.enabled}.count,icon:"checkmark.circle")
+                    if kind == .book{ReaderMetric(title:"发现",value:discoveryCount,icon:"safari")}
+                }.padding(.vertical,5)
+                HStack{
+                    Button("手动导入",systemImage:"doc.on.clipboard"){textImport=true}
+                    Spacer()
+                    Button("扫码",systemImage:"qrcode"){qrImport=true}
+                }.buttonStyle(.borderless)
             }
     }
     @ViewBuilder private var filterSection:some View {
             Section {
+                if kind == .book{
+                    ScrollView(.horizontal,showsIndicators:false){
+                        HStack(spacing:6){
+                            ForEach(["全部","抓取异常","正文异常","未检测"],id:\.self){item in
+                                Button{checkFilter=item}label:{ReaderPill(title:item,selected:checkFilter==item)}.buttonStyle(.plain)
+                                    .accessibilityAddTraits(checkFilter==item ? .isSelected:[])
+                            }
+                        }
+                    }
+                }
+                DisclosureGroup("分组、状态与排序",isExpanded:$advancedFilters){
                 Picker("分组",selection:$group) {
                     Text("全部分组").tag(SourceGroupFilter.all)
                     Text("未分组").tag(SourceGroupFilter.ungrouped)
@@ -123,16 +145,12 @@ struct SourceJSONFile:FileDocument {
                     Text("名称").tag(SourceSort.name)
                     Text("优先级").tag(SourceSort.priority)
                 }
+                }
             }
     }
     @ViewBuilder private var batchSection:some View {
                 Section {
-                    HStack {
-                        Button("全选当前结果"){selection.formUnion(visible.map(\.id))}
-                        Spacer()
-                        Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids)}
-                        Button("清空"){selection.removeAll()}
-                    }
+                    Text("已选择 \(selection.count) 条 · 当前筛选 \(visible.count) 条").font(.caption).foregroundStyle(.secondary)
                     Menu("批量操作（\(selection.count)）") {
                         Button("启用"){patch(SourceMetadataPatch(enabled:true))}
                         Button("停用"){patch(SourceMetadataPatch(enabled:false))}
@@ -145,6 +163,17 @@ struct SourceJSONFile:FileDocument {
                         Button("删除",role:.destructive){deleteConfirmation=true}
                     }.disabled(selection.isEmpty || busy)
                 }
+    }
+    private var selectionBar:some View{
+        HStack(spacing:8){
+            Button("全选"){selection.formUnion(visible.map(\.id))}.accessibilityLabel("全选当前筛选结果")
+            Button("反选"){selection.formSymmetricDifference(Set(visible.map(\.id)))}
+            Button("清空"){selection.removeAll()}
+            Spacer(minLength:4)
+            Button("删除",role:.destructive){deleteConfirmation=true}.disabled(selection.isEmpty)
+        }.buttonStyle(.borderless).font(.subheadline)
+            .padding(.horizontal,16).frame(minHeight:52)
+            .background(.regularMaterial).disabled(busy)
     }
     @ViewBuilder private var groupedSections:some View {
             if visible.isEmpty{
@@ -253,7 +282,7 @@ struct SourceJSONFile:FileDocument {
                         }.buttonStyle(.plain)
                     } else {
                         NavigationLink {
-                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
+                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)
                         } label:{sourceLabel(source)}
                         .swipeActions(edge:.leading,allowsFullSwipe:false){Button("编辑"){structuredEditor=EditorTarget(original:source)}.tint(.blue)}
                         .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
@@ -261,7 +290,7 @@ struct SourceJSONFile:FileDocument {
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {
-            HStack { Text(source.name).font(.body); Spacer(); Text(source.enabled ? "启用":"停用").font(.caption).foregroundStyle(source.enabled ? Color.primary : Color.secondary) }
+            HStack { Text(source.name).font(.body); Spacer(); Label(source.enabled ? "启用":"停用",systemImage:source.enabled ? "checkmark.circle.fill":"minus.circle").font(.caption).foregroundStyle(source.enabled ? Color.accentColor : Color.secondary) }
             HStack(spacing:6){
                 if source.kind == .book{
                     Text(MainSourceEngine.isMain(source) ? "JS":"规则").font(.caption2).padding(.horizontal,5).padding(.vertical,2).background(Color.accentColor.opacity(0.12),in:RoundedRectangle(cornerRadius:4))
@@ -296,6 +325,7 @@ struct SourceJSONFile:FileDocument {
     @Binding var records:[SourceDocument]
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
+    var transport:AnonymousSearchTransport?=nil
     @State private var editing=false
     @State private var fieldEditing=false
     @State private var busy=false
@@ -317,6 +347,13 @@ struct SourceJSONFile:FileDocument {
                     Section("启用设置") {
                         Toggle("启用来源",isOn:Binding(get:{source.enabled},set:{patch(SourceMetadataPatch(enabled:$0))}))
                         if source.kind == .book { Toggle("启用发现",isOn:Binding(get:{source.discoveryEnabled},set:{patch(SourceMetadataPatch(discoveryEnabled:$0))})) }
+                    }
+                    if source.kind == .book,source.enabled,let transport{
+                        Section("搜索与检测"){
+                            if let type=source.bookType,type != .file{NavigationLink("搜索此书源"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)}}
+                            if source.bookType == .text{NavigationLink("检测此书源"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
+                            NavigationLink("离线规则调试"){RuleDebugView()}
+                        }
                     }
                     Section("高级") {
                         Button("分组字段编辑"){fieldEditing=true}
