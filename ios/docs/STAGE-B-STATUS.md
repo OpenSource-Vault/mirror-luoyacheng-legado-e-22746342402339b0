@@ -43,3 +43,7 @@
 
 
 B 集成 CI #47（e4ddb17）：167 项 Swift 单元测试全部通过，XcodeGen 通过；模拟器编译失败于 SourceManagerView.body 类型推断超时、SourceQRImportView.scan catch 隐式 error 遮蔽状态属性；ARM64 未执行。集中拆分管理页列表、分区及呈现修饰符为独立 some View，二维码错误改 self.error。修复提交仍需重新启动 B CI 验证，不宣称通过。
+
+
+CI #48（d214d6a）：167/167 单元测试通过，XcodeGen、模拟器、ARM64 无签名编译全部成功。该提交为已验证集成基线，不代表 B 完整功能验收或真机运行。后续批次实现 SourceSharePassphrase 上游七种类型、有效期三种精度、编码和解码（固定合法替换符，不复刻 Kotlin 随机序列）；书源/订阅源口令手动解析、生成、二维码导入与 HTTPS JSON 按类型过滤；其他五类仅识别，HTTP/ZIP/专有上传服务不支持自动导入。新增原版 fixture 测试，尚未执行新提交的 CI。
+本地 Swift 6.2.1/Linux 对新增纯 Swift 口令模块进行独立编译及上游七种样本、七种往返、七种非法有效期、类型筛选断言检查，均通过；非完整 Swift Package/Xcode CI。

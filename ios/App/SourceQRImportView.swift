@@ -15,6 +15,7 @@ import NetworkCore
     @State private var codes:[String]=[]
     @State private var preview:[SourceDocument]=[]
     @State private var address:String?
+    @State private var passphrase:SourceSharePassphrase.Value?
     @State private var replace=false
     @State private var saving=false
     @State private var error:String?
@@ -23,13 +24,13 @@ import NetworkCore
             Form{
                 PhotosPicker(selection:$photo,matching:.images){Label("从相册选择二维码",systemImage:"qrcode.viewfinder")}.disabled(saving)
                 Button("实时扫描二维码",systemImage:"camera"){camera=true}.disabled(saving)
-                Text("支持相册与实时扫描普通 JSON 或 HTTPS 地址；不自动联网或执行脚本。").font(.caption)
+                Text("支持相册与实时扫描普通 JSON、HTTPS 地址或阅读分享口令；不自动联网或执行脚本。").font(.caption)
                 ForEach(Array(codes.enumerated()),id:\.offset){item in
                     Button{select(item.element)}label:{Text(String(item.element.prefix(100))).lineLimit(2)}
                 }
                 if let address{
                     NavigationLink("预览网络书源"){
-                        NetworkSourceImportView(repository:repository,initialAddress:address){result in onSave(result);dismiss()}
+                        NetworkSourceImportView(repository:repository,initialAddress:address,passphrase:passphrase){result in onSave(result);dismiss()}
                     }
                 }
                 if !preview.isEmpty{
@@ -47,7 +48,7 @@ import NetworkCore
         }.interactiveDismissDisabled(saving)
     }
     private func scan()async{
-        codes=[];preview=[];address=nil
+        codes=[];preview=[];address=nil;passphrase=nil
         guard let photo else{return}
         do{
             guard let data=try await photo.loadTransferable(type:Data.self),data.count<=16*1024*1024,
@@ -64,8 +65,17 @@ import NetworkCore
         }catch is CancellationError{}catch{self.error="无法读取二维码图片或图片超过限制"}
     }
     private func select(_ text:String){
-        preview=[];address=nil
+        preview=[];address=nil;passphrase=nil
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value.contains(SourceSharePassphrase.prefix){
+            do{
+                let decoded=try SourceSharePassphrase.decode(value)
+                guard decoded.kind.sourceKind != nil,let url=URL(string:decoded.url),HTTPSOrigin(url) != nil else{self.error="此口令类型或地址暂不支持";return}
+                passphrase=decoded;address=decoded.url
+            }catch SourceSharePassphrase.Failure.expired{self.error="分享口令已过期"}
+            catch{self.error="分享口令格式无效"}
+            return
+        }
         if let url=URL(string:value),HTTPSOrigin(url) != nil{address=value;return}
         do{
             let documents=try SourceCodec.decode(Data(value.utf8))

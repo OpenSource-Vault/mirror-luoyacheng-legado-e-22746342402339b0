@@ -42,6 +42,7 @@ struct SourceJSONFile:FileDocument {
     @State private var importMode:SourceImportMode = .keepExisting
     @State private var textImport=false
     @State private var networkImport=false
+    @State private var passphraseImport=false
     @State private var qrImport=false
     @State private var scriptImport=false
     @State private var collapsed=Set<String>()
@@ -180,6 +181,7 @@ struct SourceJSONFile:FileDocument {
                     if kind == .book{Button("导入 JS 书源",systemImage:"doc.text"){scriptImport=true}}
                     Button("网络导入",systemImage:"globe"){networkImport=true}
                     Button("二维码导入",systemImage:"qrcode"){qrImport=true}
+                    Button("分享口令",systemImage:"link"){passphraseImport=true}
                     Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
                     Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
                 } label:{Image(systemName:"ellipsis.circle")}
@@ -201,6 +203,7 @@ struct SourceJSONFile:FileDocument {
         .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$passphraseImport){SourcePassphraseView(repository:repository,kind:kind){result in applyImport(result)}}
     }
     private var filePresentation:some View {
         importPresentation

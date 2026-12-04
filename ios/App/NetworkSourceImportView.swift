@@ -9,6 +9,7 @@ import NetworkCore
 @MainActor struct NetworkSourceImportView:View {
     let repository:SourceRepository
     var initialAddress:String=""
+    var passphrase:SourceSharePassphrase.Value?=nil
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var address=""
@@ -22,10 +23,11 @@ import NetworkCore
             Form{
                 Section("在线书源 JSON 地址"){
                     TextField("https://",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .disabled(work != nil || saving)
+                        .disabled(work != nil || saving || passphrase != nil)
                         .onChange(of:address){_,_ in preview=[]}
                     Button("获取并预览"){load()}.disabled(work != nil || saving || address.isEmpty)
                     if work != nil{Button("取消请求",role:.cancel){work?.cancel()}}
+                    if let passphrase{Text("口令类型："+passphrase.kind.title+"；只导入匹配类型的 JSON。").font(.caption)}
                     Text("仅访问明确输入的 HTTPS 地址；不运行脚本，拒绝跨站重定向。单次最多 8 MiB。").font(.caption)
                 }
                 if !preview.isEmpty{
@@ -46,6 +48,7 @@ import NetworkCore
     }
     private func load(){
         let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let passphrase,passphrase.isExpired() || passphrase.url != raw || passphrase.kind.sourceKind==nil{error="口令已过期、地址改变或类型暂不支持";return}
         guard raw.utf8.count<=8192,let url=URL(string:raw),let origin=HTTPSOrigin(url) else{error="请输入有效 HTTPS 地址";return}
         preview=[]
         work=Task{@MainActor in
@@ -56,13 +59,15 @@ import NetworkCore
                 guard origin.allows(response.url) else{throw NetworkError.invalidURL}
                 let documents=try await Task.detached{try SourceCodec.decode(response.data)}.value
                 try Task.checkCancellation()
-                guard !documents.isEmpty else{throw SourceEditError.invalid}
-                preview=documents
+                let filtered=passphrase?.kind.sourceKind.map{kind in documents.filter{$0.kind==kind}} ?? documents
+                guard !filtered.isEmpty else{throw SourceEditError.invalid}
+                preview=filtered
             }catch is CancellationError{}catch{self.error="无法读取有效书源 JSON；请检查地址、权限和格式。"}
         }
     }
     private func save(){
         guard !preview.isEmpty,!saving else{return}
+        if let passphrase,passphrase.isExpired(){error="分享口令已过期";return}
         let docs=preview,mode:SourceImportMode=replace ? .replaceExisting:.keepExisting
         saving=true
         Task{@MainActor in
