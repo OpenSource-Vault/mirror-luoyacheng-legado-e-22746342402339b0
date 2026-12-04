@@ -136,22 +136,86 @@ import LocalBookCore
     private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:sort)}
     @State private var error=""
     var body:some View {
-        List {
+        shelfList
+            .searchable(text:$keyword,prompt:"书名、作者、分组")
+            .navigationTitle("书架")
+            .toolbar{ToolbarItem(placement:.topBarTrailing){shelfMenu}}
+            .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
+            .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
+            .sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}
+            .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
+                Button("删除",role:.destructive){deleteSelected()}
+            }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
+            .onAppear{Task{await reload()}}
+            .refreshable{await reload()}
+    }
+    private var shelfList:some View{
+        List{
             if !error.isEmpty{Text(error).foregroundStyle(.red)}
             if books.isEmpty{Text("书架为空").foregroundStyle(.secondary)}
-            Section{
-                Picker("分组",selection:$group){Text("全部").tag(Optional<String>.none);Text("未分组").tag(Optional(""));ForEach(Array(Set(books.map(\.shelfGroup).filter{!$0.isEmpty})).sorted(),id:\.self){Text($0).tag(Optional($0))}}
-                Picker("排序",selection:$sort){Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author);Text("最近阅读").tag(ShelfSort.recent)}
-                if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){List{ForEach(jobs,id:\.id){job in if let book=books.first(where:{$0.id==job.bookID}){NavigationLink(book.title){SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}}}.navigationTitle("下载任务")}}
-                if selecting{Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)}
+            filterSection
+            ForEach(visible){book in shelfRow(book)}
+        }
+    }
+    private var groupNames:[String]{Array(Set(books.map(\.shelfGroup).filter{!$0.isEmpty})).sorted()}
+    private var filterSection:some View{
+        Section{
+            Picker("分组",selection:$group){
+                Text("全部").tag(Optional<String>.none)
+                Text("未分组").tag(Optional(""))
+                ForEach(groupNames,id:\.self){name in Text(name).tag(Optional(name))}
             }
-            ForEach(visible){book in
-                if selecting{Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}}
-                else{NavigationLink{
-                    SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
-                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption);if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}}}.swipeActions{Button("编辑"){editing=book}.tint(.blue)} }
+            Picker("排序",selection:$sort){
+                Text("书名").tag(ShelfSort.title)
+                Text("作者").tag(ShelfSort.author)
+                Text("最近阅读").tag(ShelfSort.recent)
             }
-        }.searchable(text:$keyword,prompt:"书名、作者、分组").navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Button("导入 TXT"){importing=true};Button("导入 EPUB"){importingEPUB=true};Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}}label:{Image(systemName:"plus")}}}.sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}.confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){Button("删除",role:.destructive){let ids=selection;Task{@MainActor in do{try await repository.deleteShelf(ids:ids);selection.removeAll();await reload()}catch{error="删除失败"}}}}message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
+            if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){jobList}}
+            if selecting{Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)}
+        }
+    }
+    private var jobList:some View{
+        List{
+            ForEach(jobs,id:\.id){job in
+                if let book=books.first(where:{$0.id==job.bookID}){
+                    NavigationLink(book.title){destination(book)}
+                }
+            }
+        }.navigationTitle("下载任务")
+    }
+    private var shelfMenu:some View{
+        Menu{
+            Button("导入 TXT"){importing=true}
+            Button("导入 EPUB"){importingEPUB=true}
+            Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}
+        }label:{Image(systemName:"plus")}
+    }
+    @ViewBuilder private func shelfRow(_ book:LibraryRecord)->some View{
+        if selecting{
+            Button{
+                if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}
+            }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
+        }else{
+            NavigationLink{destination(book)}label:{shelfLabel(book)}
+                .swipeActions{Button("编辑"){editing=book}.tint(.blue)}
+        }
+    }
+    private func destination(_ book:LibraryRecord)->some View{
+        SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
+    }
+    private func shelfLabel(_ book:LibraryRecord)->some View{
+        VStack(alignment:.leading){
+            Text(book.title)
+            Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
+            if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}
+        }
+    }
+    private func deleteSelected(){
+        let ids=selection
+        Task{@MainActor in
+            do{try await repository.deleteShelf(ids:ids);selection.removeAll();await reload()}
+            catch{error="删除失败"}
+        }
     }
     private func reload()async {
         do{books=try await repository.libraryBooks();jobs=try await repository.offlineJobs();error=""}catch{self.error="读取书架失败"}
