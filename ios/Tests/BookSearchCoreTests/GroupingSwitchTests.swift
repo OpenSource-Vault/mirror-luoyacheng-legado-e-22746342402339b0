@@ -51,6 +51,19 @@ final class GroupingSwitchTests:XCTestCase {
         XCTAssertEqual(snapshot["characterOffset"],.integer(123))
         XCTAssertThrowsError(try SourceSwitch.replacement(previous:old,detail:BookDetail(book:new,chapters:[chapter]),selectedIndex:9))
     }
+    func testSwitchArchivesBookmarks()throws{
+        let old=LibraryRecord(fields:["bookUrl":.string("old"),"origin":.string("a"),"name":.string("小说"),"author":.string("作者")])
+        let mark=ReadingBookmark(position:ReadingPosition(chapterURL:"old-chapter",chapterIndex:0,chapterTitle:"一",offset:12))
+        let saved=try old.updatingReading(bookmark:.add(mark))
+        let new=LibraryRecord(fields:["bookUrl":.string("new"),"origin":.string("b"),"name":.string("小说"),"author":.string("作者")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("new"),"url":.string("new-chapter"),"title":.string("一"),"index":.integer(0)])
+        let changed=try SourceSwitch.replacement(previous:saved,detail:BookDetail(book:new,chapters:[chapter]),selectedIndex:0)
+        XCTAssertTrue(changed.readingBookmarks.isEmpty)
+        XCTAssertEqual(changed.readingPosition?.chapterURL,"new-chapter")
+        guard case .array(let archives)=changed.fields["readerArchivedBookmarks"],case .object(let item)=archives.first else{return XCTFail("missing archive")}
+        XCTAssertEqual(item["bookmarks"],saved.fields["readerBookmarks"])
+        XCTAssertEqual(item["bookUrl"],.string("old"))
+    }
     func testFixtureEndToEnd()async throws{
         let source=try source("a.example.test"),plan=try plan(source)
         let result=try await SourceChecker(transport:EndToEndFixture()).check(source:source,keyword:"小说",permission:plan.permission,includeDetail:true)

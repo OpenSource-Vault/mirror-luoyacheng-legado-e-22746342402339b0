@@ -95,7 +95,7 @@ import CryptoKit
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$directory){NavigationStack{List{
             Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
-                Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}}.disabled(work != nil)
+                Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
                     .swipeActions{Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}}
             }}
             Section("章节目录"){ForEach(chapters,id:\.url){item in Button(item.title){jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}.disabled(work != nil)}}
@@ -110,10 +110,14 @@ import CryptoKit
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
             do{
                 currentBook=try await repository.libraryBook(id:book.id)
-                if resume,let saved=currentBook?.readingPosition,let index=chapters.firstIndex(where:{$0.url==saved.chapterURL && $0.index==saved.chapterIndex}){
-                    position=index;anchor=saved.offset;expectedDigest=saved.contentDigest
+                if resume,let saved=currentBook?.readingPosition{
+                    if let index=chapters.firstIndex(where:{$0.url==saved.chapterURL}){
+                        position=index;anchor=saved.offset;expectedDigest=saved.contentDigest
+                    }else{
+                        anchor=0;expectedDigest=nil;saveError="原章节地址已经变化，请核对目录"
+                    }
                 }else if resume,let saved=currentBook,let index=chapters.firstIndex(where:{$0.index==saved.chapterIndex}){
-                    position=index;anchor=max(0,saved.characterOffset)
+                    position=index;anchor=0
                 }
             }catch{saveError="读取进度失败"}
             readCache()
@@ -134,7 +138,9 @@ import CryptoKit
             defer{work=nil}
             do{
                 let plan=try plan()
-                content=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
+                let cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
+                try Task.checkCancellation()
+                content=cached
                 message=content==nil ? "请确认后加载正文":"已读取本地缓存"
                 acceptContent()
             }catch{message="当前章节规则暂不支持"}
@@ -145,7 +151,9 @@ import CryptoKit
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                content=try await ChapterLoader(transport:transport,cache:cache).load(plan(),refresh:force)
+                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(),refresh:force)
+                try Task.checkCancellation()
+                content=loaded
                 message="";acceptContent()
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
         }
@@ -189,7 +197,7 @@ import CryptoKit
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private func jump(to target:ReadingPosition){
-        guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL && $0.index==target.chapterIndex}) else{return}
+        guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
         position=index;content=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){

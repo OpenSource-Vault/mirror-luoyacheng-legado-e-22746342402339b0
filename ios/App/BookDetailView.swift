@@ -131,7 +131,7 @@ import ContentCore
                     SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
                 }label:{VStack(alignment:.leading){Text(book.title);Text(book.author).font(.caption)}}
             }
-        }.navigationTitle("书架").task{await reload()}.refreshable{await reload()}
+        }.navigationTitle("书架").onAppear{Task{await reload()}}.refreshable{await reload()}
     }
     private func reload()async {
         do{books=try await repository.libraryBooks();error=""}catch{self.error="读取书架失败"}
@@ -144,21 +144,28 @@ import ContentCore
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     @State private var chapters:[ChapterRecord]=[]
+    @State private var latestBook:LibraryRecord?
     @State private var error=""
     var body:some View {
         List {
             if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
             }
-            NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:book)}
+            if let latestBook {
+                NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
+            }
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in
                 if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
                 }else{Text(chapter.title).foregroundStyle(.secondary)}
             }
-        }.navigationTitle(book.title).task{
-            do{chapters=try await repository.libraryChapters(bookID:book.id)}catch{self.error="目录读取失败"}
-        }
+        }.navigationTitle(book.title).onAppear{Task{
+            do{
+                latestBook=try await repository.libraryBook(id:book.id)
+                chapters=try await repository.libraryChapters(bookID:book.id)
+                error=latestBook==nil ? "书籍已删除或换源，请返回书架":""
+            }catch{self.error="目录读取失败"}
+        }}
     }
 }
