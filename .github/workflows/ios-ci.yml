@@ -1,0 +1,31 @@
+name: iOS CI
+on:
+  push:
+    branches: [legado-E-iOS]
+    paths: ['ios/**', '.github/workflows/ios-ci.yml']
+  pull_request:
+    branches: [legado-E-iOS]
+    paths: ['ios/**', '.github/workflows/ios-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift unit tests
+        run: swift test
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          ./scripts/generate-project.sh
+      - name: Build unsigned simulator app
+        run: xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
