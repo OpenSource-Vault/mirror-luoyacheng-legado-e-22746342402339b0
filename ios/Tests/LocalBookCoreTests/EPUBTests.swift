@@ -86,8 +86,14 @@ final class EPUBTests:XCTestCase{
         try await EPUBImporter.save(value,repository:repo)
         let cover=try XCTUnwrap(value.book.localCoverAsset)
         XCTAssertEqual(try store.localAsset(bookID:value.book.id,id:cover),value.assets[cover])
+        XCTAssertEqual(try store.originalEPUB(bookID:value.book.id),value.original)
+        let backup=try store.exportBackup()
+        let other=SQLiteSourceStore(file:folder.appendingPathComponent("restored.sqlite"))
+        _=try other.restoreBackup(backup,preview:other.previewBackup(backup))
+        XCTAssertEqual(try other.originalEPUB(bookID:value.book.id),value.original)
         XCTAssertEqual(try store.localChapterText(bookID:value.book.id,url:value.chapters[0].url),"正文")
         try store.removeBook(id:value.book.id)
         XCTAssertNil(try store.localAsset(bookID:value.book.id,id:cover))
+        XCTAssertNil(try store.originalEPUB(bookID:value.book.id))
     }
 }

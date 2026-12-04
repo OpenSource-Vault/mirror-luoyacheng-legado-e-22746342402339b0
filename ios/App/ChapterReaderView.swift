@@ -28,6 +28,7 @@ import CoreText
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
     @State private var autoReading=false
+    @State private var preloadTask:Task<Void,Never>?
     @State private var annotationSheet=false
     @Environment(\.scenePhase) private var scenePhase
     @State private var bookmarkNote=""
@@ -125,7 +126,7 @@ import CoreText
             Toggle("自动翻页（\(Int(preferences.controls.interval)) 秒）",isOn:$autoReading).disabled(content==nil || work != nil)
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
-        .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository){target in jump(to:target)}}
+        .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
         .sheet(isPresented:$annotationSheet){
             if let content,let chapter,let digest{
                 ReaderAnnotationView(text:content.text,chapter:chapter,digest:digest,initialOffset:anchor,items:currentBook?.readingAnnotations ?? []){change in
@@ -207,8 +208,8 @@ import CoreText
             applyCleanup()
         }
         .onChange(of:scheme){_,_ in rebuild()}
-        .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false}}
-        .onDisappear{autoReading=false;work?.cancel()}
+        .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
+        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel()}
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
@@ -244,7 +245,22 @@ import CoreText
                 try Task.checkCancellation()
                 originalContent=loaded
                 message="";applyCleanup()
+                if !allowScript && !allowLogin && !allowScriptNetwork && !persistVariables{preloadNext()}
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
+        }
+    }
+    private func preloadNext(){
+        preloadTask?.cancel()
+        guard preferences.controls.shouldPreload,let source,chapters.indices.contains(position+1),
+              let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
+        let next=chapters[position+1]
+        guard next.fields["isVolume"] != .bool(true),next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true) else{return}
+        preloadTask=Task{
+            do{
+                guard try await repository.offlineChapter(bookID:book.id,url:next.url)==nil else{return}
+                let plan=try ChapterContentPlan(source:source,book:book,chapter:next,permission:SearchPermission(sourceID:source.id,origin:origin),knownChapters:chapters)
+                _=try await ChapterLoader(transport:transport,cache:cache).load(plan)
+            }catch{}
         }
     }
     private func changeChapter(_ delta:Int){
@@ -317,6 +333,7 @@ import CoreText
     }
     private func jump(to target:ReadingPosition,keepAuto:Bool=false){
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
+        preloadTask?.cancel()
         if !keepAuto{autoReading=false}
         position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }

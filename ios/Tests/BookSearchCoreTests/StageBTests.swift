@@ -215,6 +215,18 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(online.title,"新名")
         XCTAssertEqual(online.tocURL,"https://books.example.test/toc")
     }
+    func testSelectorThenScriptPipeline()async throws{
+        let src=try source()
+        let denied=try permission(src)
+        let rule="$.name<js>result.toUpperCase()</js>"
+        XCTAssertThrowsError(try OnlineRuleSession.validate(rule,list:false,permission:denied))
+        let session=OnlineRuleSession(source:src,permission:denied.grantingScript(true))
+        let values=try await session.strings(rule,in:#"{"name":"abc"}"#)
+        XCTAssertEqual(values,["ABC"])
+        let nodes=try await session.elements("$.books[*]<js>result.reverse()</js>",in:#"{"books":[{"name":"a"},{"name":"b"}]}"#)
+        XCTAssertEqual(nodes.count,2)
+        XCTAssertTrue(nodes.first?.contains("b")==true)
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

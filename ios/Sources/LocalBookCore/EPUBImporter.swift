@@ -24,6 +24,7 @@ public struct EPUBImport:Sendable{
     public let bodies:[String:String]
     public let assets:[String:Data]
     public let skippedImages:Int
+    public let original:Data
 }
 private final class XMLNode {
     let name:String
@@ -225,10 +226,10 @@ public enum EPUBImporter{
         var fields:[String:JSONValue]=["bookUrl":.string(id),"origin":.string("reader-local-epub"),"originName":.string("本地 EPUB"),"readerLocalFormat":.string("epub"),
             "name":.string(String((title.isEmpty ? fallbackTitle:title).prefix(256))),"author":.string(String(author.prefix(256))),"totalChapterNum":.integer(Int64(chapters.count))]
         if let cover{fields["readerCoverAsset"] = .string(cover)}
-        return EPUBImport(book:LibraryRecord(fields:fields),chapters:chapters,bodies:bodies,assets:assets,skippedImages:skipped)
+        return EPUBImport(book:LibraryRecord(fields:fields),chapters:chapters,bodies:bodies,assets:assets,skippedImages:skipped,original:data)
     }
     public static func save(_ value:EPUBImport,repository:SourceRepository)async throws{
         try Task.checkCancellation()
-        try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets)
+        try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets,originalEPUB:value.original)
     }
 }

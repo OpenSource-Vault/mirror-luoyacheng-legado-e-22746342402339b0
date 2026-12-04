@@ -16,7 +16,7 @@ import StorageCore
         NavigationStack{
             Form{
                 Button("选择 EPUB 文件"){picking=true}.disabled(busy)
-                Text("最大 32 MiB。支持无加密 EPUB 2/3 的流式文本子集。书内图片保存为缩略图，可在章节中查看；不执行脚本，不读取网络资源。").font(.caption)
+                Text("最大 32 MiB。支持无加密 EPUB 2/3 的流式文本子集。书内图片保存为缩略图，可在章节中查看；原 EPUB 文件也完整保留，可原样导出。不执行脚本，不读取网络资源。").font(.caption)
                 if let preview{
                     Section("导入预览"){
                         if let cover=preview.book.localCoverAsset,let data=preview.assets[cover],let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:160)}

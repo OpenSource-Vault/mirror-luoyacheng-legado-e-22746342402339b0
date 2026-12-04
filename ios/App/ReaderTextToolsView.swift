@@ -5,6 +5,10 @@ import CryptoKit
 import SigmaCore
 import StorageCore
 import LocalBookCore
+import SourceCore
+import NetworkCore
+import BookSearchCore
+import ContentCore
 
 private struct ReaderTXTDocument:FileDocument{
     static var readableContentTypes:[UTType]{[.plainText,UTType(filenameExtension:"epub") ?? .data]}
@@ -22,6 +26,9 @@ private struct LocatedMatch:Identifiable{
     let book:LibraryRecord
     let chapters:[ChapterRecord]
     let repository:SourceRepository
+    var onlineSource:SourceDocument?=nil
+    var transport:AnonymousSearchTransport?=nil
+    var cache:ChapterCache?=nil
     let onSelect:(ReadingPosition)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var query=""
@@ -29,6 +36,10 @@ private struct LocatedMatch:Identifiable{
     @State private var status=""
     @State private var work:Task<Void,Never>?
     @State private var exporting=false
+    @State private var confirmOnline=false
+    @State private var onlineStart=1
+    @State private var onlineCount=50
+    @State private var onlineScript=false
     @State private var exportEPUB=false
     @State private var document:ReaderTXTDocument?
     var body:some View{
@@ -39,7 +50,17 @@ private struct LocatedMatch:Identifiable{
                     Button("搜索本地及离线章节"){startSearch()}.disabled(work != nil || query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     Text("只搜索已导入或已下载的原始正文，不联网；若净化改变正文，定位将安全回到章首。").font(.caption).foregroundStyle(.secondary)
                 }
+                if onlineSource != nil && transport != nil && cache != nil && !book.isLocalBook && !chapters.isEmpty{
+                    Section("在线正文搜索（分批）"){
+                        Stepper("起始目录位置：\(onlineStart)",value:$onlineStart,in:1...max(1,chapters.count)).disabled(work != nil)
+                        Stepper("本批最多 \(onlineCount) 章",value:$onlineCount,in:1...100).disabled(work != nil)
+                        Toggle("允许 JS 正文规则",isOn:$onlineScript).disabled(work != nil)
+                        Button("搜索此批在线章节"){confirmOnline=true}.disabled(work != nil || query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        Text("优先使用本地与匿名缓存；未保存章节按原书源顺序访问。拒绝付费章节、跨域和登录凭证，不自动无限抓取。").font(.caption)
+                    }
+                }
                 Section("导出"){
+                    if book.isLocalEPUB{Button("原样导出导入时的 EPUB"){exportOriginal()}.disabled(work != nil)}
                     Button("导出完整书籍 TXT"){startExport()}.disabled(work != nil || chapters.isEmpty)
                     Button("导出完整书籍 EPUB"){startEPUB()}.disabled(work != nil || chapters.isEmpty)
                     Text("按当前目录导出原始文字；任何章节缺失则停止。EPUB 重建流式排版与本地插图，不保留原 CSS 或原插图位置。TXT 不含图片。").font(.caption).foregroundStyle(.secondary)
@@ -52,6 +73,9 @@ private struct LocatedMatch:Identifiable{
                     }.disabled(work != nil)
                 }
             }.navigationTitle("正文搜索与导出")
+                .confirmationDialog("授权访问此批正文？",isPresented:$confirmOnline,titleVisibility:.visible){
+                    Button("搜索"){startSearch(online:true)}
+                }
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
                 .fileExporter(isPresented:$exporting,document:document,contentType:exportEPUB ? (UTType(filenameExtension:"epub") ?? .data):.plainText,defaultFilename:exportEPUB ? "阅读-正文.epub":"阅读-正文.txt"){result in
                     switch result{case .success:status="文件已导出";case .failure:status="导出未完成"}
@@ -63,17 +87,32 @@ private struct LocatedMatch:Identifiable{
         if book.isLocalBook{return try await repository.localChapterText(bookID:book.id,url:chapter.url)}
         return try await repository.offlineChapter(bookID:book.id,url:chapter.url)?.text
     }
-    private func startSearch(){
+    private func startSearch(online:Bool=false){
         guard work==nil else{return}
-        let term=query
+        let term=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !term.isEmpty,term.utf8.count<=512 else{status="请输入有效关键词";return}
+        let batch=online ? Array(chapters.dropFirst(max(0,onlineStart-1)).prefix(onlineCount)):chapters
+        let script=onlineScript
+        let source=onlineSource,transport=transport,cache=cache
         results=[];status="搜索中"
         work=Task{@MainActor in
             defer{work=nil}
             var scanned=0,missing=0,bytes=0
             do{
-                for chapter in chapters{
+                for chapter in batch{
                     try Task.checkCancellation()
-                    guard let text=try await body(for:chapter) else{missing+=1;continue}
+                    var value=try await body(for:chapter)
+                    if value==nil,online,let source,let transport,let cache,
+                       chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
+                       let url=URL(string:source.url),let origin=HTTPSOrigin(url){
+                        let permission=SearchPermission(sourceID:source.id,origin:origin,allowScript:script)
+                        do{
+                            let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:permission,knownChapters:chapters)
+                            value=try await ChapterLoader(transport:transport,cache:cache).load(plan).text
+                        }catch is CancellationError{throw CancellationError()}
+                        catch{status="在第 \(chapter.index+1) 章访问失败，已停止并保留结果";return}
+                    }
+                    guard let text=value else{missing+=1;continue}
                     guard text.utf8.count<=ReaderTextTools.maxBookBytes-bytes else{status="达到扫描容量上限，已搜索 \(scanned) 章";return}
                     bytes+=text.utf8.count;scanned+=1
                     let hits=try ReaderTextTools.matches(text,query:term,limit:ReaderTextTools.maxMatches-results.count)
@@ -87,6 +126,17 @@ private struct LocatedMatch:Identifiable{
                 }
                 status="已搜索 \(scanned) 章 · 未保存 \(missing) 章 · \(results.count) 条结果"
             }catch is CancellationError{status="已取消，保留已找到的结果"}catch{status="搜索中止：正文或关键词超限，或本地读取失败"}
+        }
+    }
+    private func exportOriginal(){
+        guard work==nil else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                guard let data=try await repository.originalEPUB(bookID:book.id) else{status="旧版导入未保存原文件，可使用重建 EPUB 或重新导入原文件";return}
+                try Task.checkCancellation()
+                exportEPUB=true;document=ReaderTXTDocument(data:data);exporting=true;status="请选择保存位置"
+            }catch{status="原文件读取或校验失败"}
         }
     }
     private func startEPUB(){

@@ -26,6 +26,8 @@ public enum ReaderTapAction:String,CaseIterable,Codable,Sendable{
 public struct ReaderInteraction:Codable,Equatable,Sendable{
     public var interval:Double=15
     public var crossChapter=false
+    public var preloadNext:Bool?
+    public var shouldPreload:Bool{get{preloadNext ?? false}set{preloadNext=newValue}}
     public var zones:[ReaderTapAction]=[.previousPage,.none,.nextPage,.previousPage,.settings,.nextPage,.previousPage,.directory,.nextPage]
     public init(){}
     public var validated:Self{
