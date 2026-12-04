@@ -61,7 +61,7 @@ import NetworkCore
             codes=Array(values.filter{seen.insert($0).inserted}.prefix(32))
             if codes.count==1,let code=codes.first{select(code)}
             if codes.isEmpty{error="未找到可识别的二维码"}
-        }catch is CancellationError{}catch{error="无法读取二维码图片或图片超过限制"}
+        }catch is CancellationError{}catch{self.error="无法读取二维码图片或图片超过限制"}
     }
     private func select(_ text:String){
         preview=[];address=nil

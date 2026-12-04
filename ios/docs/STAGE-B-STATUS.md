@@ -40,3 +40,6 @@
 
 
 第八批集成：普通规则源的 JS 搜索 URL、搜索字段、发现结果、详情、目录、正文及分页接入同一匿名同源网络桥与单一远程 jsLib。每个 OnlineRuleSession 缓存本次库内容、共享最多6次脚本网络请求及20秒作用域预算，拒绝并发重入；分类生成仍离线（单独授权的远程库下载除外），默认无网络授权、不混用登录 Cookie。脚本网络或变量持久化场景不读写普通正文缓存。各页面显式授权入口及 fixture 回归测试已补。高级规则、真实动态登录、分享口令、完整原版差分仍有缺口。连接器无 workflow_dispatch 启动操作；建议在 Actions 手动执行 B 集成检查，不作为通过完整验收的声明。未实际运行 CI。
+
+
+B 集成 CI #47（e4ddb17）：167 项 Swift 单元测试全部通过，XcodeGen 通过；模拟器编译失败于 SourceManagerView.body 类型推断超时、SourceQRImportView.scan catch 隐式 error 遮蔽状态属性；ARM64 未执行。集中拆分管理页列表、分区及呈现修饰符为独立 some View，二维码错误改 self.error。修复提交仍需重新启动 B CI 验证，不宣称通过。

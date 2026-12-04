@@ -79,8 +79,17 @@ struct SourceJSONFile:FileDocument {
     private var targets:Set<String> { selecting ? selection : Set(visible.map(\.id)) }
     private var title:String { kind == .book ? "书源管理" : "订阅源管理" }
 
-    var body:some View {
+    var body:some View { statusPresentation }
+
+    private var sourceList:some View {
         List {
+            importSection
+            filterSection
+            if selecting { batchSection }
+            groupedSections
+        }
+    }
+    @ViewBuilder private var importSection:some View {
             Section {
                 HStack {
                     Button { networkImport=true } label:{Label("网络导入",systemImage:"globe").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent)
@@ -89,6 +98,8 @@ struct SourceJSONFile:FileDocument {
                 HStack { Label("已启用",systemImage:"checkmark.circle.fill");Spacer();Text("\(kindRecords.filter{$0.enabled}.count)") }
                 if kind == .book { HStack { Label("支持发现（已启用）",systemImage:"safari");Spacer();Text("\(discoveryCount)") } }
             }
+    }
+    @ViewBuilder private var filterSection:some View {
             Section {
                 Picker("分组",selection:$group) {
                     Text("全部分组").tag(SourceGroupFilter.all)
@@ -112,7 +123,8 @@ struct SourceJSONFile:FileDocument {
                     Text("优先级").tag(SourceSort.priority)
                 }
             }
-            if selecting {
+    }
+    @ViewBuilder private var batchSection:some View {
                 Section {
                     HStack {
                         Button("全选当前结果"){selection.formUnion(visible.map(\.id))}
@@ -132,7 +144,8 @@ struct SourceJSONFile:FileDocument {
                         Button("删除",role:.destructive){deleteConfirmation=true}
                     }.disabled(selection.isEmpty || busy)
                 }
-            }
+    }
+    @ViewBuilder private var groupedSections:some View {
             if visible.isEmpty{
                 Section{Text("没有符合条件的来源").foregroundStyle(.secondary)}
             }
@@ -149,7 +162,10 @@ struct SourceJSONFile:FileDocument {
                     }.buttonStyle(.plain)
                 }
             }
-        }
+    }
+
+    private var navigationContent:some View {
+        sourceList
         .searchable(text:$keyword,prompt:"名称、地址或分组")
         .navigationTitle(title+"（\(kindRecords.count)）")
         .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
@@ -171,14 +187,23 @@ struct SourceJSONFile:FileDocument {
             }
         }
         .disabled(busy)
+    }
+    private var editorPresentation:some View {
+        navigationContent
         .sheet(item:$structuredEditor){target in SourceFieldEditor(kind:kind,original:target.original,repository:repository){records=$0}}
         .sheet(item:$editor) { target in
             SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
         }
+    }
+    private var importPresentation:some View {
+        editorPresentation
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
+    }
+    private var filePresentation:some View {
+        importPresentation
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
             let mode=importMode
             perform {
@@ -189,6 +214,9 @@ struct SourceJSONFile:FileDocument {
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:kind == .book ? "book-sources" : "rss-sources") { result in
             if case .failure=result { status="导出失败" }
         }
+    }
+    private var confirmationPresentation:some View {
+        filePresentation
         .confirmationDialog("删除所选来源？",isPresented:$deleteConfirmation,titleVisibility:.visible) {
             Button("删除 \(selection.count) 条",role:.destructive){
                 let ids=selection
@@ -206,6 +234,9 @@ struct SourceJSONFile:FileDocument {
                 perform { exportFile=SourceJSONFile(data:try await repository.export(ids:ids));exporting=true }
             }
         } message:{Text("源定义可能含自定义请求头、令牌或脚本。请勿公开分享敏感文件。不会导出单独存储的 Keychain Cookie 或脚本变量。")}
+    }
+    private var statusPresentation:some View {
+        confirmationPresentation
         .alert("来源管理",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})) {
             Button("确定"){status=nil}
         } message:{Text(status ?? "")}
