@@ -26,8 +26,8 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw SearchFailure.permission}
         guard usesScript(source) else{return try categories(source)}
         guard allowScript,let raw=source.fields["exploreUrl"]?.string else{throw SearchFailure.permission}
-        for field in ["jsLib","mainJs"] where !(source.fields[field]?.string ?? "").isEmpty {throw SearchFailure.unsupported}
-        let result=try await SourceScriptSession(sourceID:source.id).evaluate(raw,context:SourceScriptContext(source:source.fields,baseURL:base))
+        let library=try InlineSourceLibrary.resolve(source)
+        let result=try await SourceScriptSession(sourceID:source.id).evaluate(raw,context:SourceScriptContext(source:source.fields,baseURL:base),library:library)
         try Task.checkCancellation()
         let output:String
         switch result{

@@ -75,6 +75,13 @@ final class LoginTests:XCTestCase {
         do { _=try await client.perform(SourceRequest(url:URL(string:"https://other.test")!));XCTFail("expected denial") }
         catch NetworkError.invalidURL {}
     }
+    func testAuthenticatedRequestWithoutSessionOrOtherOrigin()async throws{
+        let registry=LoginRegistry(vault:MemoryVault()),p=try policy()
+        do{_ = try await registry.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p);XCTFail("empty cookie session must fail before request")}
+        catch WebLoginError.notReady{}
+        do{_ = try await registry.performAuthenticated(SourceRequest(url:URL(string:"https://other.test")!),for:p);XCTFail("origin must be rejected")}
+        catch WebLoginError.denied{}
+    }
     func testImportedRatePolicy() throws {
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","loginUrl":"/login","concurrentRate":"1/1500"}"#.utf8))[0]
         let value=try LoginPolicy(source:source)

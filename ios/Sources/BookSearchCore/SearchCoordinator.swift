@@ -2,12 +2,12 @@
 import Foundation
 import SourceCore
 import NetworkCore
+import WebLoginCore
 
 public protocol BookSearchTransport:Sendable {
     func fetch(_ plan:SearchPlan) async throws->SourceResponse
 }
-/// Anonymous, source-bound clients with shared rate gates across searches.
-/// Never reuse login Cookie or credential stores for this first online milestone.
+/// Anonymous by default; explicit host grants may reuse the same source-bound manual login session.
 public protocol BookPageTransport:Sendable {
     func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws->SourceResponse
 }
@@ -24,7 +24,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         let client:SourceHTTPClient
     }
     private var entries:[String:Entry]=[:]
-    public init(){}
+    private let loginRegistry:LoginRegistry?
+    public init(loginRegistry:LoginRegistry?=nil){self.loginRegistry=loginRegistry}
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
     }
@@ -41,6 +42,11 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
         let request=try StaticPageRequest.validate(request,source:source,permission:permission)
+        if permission.allowLogin{
+            guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy(source:source),
+                  policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}
+            return try await loginRegistry.performAuthenticated(request,for:policy,responseLimit:limit)
+        }
         let id=source.id
         let client:SourceHTTPClient
         let rate=RatePolicy(rule:source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")

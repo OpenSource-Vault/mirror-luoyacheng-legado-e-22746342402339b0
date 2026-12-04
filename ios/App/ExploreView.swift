@@ -70,11 +70,13 @@ import BookSearchCore
     @State private var work:Task<Void,Never>?
     @State private var confirm=false
     @State private var allowPOST=false
+    @State private var allowLogin=false
     @State private var message=""
     var body:some View {
         List{
             Section{
                 Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
+                if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 Stepper("页码 \(page)",value:$page,in:1...100).disabled(work != nil)
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
                 else{Button("加载该页"){confirm=true}}
@@ -90,12 +92,12 @@ import BookSearchCore
         .onDisappear{work?.cancel()}
     }
     private func load(){
-        let current=page,post=allowPOST
+        let current=page,post=allowPOST,login=allowLogin
         work=Task{@MainActor in
             defer{work=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post)
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login)
                 let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
                 let response=try await transport.fetch(plan)
                 hits=try await plan.parseOnline(response);message="第 \(current) 页 · \(hits.count) 条结果"

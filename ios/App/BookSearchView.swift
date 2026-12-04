@@ -18,6 +18,7 @@ import SigmaCore
     @State private var selected=Set<String>()
     @State private var allowPOST=false
     @State private var allowScript=false
+    @State private var allowLogin=false
     @State private var exact=false
     @State private var confirming=false
     @State private var work:Task<Void,Never>?
@@ -60,9 +61,10 @@ import SigmaCore
                 Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
                 Toggle("允许离线 JS 搜索规则",isOn:$allowScript).disabled(work != nil)
+                Toggle("使用已选来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
-                Text("仅访问你明确选择的同源 HTTPS 网站；不使用登录 Cookie，不自动请求封面。JS 开关允许离线计算搜索地址及整段脚本字段，不开放脚本网络、文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
+                Text("仅访问你明确选择的同源 HTTPS 网站；默认匿名；开启登录会话后仅对声明登录地址的来源使用已有 Cookie。不自动请求封面。JS 开关允许离线计算搜索地址及整段脚本字段，不开放脚本网络、文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
             }
             if total>0 {
                 Section("搜索进度") {
@@ -106,10 +108,10 @@ import SigmaCore
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){
         guard canStart else{return}
-        let sources=chosen,keyword=query,post=allowPOST,script=allowScript
+        let sources=chosen,keyword=query,post=allowPOST,script=allowScript,login=allowLogin
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
-            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post))
+            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && !(source.fields["loginUrl"]?.string ?? "").isEmpty))
         })
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)

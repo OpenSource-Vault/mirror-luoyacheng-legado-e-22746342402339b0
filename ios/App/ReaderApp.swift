@@ -28,13 +28,18 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("reader.appearance.v1") private var appearance:AppAppearance = .system
     @AppStorage("reader.accent.v1") private var accent:AppAccent = .blue
-    @State private var searchTransport=AnonymousSearchTransport()
+    @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var importing=false
     @State private var status:String?
     @State private var busy=false
-    @State private var loginRegistry=LoginRegistry(vault:KeychainCookieVault())
+    @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
+    init(){
+        let registry=LoginRegistry(vault:KeychainCookieVault())
+        _loginRegistry=State(initialValue:registry)
+        _searchTransport=State(initialValue:AnonymousSearchTransport(loginRegistry:registry))
+    }
     var body:some View{
         navigation
             .id(generation)

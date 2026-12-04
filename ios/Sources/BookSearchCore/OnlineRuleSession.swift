@@ -42,11 +42,11 @@ public actor OnlineRuleSession {
         guard Self.isScript(rule) else{
             return list ? try RuleEngine().elements(rule,in:input) : try RuleEngine().strings(rule,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
         }
-        for name in ["mainJs","jsLib"] where !(source.fields[name]?.string ?? "").isEmpty{throw SearchFailure.unsupported}
+        let library=try InlineSourceLibrary.resolve(source)
         guard remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         remaining-=1
         let context=SourceScriptContext(result:.string(input),key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:.string(input))
-        let value=try await session.evaluate(rule,context:context)
+        let value=try await session.evaluate(rule,context:context,library:library)
         try Task.checkCancellation()
         guard DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         let items:[JSONValue]

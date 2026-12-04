@@ -11,6 +11,7 @@ import BookSearchCore
     @State private var includeDetail=true
     @State private var allowPOST=false
     @State private var allowScript=false
+    @State private var allowLogin=false
     @State private var confirm=false
     @State private var work:Task<Void,Never>?
     @State private var message=""
@@ -23,6 +24,7 @@ import BookSearchCore
                 Toggle("继续检测首条结果详情与目录",isOn:$includeDetail)
                 Toggle("允许 POST",isOn:$allowPOST)
                 Toggle("允许离线 JS 搜索、详情和目录规则",isOn:$allowScript)
+                Toggle("使用此来源的手动登录会话",isOn:$allowLogin)
             }.disabled(work != nil)
             Section{
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
@@ -36,7 +38,7 @@ import BookSearchCore
     }
     private func run(){
         guard let source=sources.first(where:{$0.id==id}),let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{message="来源不符合 HTTPS 要求";return}
-        let key=keyword,detail=includeDetail,script=allowScript,permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST)
+        let key=keyword,detail=includeDetail,script=allowScript,permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowLogin:allowLogin)
         message="检测中"
         work=Task{@MainActor in
             defer{work=nil}

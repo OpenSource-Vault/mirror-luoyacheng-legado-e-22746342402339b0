@@ -24,6 +24,7 @@ import LocalBookCore
     @State private var confirming=false
     @State private var coverConfirm=false
     @State private var saved=false
+    @State private var allowLogin=false
     var body:some View {
         List {
             Section("书籍信息") {
@@ -35,6 +36,7 @@ import LocalBookCore
                 if detail != nil,detail?.book.fields["coverUrl"]?.string != nil,cover==nil {Button("加载同源封面"){coverConfirm=true}.disabled(work != nil)}
             }
             Section {
+                if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}
                 else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
                 if let detail {
@@ -60,15 +62,15 @@ import LocalBookCore
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel()}
     }
-    private func permission(allowScript:Bool=false)throws->SearchPermission {
+    private func permission(allowScript:Bool=false,allowLogin:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript)
+        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin)
     }
     private func load(allowScript:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
             do {
-                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript))
+                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript,allowLogin:allowLogin))
                 let loaded=try await plan.load(using:transport)
                 detail=loaded;cover=nil;switchIndex=nil
                 if let old=switchFrom {

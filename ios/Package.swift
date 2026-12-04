@@ -57,7 +57,7 @@ let package = Package(
         .testTarget(name: "LocalBookCoreTests", dependencies: ["LocalBookCore","SigmaCore","StorageCore",.product(name:"ZIPFoundation",package:"ZIPFoundation")]),
         .testTarget(name: "ContentCoreTests", dependencies: ["ContentCore","SourceCore","SigmaCore","NetworkCore","BookSearchCore"]),
         .testTarget(name: "TypographyCoreTests", dependencies: ["TypographyCore"]),
-        .target(name: "BookSearchCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","RuleEngine","ScriptContextCore"]),
+        .target(name: "BookSearchCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","RuleEngine","ScriptContextCore","WebLoginCore"]),
         .testTarget(name: "BookSearchCoreTests", dependencies: ["BookSearchCore","SourceCore","NetworkCore","SigmaCore"]),
         .target(name: "WebLoginCore", dependencies: ["NetworkCore", "SourceCore", "SigmaCore"]),
         .testTarget(name: "WebLoginCoreTests", dependencies: ["WebLoginCore", "NetworkCore", "SourceCore"]),

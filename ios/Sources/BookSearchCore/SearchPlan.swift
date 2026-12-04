@@ -23,11 +23,12 @@ public struct SearchPermission:Sendable {
     public let origin:HTTPSOrigin
     public let allowPOST:Bool
     public let allowScript:Bool
-    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false) {
-        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript
+    public let allowLogin:Bool
+    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false) {
+        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin
     }
     public func grantingScript(_ enabled:Bool)->SearchPermission {
-        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript)
+        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin)
     }
     public func allows(_ request:SourceRequest)->Bool {
         origin.allows(request.url) && (request.method == .get || (allowPOST && request.method == .post))
@@ -123,10 +124,9 @@ public struct SearchPlan:Sendable {
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,keyword.utf8.count<=512,(1...100).contains(page)
         else{throw SearchFailure.permission}
-        // External or inline jsLib and mainJs need a separate full source lifecycle.
-        for field in ["jsLib","mainJs"] where !(source.fields[field]?.string ?? "").isEmpty {throw SearchFailure.unsupported}
+        let library=try InlineSourceLibrary.resolve(source)
         let context=SourceScriptContext(key:keyword,page:page,source:source.fields,baseURL:base)
-        let value=try await SourceScriptSession(sourceID:source.id).evaluate(trimmed,context:context)
+        let value=try await SourceScriptSession(sourceID:source.id).evaluate(trimmed,context:context,library:library)
         guard let resolved=value.string,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
         try Task.checkCancellation()
         return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:resolved,approvedCategories:nil)

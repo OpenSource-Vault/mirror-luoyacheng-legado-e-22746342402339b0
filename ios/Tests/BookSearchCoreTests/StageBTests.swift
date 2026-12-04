@@ -46,6 +46,34 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(try plan.parse(response).map(\.name),["书"])
         XCTAssertThrowsError(try OnlineSelector.validate("$.name||@js:result",list:false))
     }
+    func testInlineLibraryAndPermission()async throws{
+        let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
+        let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)
+        let grant=try permission(source)
+        XCTAssertFalse(grant.allowLogin)
+        let logged=SearchPermission(sourceID:source.id,origin:grant.origin,allowLogin:true)
+        XCTAssertTrue(logged.grantingScript(true).allowLogin)
+        do{_ = try await SearchPlan.prepare(source:source,keyword:"x",permission:grant);XCTFail("no script grant")}catch{}
+        let plan=try await SearchPlan.prepare(source:source,keyword:"x",permission:grant,allowScript:true)
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?q=x!")
+        let response=SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let hits=try await plan.parseOnline(response)
+        XCTAssertEqual(hits.map(\.name),["书!"])
+        for value in [#"{"helper":"https://other.test/library.js"}"#,"https://other.test/library.js"]{
+            var fields=source.fields;fields["jsLib"] = .string(value)
+            let other=SourceDocument(kind:source.kind,fields:fields)
+            XCTAssertThrowsError(try InlineSourceLibrary.resolve(other))
+        }
+        var fields=source.fields;fields["mainJs"] = .string("function search(key,page){return []}")
+        XCTAssertThrowsError(try InlineSourceLibrary.resolve(SourceDocument(kind:source.kind,fields:fields)))
+    }
+    func testAuthenticatedTransportRequiresRegistry()async throws{
+        let source=try self.source()
+        let grant=try permission(source)
+        let plan=try SearchPlan(source:source,keyword:"x",permission:SearchPermission(sourceID:source.id,origin:grant.origin,allowLogin:true))
+        do{_ = try await AnonymousSearchTransport().fetch(plan);XCTFail("missing registry must not send request")}
+        catch let failure as SearchFailure{XCTAssertEqual(failure.errorDescription,SearchFailure.permission.errorDescription)}
+    }
     func testScriptSearchDetailAndTOC()async throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"@js:JSON.parse(result).books","name":"@js:JSON.parse(result).name","bookUrl":"@js:JSON.parse(result).url"},"ruleBookInfo":{"name":"@js:JSON.parse(result).name","tocUrl":"@js:JSON.parse(result).toc"},"ruleToc":{"chapterList":"@js:JSON.parse(result).chapters","chapterName":"@js:JSON.parse(result).name","chapterUrl":"@js:JSON.parse(result).url","isPay":"@js:JSON.parse(result).paid","nextTocUrl":"@js:JSON.parse(result).next || null"}}"#.utf8))[0]
         let grant=try permission(source)

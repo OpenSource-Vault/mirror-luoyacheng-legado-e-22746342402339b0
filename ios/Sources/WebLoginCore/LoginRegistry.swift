@@ -22,6 +22,17 @@ public actor LoginRegistry {
         clients[id]=client
         return client
     }
+    /// Serialize explicitly authorized page requests against logout and cookie replacement.
+    /// Require a nonempty existing session; do not send an anonymous fallback.
+    public func performAuthenticated(_ request:SourceRequest,for policy:LoginPolicy,responseLimit:Int=256*1024)async throws->SourceResponse{
+        guard policy.origin.allows(request.url) else{throw WebLoginError.denied}
+        let client=try await client(for:policy),id=policy.vaultID
+        guard !busy.contains(id) else{throw WebLoginError.notReady}
+        busy.insert(id);defer{busy.remove(id)}
+        guard !(try await client.loginCookies()).isEmpty else{throw WebLoginError.notReady}
+        try Task.checkCancellation()
+        return try await client.perform(request,responseLimit:responseLimit)
+    }
     public func cookies(for policy:LoginPolicy) async throws->[HTTPCookie] {
         let client=try await client(for:policy)
         return try await client.loginCookies()

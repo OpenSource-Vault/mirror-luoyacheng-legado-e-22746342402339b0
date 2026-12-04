@@ -43,6 +43,7 @@ import CryptoKit
     @State private var speechSheet=false
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
+    @State private var allowLogin=false
     @State private var refresh=false
     @State private var message=""
     @State private var pages:[PageSpan]=[]
@@ -95,6 +96,7 @@ import CryptoKit
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            if let source,!(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
             Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
             Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalBook || work != nil)
@@ -153,9 +155,9 @@ import CryptoKit
         .onChange(of:scheme){_,_ in rebuild()}
         .onDisappear{work?.cancel()}
     }
-    private func plan(allowScript:Bool=false)throws->ChapterContentPlan{
+    private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript),knownChapters:chapters)
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
@@ -183,7 +185,7 @@ import CryptoKit
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript),refresh:force)
+                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript,allowLogin:allowLogin),refresh:force)
                 try Task.checkCancellation()
                 originalContent=loaded
                 message="";applyCleanup()

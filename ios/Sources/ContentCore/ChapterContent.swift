@@ -166,11 +166,12 @@ public struct ChapterLoader:Sendable {
     private let cache:ChapterCache
     public init(transport:any BookPageTransport,cache:ChapterCache){self.transport=transport;self.cache=cache}
     public func cached(_ plan:ChapterContentPlan)async throws->ChapterContent?{
-        try await cache.read(plan.cacheKey)
+        guard !plan.permission.allowLogin else{return nil}
+        return try await cache.read(plan.cacheKey)
     }
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
-        if !refresh,let value=try await cache.read(plan.cacheKey){return value}
+        if !plan.permission.allowLogin,!refresh,let value=try await cache.read(plan.cacheKey){return value}
         var request=plan.request,visited=Set<URL>(),parts:[String]=[],title=""
         var total=0
         for _ in 0..<8 {
@@ -191,7 +192,8 @@ public struct ChapterLoader:Sendable {
             guard let next=try await plan.nextPageOnline(response) else{
                 let result=ChapterContent(title:title,text:parts.joined(separator:"\n\n"))
                 try Task.checkCancellation()
-                try await cache.write(result,key:plan.cacheKey)
+                // Authenticated responses must never populate the anonymous cache.
+                if !plan.permission.allowLogin{try await cache.write(result,key:plan.cacheKey)}
                 return result
             }
             request=try StaticPageRequest.validate(SourceRequest(url:next),source:plan.source,permission:plan.permission)
