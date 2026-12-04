@@ -21,3 +21,5 @@ iOS 受沙盒、后台调度、App Store 动态脚本政策限制；用等价能
 ScriptContextCore 可显式注入 StorageCore.SQLiteSourceStore，按源保存版本化变量快照；CAS 防止并发会话覆盖。失败不提交，未接用户书源入口。NetworkCore 支持显式 opt-in 返回非 2xx 响应，默认行为保持原样。
 
 WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 HTTP 登录客户端通过 LoginRegistry 显式同步；Keychain 可选。页面 JS 仅为网站自身 JS，固定 HTML 提取运行于 defaultClient，不向脚本暴露 Cookie 或原生 WebView。内容规则不是 DNS/IP 防火墙。
+
+0.5.1：SourceCore 新增管理模型、过滤和元数据补丁；StorageCore 事务执行导入冲突策略、批量修改、CAS 全量编辑、删除源及源脚本变量；SwiftUI 来源管理页面使用同一 SourceRepository，不新增外部依赖。删除不会删书架或 Keychain 登录，需用户先清除登录；导出定义可能包含自定义敏感字段，需明确确认。

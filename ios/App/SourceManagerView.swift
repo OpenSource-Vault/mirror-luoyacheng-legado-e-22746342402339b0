@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import UniformTypeIdentifiers
+import SourceCore
+import StorageCore
+import WebLoginCore
+
+struct SourceJSONFile:FileDocument {
+    static var readableContentTypes:[UTType] { [.json] }
+    var data:Data
+    init(data:Data=Data()){ self.data=data }
+    init(configuration:ReadConfiguration)throws {
+        guard let data=configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.data=data
+    }
+    func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper { FileWrapper(regularFileWithContents:data) }
+}
+
+@MainActor struct SourceManagerView:View {
+    let kind:SourceKind
+    @Binding var records:[SourceDocument]
+    let repository:SourceRepository
+    let loginRegistry:LoginRegistry
+    @State private var keyword=""
+    @State private var group:SourceGroupFilter = .all
+    @State private var enabled:SourceEnabledFilter = .all
+    @State private var sort:SourceSort = .original
+    @State private var selection=Set<String>()
+    @State private var selecting=false
+    @State private var busy=false
+    @State private var status:String?
+    @State private var editor:EditorTarget?
+    @State private var deleteConfirmation=false
+    @State private var groupDialog=false
+    @State private var groupText=""
+    @State private var exportConfirmation=false
+    @State private var exportFile=SourceJSONFile()
+    @State private var exporting=false
+    @State private var importing=false
+    @State private var importMode:SourceImportMode = .keepExisting
+    @State private var textImport=false
+    private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records) }
+    private var targets:Set<String> { selecting ? selection : Set(visible.map(\.id)) }
+    private var title:String { kind == .book ? "书源管理" : "订阅源管理" }
+
+    var body:some View {
+        List {
+            Section {
+                Picker("分组",selection:$group) {
+                    Text("全部分组").tag(SourceGroupFilter.all)
+                    Text("未分组").tag(SourceGroupFilter.ungrouped)
+                    ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self) { Text($0).tag(SourceGroupFilter.named($0)) }
+                }
+                Picker("状态",selection:$enabled) {
+                    Text("全部").tag(SourceEnabledFilter.all)
+                    Text("已启用").tag(SourceEnabledFilter.enabled)
+                    Text("已停用").tag(SourceEnabledFilter.disabled)
+                }
+                Picker("排序",selection:$sort) {
+                    Text("导入顺序").tag(SourceSort.original)
+                    Text("名称").tag(SourceSort.name)
+                    Text("优先级").tag(SourceSort.priority)
+                }
+            }
+            if selecting {
+                Section {
+                    HStack {
+                        Button("全选当前结果"){selection.formUnion(visible.map(\.id))}
+                        Spacer()
+                        Button("清空选择"){selection.removeAll()}
+                    }
+                    Menu("批量操作（\(selection.count)）") {
+                        Button("启用"){patch(SourceMetadataPatch(enabled:true))}
+                        Button("停用"){patch(SourceMetadataPatch(enabled:false))}
+                        if kind == .book {
+                            Button("启用发现"){patch(SourceMetadataPatch(discoveryEnabled:true))}
+                            Button("停用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
+                        }
+                        Button("设置分组"){groupText="";groupDialog=true}
+                        Button("导出"){exportConfirmation=true}
+                        Button("删除",role:.destructive){deleteConfirmation=true}
+                    }.disabled(selection.isEmpty || busy)
+                }
+            }
+            Section("\(visible.count) 条结果") {
+                if visible.isEmpty { Text("没有符合条件的来源").foregroundStyle(.secondary) }
+                ForEach(visible) { source in
+                    if selecting {
+                        Button {
+                            if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
+                        } label:{
+                            HStack { Image(systemName:selection.contains(source.id) ? "checkmark.circle.fill" : "circle");sourceLabel(source) }
+                        }.buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
+                        } label:{sourceLabel(source)}
+                    }
+                }
+            }
+        }
+        .searchable(text:$keyword,prompt:"名称、地址或分组")
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement:.topBarTrailing) {
+                Menu {
+                    Button("新建来源",systemImage:"plus"){editor=EditorTarget(original:nil)}
+                    Button("导入文件（保留已有）",systemImage:"square.and.arrow.down"){importMode = .keepExisting;importing=true}
+                    Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
+                    Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
+                    Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
+                    Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
+                } label:{Image(systemName:"ellipsis.circle")}
+                .disabled(busy)
+            }
+        }
+        .disabled(busy)
+        .sheet(item:$editor) { target in
+            SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
+        }
+        .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
+            let mode=importMode
+            perform {
+                let outcome=try await repository.importManagedFile(result.get(),mode:mode)
+                applyImport(outcome)
+            }
+        }
+        .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:kind == .book ? "book-sources" : "rss-sources") { result in
+            if case .failure=result { status="导出失败" }
+        }
+        .confirmationDialog("删除所选来源？",isPresented:$deleteConfirmation,titleVisibility:.visible) {
+            Button("删除 \(selection.count) 条",role:.destructive){
+                let ids=selection
+                perform { records=try await repository.delete(ids:ids);selection.removeAll() }
+            }
+        } message:{Text("删除定义及脚本变量，不删除书架书籍或 Keychain 登录会话。需要清除登录时，请先在来源详情中退出本地会话。")}
+        .alert("设置分组",isPresented:$groupDialog) {
+            TextField("多个分组用逗号隔开",text:$groupText)
+            Button("保存"){patch(SourceMetadataPatch(groups:groupText))}
+            Button("取消",role:.cancel){}
+        } message:{Text("替换所选来源的全部分组，留空表示未分组。")}
+        .confirmationDialog("导出完整原始 JSON？",isPresented:$exportConfirmation,titleVisibility:.visible) {
+            Button("导出") {
+                let ids=targets
+                perform { exportFile=SourceJSONFile(data:try await repository.export(ids:ids));exporting=true }
+            }
+        } message:{Text("源定义可能含自定义请求头、令牌或脚本。请勿公开分享敏感文件。不会导出单独存储的 Keychain Cookie 或脚本变量。")}
+        .alert("来源管理",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})) {
+            Button("确定"){status=nil}
+        } message:{Text(status ?? "")}
+    }
+    private func sourceLabel(_ source:SourceDocument)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack { Text(source.name).font(.body); Spacer(); Text(source.enabled ? "启用":"停用").font(.caption).foregroundStyle(source.enabled ? Color.primary : Color.secondary) }
+            Text(source.groups.isEmpty ? "未分组" : source.groups.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+            Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+    private func patch(_ value:SourceMetadataPatch) {
+        let ids=selection
+        perform{records=try await repository.patch(ids:ids,patch:value)}
+    }
+    private func perform(_ action:@escaping @MainActor () async throws->Void) {
+        guard !busy else{return};busy=true
+        Task { @MainActor in
+            defer{busy=false}
+            do {try await action()} catch {status="操作失败：\(error.localizedDescription)"}
+        }
+    }
+    private func applyImport(_ result:ManagedImportResult) {
+        records=result.records
+        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。尚未验证可用性。"
+    }
+    private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }
+}
+
+@MainActor private struct SourceDetailView:View {
+    let sourceID:String
+    @Binding var records:[SourceDocument]
+    let repository:SourceRepository
+    let loginRegistry:LoginRegistry
+    @State private var editing=false
+    @State private var busy=false
+    @State private var error:String?
+    @State private var name=""
+    @State private var groups=""
+    @State private var priority=0
+    var body:some View {
+        Group {
+            if let source=records.first(where:{$0.id==sourceID}) {
+                Form {
+                    Section("基本信息") {
+                        TextField("名称",text:$name)
+                        TextField("分组",text:$groups)
+                        TextField("优先级（越小越靠前）",value:$priority,format:.number).keyboardType(.numbersAndPunctuation)
+                        Text(source.url).font(.caption).textSelection(.enabled)
+                        Button("保存基本信息"){patch(SourceMetadataPatch(name:name,groups:groups,priority:priority))}
+                    }
+                    Section("启用设置") {
+                        Toggle("启用来源",isOn:Binding(get:{source.enabled},set:{patch(SourceMetadataPatch(enabled:$0))}))
+                        if source.kind == .book { Toggle("启用发现",isOn:Binding(get:{source.discoveryEnabled},set:{patch(SourceMetadataPatch(discoveryEnabled:$0))})) }
+                    }
+                    Section("高级") {
+                        Button("编辑完整 JSON"){editing=true}
+                        if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
+                        Text("启用仅表示本地管理状态，不会自动访问网站或执行脚本。").font(.footnote)
+                    }
+                }.disabled(busy)
+                .task(id:source.id){ name=source.name;groups=source.groups.joined(separator:",");priority=source.priority }
+                .onChange(of:source){_,updated in name=updated.name;groups=updated.groups.joined(separator:",");priority=updated.priority}
+                .sheet(isPresented:$editing){SourceJSONEditor(kind:source.kind,original:source,repository:repository){records=$0}}
+            } else {ContentUnavailableView("来源已删除",systemImage:"trash")}
+        }.navigationTitle("来源详情").navigationBarTitleDisplayMode(.inline)
+        .alert("保存失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+    }
+    private func patch(_ value:SourceMetadataPatch) {
+        guard !busy else{return};busy=true
+        Task { @MainActor in
+            defer{busy=false}
+            do{records=try await repository.patch(ids:[sourceID],patch:value)}catch{self.error=error.localizedDescription}
+        }
+    }
+}
+
+@MainActor private struct SourceJSONEditor:View {
+    let kind:SourceKind
+    let original:SourceDocument?
+    let repository:SourceRepository
+    let onSave:([SourceDocument])->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var raw=""
+    @State private var busy=false
+    @State private var error:String?
+    var body:some View {
+        NavigationStack {
+            Form {
+                Section("原始 JSON（保留全部字段）"){
+                    TextEditor(text:$raw).font(.system(.body,design:.monospaced)).frame(minHeight:250).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Text("只验证 JSON 和来源标识，不执行任何规则。已有来源的地址不能直接修改。").font(.caption)
+                }
+            }.navigationTitle(original == nil ? "新建来源":"编辑 JSON").toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){save()}.disabled(busy)}
+            }.task{
+                if let original {do{raw=try original.editableJSON()}catch{self.error="无法读取源定义"}}
+                else{raw=kind == .book ? "{\n  \"bookSourceUrl\": \"\",\n  \"bookSourceName\": \"\",\n  \"enabled\": false\n}" : "{\n  \"sourceUrl\": \"\",\n  \"sourceName\": \"\",\n  \"enabled\": false\n}"}
+            }
+            .alert("保存失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+        }.interactiveDismissDisabled(busy)
+    }
+    private func save(){
+        let text=raw;busy=true
+        Task { @MainActor in
+            defer{busy=false}
+            do{
+                let targetKind=kind, expectedID=original?.id
+                let doc=try await Task.detached{try SourceDocument.parseSingle(text,kind:targetKind,expectedID:expectedID)}.value
+                onSave(try await repository.save(doc,expected:original));dismiss()
+            }catch{self.error=error.localizedDescription}
+        }
+    }
+}
+
+@MainActor private struct SourceTextImportView:View {
+    let repository:SourceRepository
+    let onSave:(ManagedImportResult)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text=""
+    @State private var replace=false
+    @State private var busy=false
+    @State private var error:String?
+    var body:some View{
+        NavigationStack{
+            Form{
+                Section("粘贴单个对象或 JSON 数组"){TextEditor(text:$text).frame(minHeight:220).autocorrectionDisabled().textInputAutocapitalization(.never)}
+                Toggle("覆盖已有同地址来源",isOn:$replace)
+                Text("默认保留已有来源。支持同时导入书源和订阅源；不会自动执行脚本。").font(.caption)
+            }.navigationTitle("粘贴导入").toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
+                ToolbarItem(placement:.confirmationAction){Button("导入"){
+                    busy=true
+                    Task { @MainActor in
+                        defer{busy=false}
+                        do{onSave(try await repository.importText(text,mode:replace ? .replaceExisting:.keepExisting));dismiss()}catch{self.error=error.localizedDescription}
+                    }
+                }.disabled(busy || text.isEmpty)}
+            }.alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+        }.interactiveDismissDisabled(busy)
+    }
+}

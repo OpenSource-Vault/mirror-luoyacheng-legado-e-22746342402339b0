@@ -1,0 +1,64 @@
+import XCTest
+import Foundation
+import SourceCore
+import StorageCore
+import SigmaCore
+
+final class ManagedSourcesTests:XCTestCase {
+    private func withStore(_ body:(SQLiteSourceStore)throws->Void)throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        try body(SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite")))
+    }
+    private func decode(_ value:String)throws->[SourceDocument]{try SourceCodec.decode(Data(value.utf8))}
+    func testImportConflictModes()throws{
+        try withStore{store in
+            let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)
+            _=try store.merge(old)
+            let incoming=try decode(#"[{"bookSourceUrl":"a","bookSourceName":"new"},{"sourceUrl":"b"},{"sourceUrl":"b","sourceName":"last"}]"#)
+            let kept=try store.importManaged(incoming,mode:.keepExisting)
+            XCTAssertEqual(kept.inserted,1);XCTAssertEqual(kept.skipped,1);XCTAssertEqual(kept.duplicates,1)
+            XCTAssertEqual(kept.records.map(\.name),["old","last"])
+            let replaced=try store.importManaged(incoming,mode:.replaceExisting)
+            XCTAssertEqual(replaced.replaced,1);XCTAssertEqual(replaced.skipped,1)
+            XCTAssertEqual(replaced.records.map(\.name),["new","last"])
+        }
+    }
+    func testPatchAndStaleEdit()throws{
+        try withStore{store in
+            let records=try decode(#"[{"bookSourceUrl":"a","custom":{"a":true}},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)
+            _=try store.merge(records)
+            let patched=try store.patchSources(ids:[records[0].id,records[1].id],patch:SourceMetadataPatch(enabled:false,groups:"X"))
+            XCTAssertEqual(patched.map(\.enabled),[false,false,true])
+            XCTAssertEqual(patched[0].fields["custom"],records[0].fields["custom"])
+            XCTAssertThrowsError(try store.saveSource(records[0],expected:records[0]))
+            XCTAssertThrowsError(try store.patchSources(ids:[records[0].id,"missing"],patch:SourceMetadataPatch(enabled:true)))
+            XCTAssertEqual(try store.load(),patched)
+        }
+    }
+    func testDeletePreservesOtherSourcesAndBooks()throws{
+        try withStore{store in
+            let docs=try decode(#"[{"bookSourceUrl":"a"},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)
+            _=try store.merge(docs)
+            _=try store.saveScriptState(sourceID:docs[0].id,payload:Data("a".utf8),expectedRevision:0)
+            let book=LibraryRecord(fields:["bookUrl":.string("book")])
+            try store.saveBook(book)
+            let remaining=try store.deleteSources(ids:[docs[0].id])
+            XCTAssertEqual(remaining,[docs[1],docs[2]])
+            XCTAssertNil(try store.scriptState(sourceID:docs[0].id))
+            XCTAssertEqual(try store.books(),[book])
+            let next=try decode(#"{"bookSourceUrl":"c"}"#)[0]
+            XCTAssertEqual(try store.saveSource(next,expected:nil).map(\.url),["b","a","c"])
+            XCTAssertEqual(try store.load().map(\.url),["b","a","c"])
+        }
+    }
+    func testSaveAndDuplicate()throws{
+        try withStore{store in
+            let doc=try decode(#"{"bookSourceUrl":"a"}"#)[0]
+            _=try store.saveSource(doc,expected:nil)
+            XCTAssertThrowsError(try store.saveSource(doc,expected:nil))
+            let updated=try doc.updating(SourceMetadataPatch(name:"new"))
+            XCTAssertEqual(try store.saveSource(updated,expected:doc),[updated])
+        }
+    }
+}

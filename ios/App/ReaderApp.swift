@@ -26,29 +26,21 @@ struct RootView: View {
             placeholder("发现", icon: "safari", message: "书源搜索和发现尚未实现")
                 .tabItem { Label("发现", systemImage: "safari") }
             NavigationStack {
-                List(sources.filter { $0.kind == .rss }) { source in
-                    VStack(alignment: .leading) { Text(source.name); Text(source.url).font(.caption).foregroundStyle(.secondary) }
-                }.navigationTitle("订阅")
+                SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
             }.tabItem { Label("订阅", systemImage: "newspaper") }
             NavigationStack {
                 List {
                     Section("书源与订阅") {
                         Button("导入 JSON 文件", systemImage: "square.and.arrow.down") { importing = true }.disabled(busy)
                         NavigationLink("书源（\(sources.filter { $0.kind == .book }.count)）") {
-                            List(sources.filter { $0.kind == .book }) { source in
-                                if let policy = try? LoginPolicy(source:source) {
-                                    NavigationLink { WebLoginView(policy:policy,registry:loginRegistry) } label: {
-                                        VStack(alignment:.leading) { Text(source.name); Text("手动登录 · "+policy.origin.display).font(.caption).foregroundStyle(.secondary) }
-                                    }
-                                } else {
-                                    VStack(alignment: .leading) { Text(source.name); Text(source.url).font(.caption).foregroundStyle(.secondary) }
-                                }
-                            }.navigationTitle("书源")
+                            SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry)
                         }
-                        LabeledContent("订阅源", value: String(sources.filter { $0.kind == .rss }.count))
+                        NavigationLink("订阅源（\(sources.filter { $0.kind == .rss }.count)）") {
+                            SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
+                        }
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.4.6 · WebView 兼容开发版"); Text("支持源文件导入、离线调试和受限手动登录；不自动执行书源脚本。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.5.1 · 书源管理开发版"); Text("支持来源管理、离线调试和受限手动登录；在线搜索尚未开放。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
@@ -63,9 +55,9 @@ struct RootView: View {
                 defer { busy = false }
                 do {
                     let url = try result.get()
-                    let outcome = try await repository.importFile(url)
+                    let outcome = try await repository.importManagedFile(url,mode:.keepExisting)
                     sources = outcome.records
-                    status = "已导入 \(outcome.imported) 条源记录。未验证可用性。"
+                    status = "新增 \(outcome.inserted) 条，跳过 \(outcome.skipped) 条，文件内重复 \(outcome.duplicates) 条。未验证可用性。"
                 } catch { status = "导入失败：\(error.localizedDescription)" }
             }
         }

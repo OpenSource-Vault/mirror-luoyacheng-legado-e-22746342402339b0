@@ -38,6 +38,80 @@ public struct SQLiteSourceStore: Sendable {
             }
         }
     }
+    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
+        try withDatabase { db in
+            try migrate(db)
+            return try transaction(db) {
+                let current=try read(db)
+                let unique=SourceStore.merge([],incoming)
+                let existing=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
+                let accepted=unique.filter{ if case .replaceExisting=mode { return true };return existing[$0.id]==nil }
+                let inserted=accepted.filter{existing[$0.id]==nil}.count
+                let updated=accepted.filter{existing[$0.id] != nil && existing[$0.id] != $0}.count
+                let merged=SourceStore.merge(current,accepted)
+                try upsert(db,merged.enumerated().filter{ existing[$0.element.id] != $0.element }.map{($0.offset,$0.element)})
+                return ManagedImportResult(records:merged,inserted:inserted,replaced:updated,skipped:unique.count-inserted-updated,duplicates:incoming.count-unique.count)
+            }
+        }
+    }
+    /// Modify only the current record inside a transaction, never a stale UI copy.
+    public func patchSources(ids:Set<String>,patch:SourceMetadataPatch)throws->[SourceDocument] {
+        guard !ids.isEmpty else { throw SourceEditError.emptySelection }
+        return try withDatabase { db in
+            try migrate(db)
+            return try transaction(db) {
+                let records=try read(db)
+                guard ids.isSubset(of:Set(records.map(\.id))) else { throw SourceEditError.missing }
+                let next=try records.map{ ids.contains($0.id) ? try $0.updating(patch) : $0 }
+                try upsert(db,next.enumerated().filter{ids.contains($0.element.id)}.map{($0.offset,$0.element)})
+                return next
+            }
+        }
+    }
+    public func saveSource(_ document:SourceDocument,expected:SourceDocument?)throws->[SourceDocument] {
+        try withDatabase { db in
+            try migrate(db)
+            return try transaction(db) {
+                var records=try read(db)
+                if let expected {
+                    guard document.id==expected.id else { throw SourceEditError.identityChanged }
+                    guard let i=records.firstIndex(where:{$0.id==document.id}) else { throw SourceEditError.missing }
+                    guard records[i]==expected else { throw SourceEditError.conflict }
+                    records[i]=document
+                    try upsert(db,[(i,document)])
+                } else {
+                    guard !records.contains(where:{$0.id==document.id}) else { throw SourceEditError.duplicate }
+                    try upsert(db,[(records.count,document)])
+                    records.append(document)
+                }
+                return records
+            }
+        }
+    }
+    /// Remove definitions and their stored script variables, not books or Keychain login state.
+    public func deleteSources(ids:Set<String>)throws->[SourceDocument] {
+        guard !ids.isEmpty else { throw SourceEditError.emptySelection }
+        return try withDatabase { db in
+            try migrate(db)
+            return try transaction(db) {
+                let current=try read(db)
+                guard ids.isSubset(of:Set(current.map(\.id))) else { throw SourceEditError.missing }
+                for id in ids {
+                    for table in ["sources","script_variables"] {
+                        let key=table=="sources" ? "id" : "source_id"
+                        try statement(db,"DELETE FROM \(table) WHERE \(key)=?") { stmt in
+                            try bindText(db,stmt,1,id)
+                            guard sqlite3_step(stmt)==SQLITE_DONE else { throw failure(db) }
+                        }
+                    }
+                }
+                let next=current.filter{!ids.contains($0.id)}
+                // Normalize ordering after deletion so a new insert cannot share an old position.
+                try upsert(db,next.enumerated().map{($0.offset,$0.element)})
+                return next
+            }
+        }
+    }
     private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
@@ -225,6 +299,27 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func importFile(_ url: URL) throws -> (records: [SourceDocument], imported: Int) {
+        let incoming=try readFile(url)
+        return (try store.merge(incoming),incoming.count)
+    }
+    public func importManagedFile(_ url:URL,mode:SourceImportMode)throws->ManagedImportResult {
+        try store.importManaged(readFile(url),mode:mode)
+    }
+    public func importText(_ raw:String,mode:SourceImportMode)throws->ManagedImportResult {
+        try store.importManaged(SourceCodec.decode(Data(raw.utf8)),mode:mode)
+    }
+    public func patch(ids:Set<String>,patch:SourceMetadataPatch)throws->[SourceDocument] { try store.patchSources(ids:ids,patch:patch) }
+    public func save(_ source:SourceDocument,expected:SourceDocument?)throws->[SourceDocument] { try store.saveSource(source,expected:expected) }
+    public func delete(ids:Set<String>)throws->[SourceDocument] { try store.deleteSources(ids:ids) }
+    public func export(ids:Set<String>)throws->Data {
+        guard !ids.isEmpty else { throw SourceEditError.emptySelection }
+        let docs=try store.load().filter{ids.contains($0.id)}
+        guard docs.count==ids.count else { throw SourceEditError.missing }
+        let data=try SourceCodec.encode(docs)
+        guard data.count<=32*1024*1024 else { throw SourceImportError.tooLarge }
+        return data
+    }
+    private func readFile(_ url:URL)throws->[SourceDocument] {
         #if canImport(Darwin)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -240,7 +335,7 @@ public actor SourceRepository {
         }
         let incoming = try SourceCodec.decode(data)
         try Task.checkCancellation()
-        return (try store.merge(incoming), incoming.count)
+        return incoming
     }
 }
 
