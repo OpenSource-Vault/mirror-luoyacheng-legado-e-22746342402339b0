@@ -28,7 +28,7 @@ final class ManagedSourcesTests:XCTestCase {
         try withStore{store in
             let records=try decode(#"[{"bookSourceUrl":"a","custom":{"a":true}},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)
             _=try store.merge(records)
-            let patched=try store.patchSources(ids:[records[0].id,records[1].id],patch:SourceMetadataPatch(enabled:false,groups:"X"))
+            let patched=try store.patchSources(ids:[records[0].id,records[1].id],patch:SourceMetadataPatch(groups:"X",enabled:false))
             XCTAssertEqual(patched.map(\.enabled),[false,false,true])
             XCTAssertEqual(patched[0].fields["custom"],records[0].fields["custom"])
             XCTAssertThrowsError(try store.saveSource(records[0],expected:records[0]))
