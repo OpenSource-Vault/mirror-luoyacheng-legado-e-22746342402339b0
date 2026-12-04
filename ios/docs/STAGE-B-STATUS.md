@@ -67,3 +67,6 @@ B UI 集成批次：发现页分类横向切换、原页书籍列表/网格、�
 
 
 B CryptoJS 兼容批次：固定上游 330e606c4d57e08adc056ff8ab7a4132c784da9a 的 cryptojs.min.js 与 MIT 许可证作为 SwiftPM 本地资源，每个 QuickJS 新上下文先加载；随机字由 Swift 系统随机数生成器提供，每次执行累计最多256KiB，不暴露文件、网络、require 或其他宿主 API。新增 java.md5Encode16、digestHex/digestBase64Str、HMacHex/HMacBase64（CryptoKit MD5/SHA1/SHA256/384/512 子集）。新增已知向量、AES、随机限额、库上下文隔离测试。并不等于原版全部 Java 对称/非对称加密对象和签名接口；未执行新 CI。
+
+
+后续 B/C 批次：动态分类脚本在单独明确授权后可使用匿名同源网络 GET（6 请求、15 秒脚本预算），网络分类结果仍校验 URL；离线默认不变。UI 增加显式授权，加载分类时需另行授权。新增网络授权及拒绝跨域分类/登录混用测试；待 CI。其余 B 原版契约缺口未关闭。

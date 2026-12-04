@@ -25,6 +25,8 @@ import CryptoKit
     @State private var settings=false
     @State private var directory=false
     @State private var bookmarkSheet=false
+    @State private var textToolsSheet=false
+    @State private var autoReading=false
     @State private var bookmarkNote=""
     @State private var currentBook:LibraryRecord?
     @State private var saveTask:Task<LibraryRecord?,Never>?
@@ -109,8 +111,19 @@ import CryptoKit
             Button("章节目录",systemImage:"list.bullet"){directory=true}
             Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
             Button("查看书签",systemImage:"bookmarks"){directory=true}
+            Button("正文搜索与 TXT 导出",systemImage:"magnifyingglass"){autoReading=false;textToolsSheet=true}.disabled(work != nil || !book.isTextBook)
+            Toggle("自动翻页（15 秒）",isOn:$autoReading).disabled(content==nil || work != nil)
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository){target in jump(to:target)}}
+        .task(id:autoReading){
+            guard autoReading else{return}
+            while !Task.isCancelled{
+                do{try await Task.sleep(nanoseconds:15_000_000_000)}catch{return}
+                guard autoReading,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!confirming,work==nil,page+1<pages.count else{autoReading=false;return}
+                turn(1)
+            }
+        }
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
         .sheet(isPresented:$speechSheet){if let content{SpeechReaderView(text:content.text,start:anchor){offset in
             anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
@@ -158,7 +171,7 @@ import CryptoKit
             applyCleanup()
         }
         .onChange(of:scheme){_,_ in rebuild()}
-        .onDisappear{work?.cancel()}
+        .onDisappear{autoReading=false;work?.cancel()}
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
@@ -243,7 +256,7 @@ import CryptoKit
     }
     private func jump(to target:ReadingPosition){
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
-        position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+        autoReading=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
         guard let baseline=currentBook else{return}

@@ -186,6 +186,19 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(try plan.parse(response).map(\.name),["书"])
         XCTAssertThrowsError(try OnlineSelector.validate("$.name||@js:result",list:false))
     }
+    func testDynamicDiscoveryNetworkGrant()async throws{
+        let src=try XCTUnwrap(SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","exploreUrl":"@js:JSON.parse(java.ajax('/categories'))","ruleExplore":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"}}"#.utf8)).first)
+        let grant=try permission(src)
+        let fixture=OrderedLibraryFixture(pages:["/categories":#"[{"title":"网络分类","url":"/list"},{"title":"越域","url":"https://other.test/"}]"#])
+        do{_ = try await ExploreCategory.prepare(src,permission:grant,allowScript:true,transport:fixture);XCTFail("network must be granted")}catch{}
+        let before=await fixture.paths();XCTAssertTrue(before.isEmpty)
+        let approved=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let categories=try await ExploreCategory.prepare(src,permission:approved,allowScript:true,transport:fixture)
+        XCTAssertEqual(categories.map(\.title),["网络分类"])
+        let visits=await fixture.paths();XCTAssertEqual(visits,["/categories"])
+        let conflict=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
+        do{_ = try await ExploreCategory.prepare(src,permission:conflict,allowScript:true,transport:fixture);XCTFail("no credential mixing")}catch{}
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

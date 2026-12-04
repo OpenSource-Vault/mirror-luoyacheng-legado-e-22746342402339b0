@@ -41,7 +41,10 @@ import WebLoginCore
             .onAppear{if selectedID.isEmpty{selectedID=eligible.first?.id ?? ""}}
             .onChange(of:selectedID){_,_ in work?.cancel();dynamic=[];categoryID="";message=""}
             .onChange(of:records){_,_ in work?.cancel();dynamic=[];categoryID="";if selected==nil{selectedID=eligible.first?.id ?? ""}}
-            .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){Button("允许离线计算"){prepare()}}
+            .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
+                Button("允许离线计算"){prepare()}
+                Button("允许同源匿名网络并计算"){prepare(network:true)}
+            }message:{Text("网络计算仅允许同源 GET、最多六次脚本请求，不使用登录凭证。")}
             .onDisappear{work?.cancel()}
     }
     private var sourceHeader:some View{
@@ -57,7 +60,7 @@ import WebLoginCore
             if let source=selected,ExploreCategory.usesScript(source){
                 if work != nil{Button("取消计算",role:.cancel){work?.cancel()}}
                 else{Button("计算 / 刷新动态分类",systemImage:"arrow.clockwise"){confirm=true}}
-                Text("分类脚本仅在明确确认后离线运行。").font(.caption).foregroundStyle(.secondary)
+                Text("分类脚本默认离线；可单独授权同源网络。若加载分类也需要网络，请在分类请求设置中授权。").font(.caption).foregroundStyle(.secondary)
             }
             if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
         }.padding(.horizontal,16).padding(.vertical,8)
@@ -74,13 +77,13 @@ import WebLoginCore
             }.padding(.horizontal,16).padding(.vertical,4)
         }.accessibilityLabel("发现分类")
     }
-    private func prepare(){
+    private func prepare(network:Bool=false){
         guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url),work==nil else{return}
         dynamic=[];message="计算中"
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin),allowScript:true)
+                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
                 guard selected==source else{return}
                 dynamic=values;message="\(values.count) 个分类"
