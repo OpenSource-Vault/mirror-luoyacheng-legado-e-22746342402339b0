@@ -91,5 +91,7 @@ jobs:
             echo "Release already exists; refusing to overwrite."
             exit 1
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "阅读 iOS 1.0.0 RC.1" --notes-file ios/docs/RC1-RELEASE-NOTES.md candidate/*.ipa candidate/SHA256SUMS.txt
+          # Atomic ref creation refuses any existing tag, even if no release exists.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+          gh release create "$tag" --verify-tag --prerelease --title "阅读 iOS 1.0.0 RC.1" --notes-file ios/docs/RC1-RELEASE-NOTES.md candidate/*.ipa candidate/SHA256SUMS.txt
 
