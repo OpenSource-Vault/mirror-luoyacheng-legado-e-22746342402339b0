@@ -11,3 +11,5 @@ iOS 受沙盒、后台调度、App Store 动态脚本政策限制；用等价能
 0.2.1 网络边界：每源独立客户端，默认不跨源重定向；仅 HTTP(S)，默认 TLS 验证。Apple 使用 AsyncBytes 限制读取体积，Linux 测试路径下载后检查。Cookie 默认仅会话；可显式注入 KeychainCookieVault 与源 ID 保留未过期的持久 Cookie，未接入 UI。书架数据库保存书籍/章节原始字段，目录原子替换并级联删除；尚未实现书架功能。
 
 0.3 新增 RuleEngine，依赖固定 Kanna 6.0.0（MIT，libxml2 CSS/XPath，来源 https://github.com/tid-kijyun/Kanna），JSONPath 子集与正则、组合规则、静态 URL 独立实现。离线调试页不联网，不执行脚本。尚未实现 JavaScript 及节点上下文、多模式流水线、正则硬超时。
+
+0.3.1 RuleEngine 可生成 NetworkCore.SourceRequest，解析严格 JSON 静态选项与页码候选，不直接发起网络。脚本及 WebView 等明确拒绝，待 0.4 接入权限隔离。

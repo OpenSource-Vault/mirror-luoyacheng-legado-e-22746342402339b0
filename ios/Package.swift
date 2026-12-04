@@ -18,8 +18,8 @@ let package = Package(
         .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore", "SigmaCore"]),
         .target(name: "NetworkCore"),
-        .target(name: "RuleEngine", dependencies: ["SigmaCore", .product(name: "Kanna", package: "Kanna")]),
-        .testTarget(name: "RuleEngineTests", dependencies: ["RuleEngine"]),
+        .target(name: "RuleEngine", dependencies: ["SigmaCore", "NetworkCore", .product(name: "Kanna", package: "Kanna")]),
+        .testTarget(name: "RuleEngineTests", dependencies: ["RuleEngine", "NetworkCore"]),
         .testTarget(name: "SourceCoreTests", dependencies: ["SourceCore", "SigmaCore"]),
         .testTarget(name: "StorageCoreTests", dependencies: ["StorageCore", "SourceCore", "SigmaCore"]),
         .testTarget(name: "NetworkCoreTests", dependencies: ["NetworkCore"])
