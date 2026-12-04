@@ -53,7 +53,11 @@ public actor ScriptRuntime {
         let task=Task.detached(priority:.userInitiated) {
             try Self.execute(source,limits:limits,budget:budget,utilities:utilities)
         }
-        return try await withTaskCancellationHandler(operation:{try await task.value},onCancel:{budget.cancel();task.cancel()})
+        return try await withTaskCancellationHandler(operation:{
+            let value = try await task.value
+            try Task.checkCancellation()
+            return value
+        },onCancel:{budget.cancel();task.cancel()})
     }
     private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?) throws -> JSONValue {
         guard !budget.expired() else { throw ScriptFailure.interrupted }
@@ -109,7 +113,7 @@ public actor ScriptRuntime {
       if (!response.ok) throw new Error(response.error);
       return response.value;
     };
-    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','md5Encode','sha256'];
+    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','randomUUID','md5Encode','sha256'];
     const tools = Object.create(null);
     for (const name of names) Object.defineProperty(tools, name, {value:(...args)=>call(name,args),enumerable:true});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});

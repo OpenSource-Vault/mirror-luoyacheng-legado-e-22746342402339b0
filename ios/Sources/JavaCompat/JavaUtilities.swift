@@ -100,6 +100,17 @@ public enum JavaUtilities {
         formatter.dateFormat=pattern
         return formatter.string(from:Date(timeIntervalSince1970:Double(milliseconds)/1000))
     }
+    /// Android AppConst.dateFormat: device timezone, yyyy/MM/dd HH:mm.
+    public static func formatLocalTime(_ milliseconds:Int64, zone:TimeZone = .current) throws -> String {
+        guard (-62_135_596_800_000...253_402_300_799_999).contains(milliseconds) else { throw JavaUtilityError.invalidInput }
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.timeZone=zone
+        formatter.dateFormat="yyyy/MM/dd HH:mm"
+        return formatter.string(from:Date(timeIntervalSince1970:Double(milliseconds)/1000))
+    }
+    public static func randomUUID() -> String { UUID().uuidString.lowercased() }
     public static func md5(_ text:String) throws -> String { hex(Data(Insecure.MD5.hash(data:try bytes(text)))) }
     public static func sha256(_ text:String) throws -> String { hex(Data(SHA256.hash(data:try bytes(text)))) }
 }

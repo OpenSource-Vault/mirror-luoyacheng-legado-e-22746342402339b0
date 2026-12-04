@@ -1,0 +1,44 @@
+import XCTest
+import Foundation
+import JavaScriptRuntime
+import JavaScriptBridge
+import JavaCompat
+import SigmaCore
+
+final class RuntimeHardeningTests: XCTestCase {
+    func testCancellationAndRecovery() async throws {
+        let runtime=ScriptRuntime()
+        let pending=Task { try await runtime.evaluate("while(true){}",limits:ScriptLimits(milliseconds:3000)) }
+        try await Task.sleep(nanoseconds:30_000_000)
+        pending.cancel()
+        do { _=try await pending.value; XCTFail("expected cancellation") }
+        catch ScriptFailure.interrupted {}
+        catch is CancellationError {}
+        let result=try await runtime.evaluate("10")
+        XCTAssertEqual(result,.integer(10))
+    }
+    func testMemoryLimitAndRecovery() async throws {
+        let runtime=ScriptRuntime()
+        do {
+            _=try await runtime.evaluate("new ArrayBuffer(64*1024*1024); 1",limits:ScriptLimits(milliseconds:1000,memoryBytes:4*1024*1024))
+            XCTFail("expected memory limit")
+        } catch let error as ScriptFailure {
+            switch error { case .exception, .interrupted: break; default:XCTFail("unexpected \(error)") }
+        }
+        let result=try await runtime.evaluate("6")
+        XCTAssertEqual(result,.integer(6))
+    }
+    func testLocalTimeAndUUID() async throws {
+        XCTAssertEqual(try JavaUtilities.formatLocalTime(0,zone:TimeZone(secondsFromGMT:0)!),"1970/01/01 00:00")
+        let result=try await ScriptRuntime().evaluate("[java.randomUUID(),java.randomUUID()]",utilities:JavaUtilityBridge())
+        guard case .array(let values)=result,values.count==2,let a=values[0].string,let b=values[1].string else { return XCTFail("invalid UUID results") }
+        XCTAssertNotNil(UUID(uuidString:a))
+        XCTAssertNotNil(UUID(uuidString:b))
+        XCTAssertNotEqual(a,b)
+        XCTAssertEqual(a,a.lowercased())
+    }
+    func testResultLimit() async throws {
+        do { _=try await ScriptRuntime().evaluate("'x'.repeat(600000)"); XCTFail("expected output limit") }
+        catch ScriptFailure.invalidResult {}
+    }
+}

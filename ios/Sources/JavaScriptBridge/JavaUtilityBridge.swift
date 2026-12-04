@@ -51,7 +51,8 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "t2s":return .string(try JavaUtilities.convertChinese(str(0),simplified:true))
         case "s2t":return .string(try JavaUtilities.convertChinese(str(0),simplified:false))
         case "timeFormatUTC":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:str(1),offsetMilliseconds:int(2)))
-        case "timeFormat":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:"yyyy-MM-dd HH:mm:ss"))
+        case "timeFormat":return .string(try JavaUtilities.formatLocalTime(Int64(int(0))))
+        case "randomUUID":return .string(JavaUtilities.randomUUID())
         case "md5Encode":return .string(try JavaUtilities.md5(str(0)))
         case "sha256":return .string(try JavaUtilities.sha256(str(0)))
         default:throw JavaUtilityError.unknownMethod
