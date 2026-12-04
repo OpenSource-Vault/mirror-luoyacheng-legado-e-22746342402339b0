@@ -764,7 +764,11 @@ extension SQLiteSourceStore{
                 let previous=try BackupFormat.encode(backupRows(db))
                 guard BackupFormat.digest(previous)==preview.currentDigest else{throw BackupError.conflict}
                 // Save current data before any deletion. Abort if writing fails.
+                #if os(iOS)
                 try previous.write(to:safetyURL,options:[.atomic,.completeFileProtection])
+                #else
+                try previous.write(to:safetyURL,options:.atomic)
+                #endif
                 try Task.checkCancellation()
                 try execute(db,"DELETE FROM library_books")
                 try execute(db,"DELETE FROM sources")

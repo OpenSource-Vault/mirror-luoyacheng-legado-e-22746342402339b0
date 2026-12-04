@@ -25,7 +25,7 @@ public struct WebDAVEndpoint:Sendable{
         authorization=username.isEmpty ? nil:"Basic "+Data((username+":"+password).utf8).base64EncodedString()
     }
     public func request(method:String,data:Data?=nil)throws->URLRequest{
-        guard ["HEAD","GET","PUT"].contains(method),(method=="PUT")== (data != nil), (data?.count ?? 0)<=BackupFormat.maxBytes else{throw WebDAVError.invalid}
+        guard ["HEAD","GET","PUT"].contains(method),(method == "PUT") == (data != nil), (data?.count ?? 0)<=BackupFormat.maxBytes else{throw WebDAVError.invalid}
         var request=URLRequest(url:url)
         request.httpMethod=method;request.httpBody=data
         request.setValue(authorization,forHTTPHeaderField:"Authorization")
@@ -75,7 +75,8 @@ public actor WebDAVClient{
     }
     public func uploadNew(_ data:Data,to endpoint:WebDAVEndpoint)async throws{
         _=try BackupFormat.inspect(data)
-        guard try await !probe(endpoint) else{throw WebDAVError.refused(412)}
+        let exists=try await probe(endpoint)
+        guard !exists else{throw WebDAVError.refused(412)}
         let (status,_)=try await send(endpoint.request(method:"PUT",data:data),limit:65536)
         guard [200,201,204].contains(status) else{throw WebDAVError.refused(status)}
         let returned=try await download(endpoint)

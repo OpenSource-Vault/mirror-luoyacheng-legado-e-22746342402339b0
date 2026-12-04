@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 import CryptoKit
+import ImageIO
 import SigmaCore
 import SourceCore
 
@@ -71,7 +72,7 @@ public enum BackupFormat{
     }
     static func decode(_ data:Data)throws->[BackupRow]{
         guard data.count<=maxBytes,data.count>magic.count+32,data.starts(with:magic) else{throw BackupError.invalid}
-        let digest=data[magic.count..<magic.count+32],payload=Data(data.dropFirst(magic.count+32))
+        let digest=data.dropFirst(magic.count).prefix(32),payload=Data(data.dropFirst(magic.count+32))
         guard Data(digest)==Data(SHA256.hash(data:payload)) else{throw BackupError.invalid}
         let rows=try JSONDecoder().decode([BackupRow].self,from:payload)
         try validate(rows)
@@ -121,7 +122,11 @@ public enum BackupFormat{
                     bodies[row.key,default:[]].insert(row.subkey);bodySize[row.key,default:0]+=body.utf8.count
                 case .local_book_assets:
                     let data=try decoder.decode(Data.self,from:row.payload)
-                    guard books[row.key]?.isLocalEPUB==true,row.subkey.utf8.count<=128,!data.isEmpty,data.count<=1024*1024 else{throw BackupError.invalid}
+                    guard books[row.key]?.isLocalEPUB==true,row.subkey.utf8.count<=128,!data.isEmpty,data.count<=1024*1024,
+                          let image=CGImageSourceCreateWithData(data as CFData,nil),let type=CGImageSourceGetType(image),type as String=="public.jpeg",
+                          let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
+                          let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+                          w>0,h>0,w<=1400,h<=1400 else{throw BackupError.invalid}
                     assets[row.key,default:[]].insert(row.subkey);assetSize[row.key,default:0]+=data.count
                 case .offline_jobs:
                     let job=try decoder.decode(OfflineJob.self,from:row.payload)

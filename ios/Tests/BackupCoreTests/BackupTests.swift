@@ -40,6 +40,27 @@ final class BackupTests:XCTestCase{
         XCTAssertThrowsError(try db.restoreBackup(data,preview:preview))
         XCTAssertEqual(try db.load(),[source])
     }
+    func testReplacementAndOfflineBody()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=store(folder,"db"),other=store(folder,"other")
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"origin":.string("https://example.test"),"name":.string("书")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("one"),"index":.integer(0)])
+        try db.addBookWithChapters(book,chapters:[chapter])
+        let job=OfflineJob(bookID:book.id,origin:"https://example.test",urls:["one"])
+        try db.setOfflineJob(job);try db.saveOffline(OfflineChapter(title:"一",text:"正文"),chapter:chapter,job:job)
+        let old=LibraryRecord(fields:["bookUrl":.string("old")])
+        try other.saveBook(old)
+        let previous=try other.exportBackup(),data=try db.exportBackup()
+        _=try other.restoreBackup(data,preview:other.previewBackup(data))
+        XCTAssertNil(try other.book(id:"old"))
+        XCTAssertEqual(try other.offlineJob(bookID:book.id),job)
+        XCTAssertEqual(try other.offlineChapter(bookID:book.id,url:"one")?.text,"正文")
+        let safety=try other.safetyBackup()
+        XCTAssertEqual(safety,previous)
+        _=try other.restoreBackup(safety,preview:other.previewBackup(safety))
+        XCTAssertEqual(try other.books(),[old])
+    }
     func testDAVRequests()throws{
         let endpoint=try WebDAVEndpoint(address:"https://example.test/dav/one.readerbackup",username:"u",password:"p")
         let request=try endpoint.request(method:"PUT",data:Data([1]))

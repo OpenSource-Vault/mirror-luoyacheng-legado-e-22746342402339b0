@@ -23,6 +23,7 @@ private struct BackupFile:FileDocument{
     @State private var pending:Data?
     @State private var preview:BackupPreview?
     @State private var busy=false
+    @State private var work:Task<Void,Never>?
     @State private var message=""
     @State private var address=""
     @State private var username=""
@@ -40,7 +41,7 @@ private struct BackupFile:FileDocument{
             }
             davSection
             if let preview{previewSection(preview)}
-            if busy{ProgressView()}
+            if busy{ProgressView();Button("取消操作",role:.cancel){work?.cancel()}}
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("备份与恢复")
         .fileExporter(isPresented:$exporting,document:file,contentType:.data,defaultFilename:"阅读-\(UUID().uuidString.prefix(8)).readerbackup"){result in
@@ -62,7 +63,7 @@ private struct BackupFile:FileDocument{
         .confirmationDialog("上传未加密备份至该服务器？",isPresented:$confirmUpload,titleVisibility:.visible){
             Button("上传新文件"){run{try await upload()}}
         }message:{Text("确认信任服务器。书源内可能含私密字段，不上传已有登录会话；不会主动覆盖已有文件。")}
-        .onDisappear{password="";username=""}
+        .onDisappear{work?.cancel();password="";username=""}
     }
     private var davSection:some View{
         Section("WebDAV（手动）"){
@@ -91,15 +92,16 @@ private struct BackupFile:FileDocument{
     private func endpoint()throws->WebDAVEndpoint{try WebDAVEndpoint(address:address.trimmingCharacters(in:.whitespacesAndNewlines),username:username,password:password)}
     private func run(_ operation:@escaping @MainActor ()async throws->Void){
         guard !busy else{return};busy=true;message=""
-        Task{@MainActor in
-            defer{busy=false}
-            do{try await operation()}catch{message=error.localizedDescription}
+        work=Task{@MainActor in
+            defer{busy=false;work=nil}
+            do{try await operation()}catch is CancellationError{message="操作已取消"}catch{message=error.localizedDescription}
         }
     }
     private func export()async throws{file=BackupFile(try await repository.exportBackup());exporting=true}
     private func prepare(_ data:Data)async throws{
         pending=nil;preview=nil
         let value=try await repository.previewBackup(data)
+        try Task.checkCancellation()
         pending=data;preview=value;message="完整性和数据关系校验通过"
     }
     private func restore()async throws{
