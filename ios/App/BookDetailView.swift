@@ -12,6 +12,9 @@ import BookSearchCore
     let source:SourceDocument
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
+    var switchFrom:LibraryRecord?=nil
+    @State private var switchIndex:Int?=nil
+    @State private var switchConfirm=false
     @State private var detail:BookDetail?
     @State private var work:Task<Void,Never>?
     @State private var cover:UIImage?
@@ -32,7 +35,13 @@ import BookSearchCore
             Section {
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}
                 else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
-                if let detail {Button(saved ? "已加入书架":"加入书架"){save(detail)}.disabled(saved || work != nil)}
+                if let detail {
+                    if switchFrom != nil {
+                        Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters,id:\.url){Text($0.title).tag(Optional($0.index))}}
+                        Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil)
+                        Text("换源后从选定章节开头开始；旧章节位置会保留为记录，正文字符偏移不能直接对应。").font(.caption)
+                    }else{Button(saved ? "已加入书架":"加入书架"){save(detail)}.disabled(saved || work != nil)}
+                }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
             if let detail {
@@ -46,6 +55,7 @@ import BookSearchCore
         }.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载"){load()}}
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
+        .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel()}
     }
     private func permission()throws->SearchPermission {
@@ -57,7 +67,13 @@ import BookSearchCore
             defer{work=nil}
             do {
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:permission())
-                detail=try await plan.load(using:transport);cover=nil;status="详情及目录已加载"
+                let loaded=try await plan.load(using:transport)
+                detail=loaded;cover=nil;switchIndex=nil
+                if let old=switchFrom {
+                    let oldChapters=try await repository.libraryChapters(bookID:old.id)
+                    switchIndex=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
+                }
+                status="详情及目录已加载"
             }catch is CancellationError{status="已取消"}catch{status="加载失败：当前书源可能使用不支持的规则"}
         }
     }
@@ -79,6 +95,17 @@ import BookSearchCore
             }catch{status="封面加载失败或超出限制"}
         }
     }
+    private func performSwitch(_ detail:BookDetail,index:Int){
+        guard let old=switchFrom else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
+                try Task.checkCancellation()
+                try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters)
+                saved=true;status="换源成功，请返回书架刷新"
+            }catch{status="换源失败：书名作者不一致、目标已存在或原记录已修改；原记录未被替换"}
+        }
+    }
     private func save(_ detail:BookDetail){
         work=Task { @MainActor in
             defer{work=nil}
@@ -90,6 +117,8 @@ import BookSearchCore
 
 @MainActor struct LocalShelfView:View {
     let repository:SourceRepository
+    let records:[SourceDocument]
+    let transport:AnonymousSearchTransport
     @State private var books:[LibraryRecord]=[]
     @State private var error=""
     var body:some View {
@@ -97,7 +126,7 @@ import BookSearchCore
             if books.isEmpty{Text(error.isEmpty ? "书架为空":error).foregroundStyle(.secondary)}
             ForEach(books){book in
                 NavigationLink{
-                    SavedTOCView(book:book,repository:repository)
+                    SavedTOCView(book:book,repository:repository,records:records,transport:transport)
                 }label:{VStack(alignment:.leading){Text(book.title);Text(book.author).font(.caption)}}
             }
         }.navigationTitle("书架").task{await reload()}.refreshable{await reload()}
@@ -109,10 +138,13 @@ import BookSearchCore
 @MainActor private struct SavedTOCView:View {
     let book:LibraryRecord
     let repository:SourceRepository
+    let records:[SourceDocument]
+    let transport:AnonymousSearchTransport
     @State private var chapters:[ChapterRecord]=[]
     @State private var error=""
     var body:some View {
         List {
+            NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:book)}
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){Text($0.title)}
         }.navigationTitle(book.title).task{

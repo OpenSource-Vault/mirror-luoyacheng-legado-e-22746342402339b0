@@ -8,6 +8,7 @@ import RuleEngine
 public struct BookDetail:Sendable {
     public let book:LibraryRecord
     public let chapters:[ChapterRecord]
+    public init(book:LibraryRecord,chapters:[ChapterRecord]) {self.book=book;self.chapters=chapters}
 }
 public struct BookDetailPlan:Sendable {
     public let source:SourceDocument
@@ -92,7 +93,7 @@ public struct BookDetailPlan:Sendable {
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
         return output
     }
-    public func load(using transport:AnonymousSearchTransport)async throws->BookDetail {
+    public func load(using transport:any BookPageTransport)async throws->BookDetail {
         let response=try await transport.fetchPage(request,source:source,permission:permission)
         let book=try parseInfo(response)
         let tocRequest=try tocRequest(book)

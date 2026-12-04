@@ -3,10 +3,16 @@ import SwiftUI
 import SourceCore
 import NetworkCore
 import BookSearchCore
+import StorageCore
+import SigmaCore
 
 @MainActor struct BookSearchView:View {
     let records:[SourceDocument]
     let repository:SourceRepository
+    let transport:AnonymousSearchTransport
+    var switchFrom:LibraryRecord?=nil
+    @State private var sort:SearchResultSort = .relevance
+    @State private var executedQuery=""
     @State private var query=""
     @State private var selected=Set<String>()
     @State private var allowPOST=false
@@ -16,14 +22,20 @@ import BookSearchCore
     @State private var outcomes:[SearchOutcome]=[]
     @State private var total=0
     @State private var status=""
-    @State private var transport=AnonymousSearchTransport()
+    private var groups:[SearchGroup] {
+        let candidates=hits.filter{hit in
+            guard let old=switchFrom else{return true}
+            return hit.bookURL.absoluteString != old.id && records.first(where:{$0.id==hit.sourceID})?.url != old.origin && SearchGrouping.sameBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
+        }
+        return SearchGrouping.groups(candidates,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
+    }
     private var eligible:[SourceDocument] {
         records.filter{ $0.kind == .book && $0.enabled && $0.bookType == .text && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
-            Section { NavigationLink("发现分类") { ExploreView(records:records,transport:transport,repository:repository) } }
+            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records,transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索（静态规则试验版）") {
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
@@ -54,23 +66,29 @@ import BookSearchCore
                     }
                 }
             }
-            Section("搜索结果（\(hits.count)）") {
+            Section("搜索结果（\(groups.count) 本 / \(hits.count) 条原始结果）") {
+                Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
                 if hits.isEmpty{Text("暂无结果").foregroundStyle(.secondary)}
-                ForEach(hits){hit in
-                    NavigationLink{
-                        if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
-                            BookDetailView(hit:hit,source:source,transport:transport,repository:repository)
-                        } else { ContentUnavailableView("书源已停用或删除",systemImage:"exclamationmark.circle") }
+                ForEach(groups){group in
+                    NavigationLink {
+                        List(group.editions){hit in
+                            if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
+                                NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom)}label:{
+                                    VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
+                                }
+                            }else{Text("来源已停用或删除")}
+                        }.navigationTitle(group.primary.name)
                     }label:{
                         VStack(alignment:.leading,spacing:4){
-                            Text(hit.name).font(.headline)
-                            Text([hit.author,hit.sourceName].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                            if !hit.lastChapter.isEmpty{Text(hit.lastChapter).font(.caption)}
+                            Text(group.primary.name).font(.headline)
+                            Text(group.primary.author).font(.caption).foregroundStyle(.secondary)
+                            Text("\(Set(group.editions.map(\.sourceID)).count) 个来源 · \(group.editions.count) 条版本").font(.caption)
                         }
                     }
                 }
             }
-        }.navigationTitle("发现")
+        }.navigationTitle(switchFrom == nil ? "发现":"查找其他书源")
+        .task {if let old=switchFrom,query.isEmpty{query=old.title}}
         .confirmationDialog("向所选可信书源发送关键词？",isPresented:$confirming,titleVisibility:.visible) {
             Button("开始搜索"){start()}
         }message:{Text("关键词将发送至 \(chosen.count) 个你选择的网站。仅在你确认来源可信且有权访问时继续。")}
@@ -85,7 +103,7 @@ import BookSearchCore
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post))
         })
-        hits=[];outcomes=[];total=sources.count;status="正在搜索"
+        hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         work=Task { @MainActor in
             defer{work=nil}

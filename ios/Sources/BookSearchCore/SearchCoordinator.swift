@@ -8,7 +8,10 @@ public protocol BookSearchTransport:Sendable {
 }
 /// Anonymous, source-bound clients with shared rate gates across searches.
 /// Never reuse login Cookie or credential stores for this first online milestone.
-public actor AnonymousSearchTransport:BookSearchTransport {
+public protocol BookPageTransport:Sendable {
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws->SourceResponse
+}
+public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport {
     private struct Entry {
         let origin:HTTPSOrigin
         let rate:RatePolicy?

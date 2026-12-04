@@ -236,6 +236,38 @@ extension SQLiteSourceStore {
             }
         }
     }
+    /// Commit a verified source change atomically; abort if old state changed or target exists.
+    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {
+        guard validKey(expected.id),validKey(replacement.id),expected.id != replacement.id,!chapters.isEmpty,
+              chapters.allSatisfy({$0.bookURL==replacement.id && validKey($0.url) && $0.index>=0}),
+              Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count,
+              chapters.contains(where:{$0.index==replacement.chapterIndex}) else {throw StorageError("Invalid source switch")}
+        try withDatabase { db in
+            try transaction(db) {
+                let old=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,expected.id)
+                    return try readRecords(db,stmt,as:LibraryRecord.self).first
+                }
+                guard old==expected else {throw StorageError("Book changed; reload before switching")}
+                try statement(db,"INSERT INTO library_books(id,payload) VALUES(?,?)"){stmt in
+                    try bindText(db,stmt,1,replacement.id);try bindRecord(db,stmt,2,replacement)
+                    guard sqlite3_step(stmt)==SQLITE_DONE else {throw StorageError("Target book already exists or cannot be saved")}
+                }
+                try statement(db,"INSERT INTO library_chapters(book_id,url,ordinal,payload) VALUES(?,?,?,?)"){stmt in
+                    for chapter in chapters {
+                        try bindText(db,stmt,1,replacement.id);try bindText(db,stmt,2,chapter.url)
+                        guard sqlite3_bind_int64(stmt,3,Int64(chapter.index))==SQLITE_OK else {throw failure(db)}
+                        try bindRecord(db,stmt,4,chapter)
+                        guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else {throw failure(db)}
+                    }
+                }
+                try statement(db,"DELETE FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,expected.id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else {throw failure(db)}
+                }
+            }
+        }
+    }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_books ORDER BY id") { stmt in
@@ -320,6 +352,7 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func importFile(_ url: URL) throws -> (records: [SourceDocument], imported: Int) {

@@ -6,6 +6,7 @@ import StorageCore
 import RuleEngine
 import WebLoginCore
 import NetworkCore
+import BookSearchCore
 
 @main
 struct ReaderApp: App {
@@ -14,6 +15,7 @@ struct ReaderApp: App {
 
 struct RootView: View {
     @State private var sources: [SourceDocument] = []
+    @State private var searchTransport=AnonymousSearchTransport()
     @State private var importing = false
     @State private var status: String?
     @State private var busy = false
@@ -21,9 +23,9 @@ struct RootView: View {
     @State private var repository = SourceRepository(store: SQLiteSourceStore(file: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"), legacyFile: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     var body: some View {
         TabView {
-            NavigationStack { LocalShelfView(repository:repository) }
+            NavigationStack { LocalShelfView(repository:repository,records:sources,transport:searchTransport) }
                 .tabItem { Label("书架", systemImage: "books.vertical") }
-            NavigationStack { BookSearchView(records:sources,repository:repository) }
+            NavigationStack { BookSearchView(records:sources,repository:repository,transport:searchTransport) }
                 .tabItem { Label("发现", systemImage: "safari") }
             NavigationStack {
                 SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
@@ -40,7 +42,7 @@ struct RootView: View {
                         }
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.5.4 · 发现与书籍详情开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.5.6 · 换源与联调开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

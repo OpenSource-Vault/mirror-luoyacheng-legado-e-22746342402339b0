@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SigmaCore
+import SourceCore
+
+public enum SearchResultSort:String,CaseIterable,Sendable {case relevance,sourceCount,title}
+public struct SearchGroup:Identifiable,Sendable {
+    public let id:String
+    public let editions:[SearchHit]
+    public var primary:SearchHit {editions[0]}
+}
+public enum SearchGrouping {
+    /// Conservative identity: normalized title AND nonempty author. No fuzzy title-only merge.
+    public static func normalized(_ text:String)->String {
+        text.folding(options:[.caseInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX"))
+            .split(whereSeparator:\.isWhitespace).joined(separator:" ")
+    }
+    public static func sameBook(title:String,author:String,otherTitle:String,otherAuthor:String)->Bool {
+        let title=normalized(title),author=normalized(author)
+        return !title.isEmpty && !author.isEmpty && title==normalized(otherTitle) && author==normalized(otherAuthor)
+    }
+    public static func groups(_ hits:[SearchHit],keyword:String="",sort:SearchResultSort = .relevance,priorities:[String:Int]=[:])->[SearchGroup] {
+        var bucket:[String:[SearchHit]]=[:],seen=Set<String>()
+        for hit in hits where seen.insert(hit.id).inserted {
+            let title=normalized(hit.name),author=normalized(hit.author)
+            let key=title.isEmpty || author.isEmpty ? "unique:"+hit.id : "match:\(title.utf8.count):\(title)\(author)"
+            bucket[key,default:[]].append(hit)
+        }
+        let groups=bucket.map{key,hits in
+            SearchGroup(id:key,editions:hits.sorted{
+                let a=priorities[$0.sourceID] ?? 0,b=priorities[$1.sourceID] ?? 0
+                return a==b ? $0.id<$1.id : a<b
+            })
+        }
+        let term=normalized(keyword)
+        func score(_ hit:SearchHit)->Int {
+            if term.isEmpty{return 0}
+            let title=normalized(hit.name),author=normalized(hit.author)
+            if title==term{return 4};if author==term{return 3}
+            if title.contains(term){return 2};if author.contains(term){return 1};return 0
+        }
+        return groups.sorted{
+            switch sort {
+            case .relevance: if score($0.primary) != score($1.primary){return score($0.primary)>score($1.primary)}
+            case .sourceCount:
+                let a=Set($0.editions.map(\.sourceID)).count,b=Set($1.editions.map(\.sourceID)).count
+                if a != b{return a>b}
+            case .title:break
+            }
+            let order=$0.primary.name.localizedStandardCompare($1.primary.name)
+            return order == .orderedSame ? $0.id<$1.id : order == .orderedAscending
+        }
+    }
+}
+public enum SourceSwitch {
+    /// A unique normalized chapter title is a suggestion only, not proof of equivalent content.
+    public static func suggestedChapter(previous:LibraryRecord,oldChapters:[ChapterRecord],newChapters:[ChapterRecord])->Int? {
+        let title=previous.fields["durChapterTitle"]?.string ?? oldChapters.first(where:{$0.index==previous.chapterIndex})?.title ?? ""
+        let normalized=SearchGrouping.normalized(title)
+        guard !normalized.isEmpty else{return nil}
+        let matches=newChapters.filter{SearchGrouping.normalized($0.title)==normalized}
+        return matches.count==1 ? matches[0].index:nil
+    }
+    public static func replacement(previous:LibraryRecord,detail:BookDetail,selectedIndex:Int)throws->LibraryRecord {
+        guard previous.id != detail.book.id,previous.origin != detail.book.origin,
+              SearchGrouping.sameBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
+              let chapter=detail.chapters.first(where:{$0.index==selectedIndex}) else {throw SearchFailure.invalidResponse}
+        var fields=detail.book.fields
+        for key in ["group","customTag","customCoverUrl","customIntro","order","readConfig","canUpdate"] {
+            if let value=previous.fields[key]{fields[key]=value}
+        }
+        // Character offsets are not transferable across editions; preserve the old
+        // location as an explicit snapshot and start the selected chapter at zero.
+        fields["readerPreviousPosition"] = .object(["bookUrl":.string(previous.id),"origin":.string(previous.origin ?? ""),
+            "chapterIndex":.integer(Int64(previous.chapterIndex)),"characterOffset":.integer(Int64(previous.characterOffset)),
+            "chapterTitle":previous.fields["durChapterTitle"] ?? .null])
+        fields["durChapterIndex"] = .integer(Int64(chapter.index))
+        fields["durChapterTitle"] = .string(chapter.title)
+        fields["durChapterPos"] = .integer(0)
+        if let time=previous.fields["durChapterTime"]{fields["durChapterTime"]=time}
+        return LibraryRecord(fields:fields)
+    }
+}

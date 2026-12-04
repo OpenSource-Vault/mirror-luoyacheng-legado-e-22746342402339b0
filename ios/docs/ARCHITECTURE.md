@@ -27,3 +27,5 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.5.2：BookSearchCore -> SourceCore / NetworkCore / RuleEngine；仅显式选择的同源 HTTPS 静态 CSS/JSONPath 书源、匿名客户端、最多 12 源与 3 并发、结果逐源返回及取消。在线语法比离线更严格，禁止脚本、正则、XPath 及动态模板。结果不自动加载封面、不进入远程详情。登录复用、跨源链接、完整搜索兼容待后续。
 
 0.5.3/0.5.4：BookSearchCore 复用 StaticPageRequest 和匿名客户端，增加 ExploreCategory、BookDetailPlan；App 单独 ExploreView、BookDetailView、LocalShelfView。StorageCore 原子新增书籍+目录，不覆盖已有记录。保留模块依赖方向。
+
+0.5.5/0.5.6：BookSearchCore SearchGrouping/SourceSwitch/SourceChecker，StorageCore 原子换源，UI 显式选章和同源检查，保留旧位置快照但不承诺字符偏移映射。根视图共享匿名搜索 transport。
