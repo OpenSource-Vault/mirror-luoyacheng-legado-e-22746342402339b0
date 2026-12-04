@@ -16,6 +16,7 @@ struct ReaderApp: App {
 
 struct RootView: View {
     @State private var sources: [SourceDocument] = []
+    @State private var generation=UUID()
     @State private var searchTransport=AnonymousSearchTransport()
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var clearCacheConfirm=false
@@ -44,12 +45,14 @@ struct RootView: View {
                             SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
                         }
                     }
+                    Section("备份与恢复"){NavigationLink("本地备份与 WebDAV"){BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功，请重新进入书架与订阅"}}}
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
                     Section("缓存") { Button("清除正文缓存",role:.destructive){clearCacheConfirm=true} }
-                    Section("关于") { LabeledContent("阅读", value: "0.9.2 · 订阅阅读开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.9.4 · 备份与恢复开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
+        .id(generation)
         .task {
             busy = true
             defer { busy = false }

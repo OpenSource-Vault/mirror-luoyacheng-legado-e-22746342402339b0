@@ -1,0 +1,116 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import StorageCore
+import SourceCore
+import BackupCore
+
+private struct BackupFile:FileDocument{
+    static var readableContentTypes:[UTType]{[.data]}
+    var data:Data
+    init(_ data:Data){self.data=data}
+    init(configuration:ReadConfiguration)throws{
+        guard let bytes=configuration.file.regularFileContents,bytes.count<=BackupFormat.maxBytes else{throw BackupError.limit}
+        data=bytes
+    }
+    func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:data)}
+}
+@MainActor struct BackupSettingsView:View{
+    let repository:SourceRepository
+    let onRestored:([SourceDocument])->Void
+    @State private var file:BackupFile?
+    @State private var exporting=false
+    @State private var importing=false
+    @State private var pending:Data?
+    @State private var preview:BackupPreview?
+    @State private var busy=false
+    @State private var message=""
+    @State private var address=""
+    @State private var username=""
+    @State private var password=""
+    @State private var confirmRestore=false
+    @State private var confirmUpload=false
+    @State private var client=WebDAVClient()
+    var body:some View{
+        Form{
+            Section("本地备份"){
+                Button("导出数据库逻辑备份"){run{try await export()}}.disabled(busy)
+                Button("选择备份文件"){importing=true}.disabled(busy)
+                Button("导出最近恢复前安全副本"){run{file=BackupFile(try await repository.safetyBackup());exporting=true}}.disabled(busy)
+                Text("备份含书源原始字段（可能有密钥）、书架、正文、图片、离线任务、订阅和收藏。未加密；不含 Keychain、脚本状态、应用外观和临时缓存。最大 96 MiB 文件 / 64 MiB 数据。").font(.caption)
+            }
+            davSection
+            if let preview{previewSection(preview)}
+            if busy{ProgressView()}
+            if !message.isEmpty{Text(message).font(.caption)}
+        }.navigationTitle("备份与恢复")
+        .fileExporter(isPresented:$exporting,document:file,contentType:.data,defaultFilename:"阅读-\(UUID().uuidString.prefix(8)).readerbackup"){result in
+            file=nil
+            if case .success=result{message="已导出备份"}else{message="导出取消或失败"}
+        }
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.data]){result in
+            run{
+                let url=try result.get()
+                let scoped=url.startAccessingSecurityScopedResource();defer{if scoped{url.stopAccessingSecurityScopedResource()}}
+                let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
+                let data=try handle.read(upToCount:BackupFormat.maxBytes+1) ?? Data()
+                try await prepare(data)
+            }
+        }
+        .confirmationDialog("替换当前数据库数据？",isPresented:$confirmRestore,titleVisibility:.visible){
+            Button("确认恢复",role:.destructive){run{try await restore()}}
+        }message:{Text("将替换书源、书架、订阅等数据库内容并清除脚本状态。恢复前自动写入本地安全副本。不合并，不修改 Keychain。")}
+        .confirmationDialog("上传未加密备份至该服务器？",isPresented:$confirmUpload,titleVisibility:.visible){
+            Button("上传新文件"){run{try await upload()}}
+        }message:{Text("确认信任服务器。书源内可能含私密字段，不上传已有登录会话；不会主动覆盖已有文件。")}
+        .onDisappear{password="";username=""}
+    }
+    private var davSection:some View{
+        Section("WebDAV（手动）"){
+            TextField("HTTPS 完整 .readerbackup 文件地址",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("用户名",text:$username).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("密码或应用专用密码",text:$password)
+            Button("检查文件地址"){run{
+                let exists=try await client.probe(endpoint());message=exists ? "文件存在，可下载":"服务器返回 404；未验证写权限"
+            }}
+            Button("上传新备份并回读校验"){confirmUpload=true}
+            Button("下载备份并预览"){run{let data=try await client.download(endpoint());try await prepare(data)}}
+            Text("需支持 HTTPS GET/HEAD/PUT 及 If-None-Match。请使用新文件名；不保存凭据，无自动同步、目录创建或文件覆盖。").font(.caption)
+        }.disabled(busy)
+    }
+    private func previewSection(_ value:BackupPreview)->some View{
+        Section("恢复预览"){
+            LabeledContent("来源",value:"\(value.summary.sources)")
+            LabeledContent("书籍 / 章节",value:"\(value.summary.books) / \(value.summary.chapters)")
+            LabeledContent("已保存正文 / 图片",value:"\(value.summary.savedBodies) / \(value.summary.images)")
+            LabeledContent("订阅文章",value:"\(value.summary.articles)")
+            Text("SHA-256：\(value.incomingDigest)").font(.caption.monospaced()).textSelection(.enabled)
+            Button("恢复此备份",role:.destructive){confirmRestore=true}.disabled(busy)
+            Button("取消预览"){pending=nil;preview=nil}.disabled(busy)
+        }
+    }
+    private func endpoint()throws->WebDAVEndpoint{try WebDAVEndpoint(address:address.trimmingCharacters(in:.whitespacesAndNewlines),username:username,password:password)}
+    private func run(_ operation:@escaping @MainActor ()async throws->Void){
+        guard !busy else{return};busy=true;message=""
+        Task{@MainActor in
+            defer{busy=false}
+            do{try await operation()}catch{message=error.localizedDescription}
+        }
+    }
+    private func export()async throws{file=BackupFile(try await repository.exportBackup());exporting=true}
+    private func prepare(_ data:Data)async throws{
+        pending=nil;preview=nil
+        let value=try await repository.previewBackup(data)
+        pending=data;preview=value;message="完整性和数据关系校验通过"
+    }
+    private func restore()async throws{
+        guard let data=pending,let preview else{throw BackupError.invalid}
+        let updated=try await repository.restoreBackup(data,preview:preview)
+        pending=nil;self.preview=nil;onRestored(updated)
+    }
+    private func upload()async throws{
+        let target=try endpoint()
+        let data=try await repository.exportBackup()
+        try await client.uploadNew(data,to:target)
+        message="上传成功，回读 SHA-256 一致"
+    }
+}

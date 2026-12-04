@@ -1,0 +1,52 @@
+import XCTest
+import Foundation
+import BackupCore
+import StorageCore
+import SigmaCore
+import SourceCore
+
+final class BackupTests:XCTestCase{
+    private func store(_ folder:URL,_ name:String)->SQLiteSourceStore{SQLiteSourceStore(file:folder.appendingPathComponent(name).appendingPathComponent("db"))}
+    func testRoundTripAndSafety()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let first=store(folder,"first"),second=store(folder,"second")
+        let src=try SourceCodec.decode(Data(#"{"sourceUrl":"https://example.test/rss","sourceName":"RSS"}"#.utf8))[0]
+        _=try first.merge([src])
+        let article=FeedArticle(id:String(repeating:"a",count:64),sourceID:src.id,title:"订阅",body:"正文",link:nil,dateLabel:"",favorite:true)
+        try first.mergeFeed(expected:src,incoming:[article]);try first.setFeedState(sourceID:src.id,id:article.id,read:true,favorite:true)
+        let book=LibraryRecord(fields:["bookUrl":.string("reader-local://txt/hash"),"origin":.string("reader-local-txt"),"readerLocalFormat":.string("txt"),"name":.string("书")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("chapter"),"index":.integer(0)])
+        try first.addBookWithChapters(book,chapters:[chapter],localBodies:["chapter":"本地正文"])
+        let data=try first.exportBackup()
+        XCTAssertEqual(try BackupFormat.inspect(data).savedBodies,1)
+        let prior=try second.exportBackup(),preview=try second.previewBackup(data)
+        _=try second.restoreBackup(data,preview:preview)
+        XCTAssertEqual(try first.exportBackup(),try second.exportBackup())
+        XCTAssertEqual(try second.localChapterText(bookID:book.id,url:"chapter"),"本地正文")
+        XCTAssertTrue(try second.feedArticles()[0].favorite)
+        XCTAssertEqual(try second.safetyBackup(),prior)
+    }
+    func testCorruptionAndConflict()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=store(folder,"db")
+        let data=try db.exportBackup()
+        var corrupt=data;corrupt[corrupt.count-1]^=1
+        XCTAssertThrowsError(try BackupFormat.inspect(corrupt))
+        let preview=try db.previewBackup(data)
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test"}"#.utf8))[0]
+        _=try db.merge([source])
+        XCTAssertThrowsError(try db.restoreBackup(data,preview:preview))
+        XCTAssertEqual(try db.load(),[source])
+    }
+    func testDAVRequests()throws{
+        let endpoint=try WebDAVEndpoint(address:"https://example.test/dav/one.readerbackup",username:"u",password:"p")
+        let request=try endpoint.request(method:"PUT",data:Data([1]))
+        XCTAssertEqual(request.value(forHTTPHeaderField:"If-None-Match"),"*")
+        XCTAssertEqual(request.value(forHTTPHeaderField:"Authorization"),"Basic dTpw")
+        XCTAssertThrowsError(try WebDAVEndpoint(address:"http://example.test/one.readerbackup"))
+        XCTAssertThrowsError(try WebDAVEndpoint(address:"https://u:p@example.test/one.readerbackup"))
+        XCTAssertThrowsError(try endpoint.request(method:"DELETE"))
+    }
+}

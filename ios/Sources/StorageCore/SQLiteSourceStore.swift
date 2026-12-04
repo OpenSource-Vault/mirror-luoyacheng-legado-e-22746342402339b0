@@ -710,3 +710,98 @@ extension SQLiteSourceStore {
         }
     }
 }
+
+
+// Logical backup: only fixed tables and bound values; never open an imported
+// SQLite file or execute SQL from a backup. All restoration writes are atomic.
+extension SQLiteSourceStore{
+    private func backupRows(_ db:OpaquePointer)throws->[BackupRow]{
+        var rows:[BackupRow]=[],size=0
+        for table in BackupTable.allCases{
+            try statement(db,table.query){stmt in
+                while true{
+                    try Task.checkCancellation()
+                    let rc=sqlite3_step(stmt)
+                    if rc==SQLITE_DONE{break}
+                    guard rc==SQLITE_ROW,let key=sqlite3_column_text(stmt,0),let sub=sqlite3_column_text(stmt,1),let blob=sqlite3_column_blob(stmt,3) else{throw failure(db)}
+                    let length=Int(sqlite3_column_bytes(stmt,3))
+                    guard length<=32*1024*1024,length<=BackupFormat.maxPayload-size,rows.count<BackupFormat.maxRows else{throw BackupError.limit}
+                    size+=length
+                    rows.append(BackupRow(table:table,key:String(cString:key),subkey:String(cString:sub),ordinal:Int(sqlite3_column_int64(stmt,2)),payload:Data(bytes:blob,count:length)))
+                }
+            }
+        }
+        return rows
+    }
+    public func exportBackup()throws->Data{
+        try withDatabase{db in
+            try migrate(db)
+            return try transaction(db){
+                let rows=try backupRows(db)
+                try BackupFormat.validate(rows)
+                return try BackupFormat.encode(rows)
+            }
+        }
+    }
+    public func previewBackup(_ data:Data)throws->BackupPreview{
+        let summary=try BackupFormat.inspect(data)
+        let current=try exportBackup()
+        return BackupPreview(summary:summary,currentDigest:BackupFormat.digest(current),incomingDigest:BackupFormat.digest(data))
+    }
+    private var safetyURL:URL{file.deletingLastPathComponent().appendingPathComponent("restore-safety.readerbackup")}
+    public func safetyBackup()throws->Data{
+        guard FileManager.default.fileExists(atPath:safetyURL.path) else{throw BackupError.missing}
+        let handle=try FileHandle(forReadingFrom:safetyURL);defer{try? handle.close()}
+        let data=try handle.read(upToCount:BackupFormat.maxBytes+1) ?? Data()
+        _=try BackupFormat.inspect(data);return data
+    }
+    public func restoreBackup(_ data:Data,preview:BackupPreview)throws->[SourceDocument]{
+        guard BackupFormat.digest(data)==preview.incomingDigest else{throw BackupError.conflict}
+        let incoming=try BackupFormat.decode(data)
+        return try withDatabase{db in
+            try migrate(db)
+            return try transaction(db){
+                let previous=try BackupFormat.encode(backupRows(db))
+                guard BackupFormat.digest(previous)==preview.currentDigest else{throw BackupError.conflict}
+                // Save current data before any deletion. Abort if writing fails.
+                try previous.write(to:safetyURL,options:[.atomic,.completeFileProtection])
+                try Task.checkCancellation()
+                try execute(db,"DELETE FROM library_books")
+                try execute(db,"DELETE FROM sources")
+                try execute(db,"DELETE FROM script_variables")
+                let grouped=Dictionary(grouping:incoming,by:\.table)
+                for table in BackupTable.allCases{
+                    try statement(db,table.insert){stmt in
+                        for row in grouped[table] ?? []{
+                            try Task.checkCancellation()
+                            try bindText(db,stmt,1,row.key)
+                            var index:Int32=2
+                            switch table{
+                            case .sources:
+                                guard sqlite3_bind_int64(stmt,index,Int64(row.ordinal))==SQLITE_OK else{throw failure(db)};index+=1
+                            case .library_chapters:
+                                try bindText(db,stmt,index,row.subkey);index+=1
+                                guard sqlite3_bind_int64(stmt,index,Int64(row.ordinal))==SQLITE_OK else{throw failure(db)};index+=1
+                            case .local_chapter_text,.offline_chapters,.local_book_assets:
+                                try bindText(db,stmt,index,row.subkey);index+=1
+                            default:break
+                            }
+                            let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+                            let rc=row.payload.withUnsafeBytes{sqlite3_bind_blob(stmt,index,$0.baseAddress,Int32($0.count),transient)}
+                            guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else{throw failure(db)}
+                        }
+                    }
+                }
+                try statement(db,"PRAGMA foreign_key_check"){stmt in guard sqlite3_step(stmt)==SQLITE_DONE else{throw BackupError.invalid}}
+                try Task.checkCancellation()
+                return try read(db)
+            }
+        }
+    }
+}
+extension SourceRepository{
+    public func exportBackup()throws->Data{try store.exportBackup()}
+    public func previewBackup(_ data:Data)throws->BackupPreview{try store.previewBackup(data)}
+    public func restoreBackup(_ data:Data,preview:BackupPreview)throws->[SourceDocument]{try store.restoreBackup(data,preview:preview)}
+    public func safetyBackup()throws->Data{try store.safetyBackup()}
+}

@@ -41,3 +41,4 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.8.3/0.8.4：AudioCore 静态听书类型1、同源音频请求和有界音频数据、TTS UTF-16 段落；共享匿名网络限流，普通请求仍512KiB，显式音频8MiB。AVAudioPlayer 内存播放，不直接交给系统网络播放器。音频书的 ReadingPosition.offset 单位为秒，摘要绑定音频字节；TTS 复用正文字符位置。配置后台 audio，实际锁屏需真机验证。
 0.8.5/0.8.6：VideoCore 静态类型4、同源有界文件请求、保守 ISO BMFF 检查及 TimedText；本地临时文件 AVPlayer 播放，秒数/摘要持久位置；SRT/VTT/LRC/JSON 时间轴纯文本、本次会话，不请求外部资源。
 0.9.1/0.9.2：RSSCore 标准 RSS2/Atom XML 有界解析、原版静态列表子集，复用匿名限流 transport；SigmaCore FeedArticle，StorageCore rss_articles 事务保存，源删除级联；纯文本订阅读器、分组、未读及收藏，无自动刷新与外部资源加载。
+0.9.3/0.9.4：StorageCore 固定八表逻辑备份、SHA256、关系校验、恢复CAS及本地安全副本；BackupCore WebDAV HTTPS HEAD/GET/PUT、条件创建、回读核验。无自动同步或原始SQLite导入。
