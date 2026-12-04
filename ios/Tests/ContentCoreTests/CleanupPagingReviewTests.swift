@@ -1,0 +1,77 @@
+import XCTest
+import Foundation
+import ContentCore
+import SourceCore
+import SigmaCore
+import NetworkCore
+import BookSearchCore
+
+private actor PagingFixture:BookPageTransport {
+    let loop:Bool
+    private var paths:[String]=[]
+    init(loop:Bool=false){self.loop=loop}
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        paths.append(request.url.path)
+        let body=request.url.path=="/one" ? #"{"body":"第一段","next":"/two"}"# : (loop ? #"{"body":"第二段","next":"/one"}"# : #"{"body":"第二段","next":"/chapter2"}"#)
+        return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+    }
+    func requests()->[String]{paths}
+}
+final class CleanupPagingReviewTests:XCTestCase {
+    private func setup()throws->(SourceDocument,LibraryRecord,[ChapterRecord],SearchPermission){
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","nextContentUrl":"$.next"},"ruleReview":{"reviewUrl":"/reviews?chapter={{chapterUrl}}","contentRule":"$.items[*].text"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapters=["one","chapter2"].enumerated().map{index,name in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+name),"index":.integer(Int64(index)),"title":.string(name)])}
+        let permission=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
+        return (source,book,chapters,permission)
+    }
+    func testLiteralCleanupAndScope()throws{
+        var prefs=CleanupPreferences()
+        var rule=LiteralReplacement(name:"remove",pattern:"广告")
+        rule.scope="书"
+        prefs.rules=[rule]
+        let original=ChapterContent(title:"广告标题",text:"正文广告。")
+        XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"书",sourceName:"源").text,"正文。")
+        XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"别的书",sourceName:"源"),original)
+        XCTAssertEqual(original.text,"正文广告。")
+        prefs.rules=[LiteralReplacement(name:"empty",pattern:original.text)]
+        XCTAssertThrowsError(try TextCleanup.apply(original,preferences:prefs,bookTitle:"书",sourceName:"源"))
+    }
+    func testImportAndConversion()throws{
+        XCTAssertThrowsError(try CleanupPreferences.importLiteral(#"{"pattern":"a","isRegex":true}"#))
+        let rules=try CleanupPreferences.importLiteral(#"{"pattern":"廣告","isRegex":false,"replacement":""}"#)
+        var prefs=CleanupPreferences();prefs.rules=rules;prefs.conversion = .simplified
+        XCTAssertEqual(try TextCleanup.apply(ChapterContent(title:"書",text:"閱讀廣告"),preferences:prefs,bookTitle:"",sourceName:"").text,"阅读")
+    }
+    func testGrowthLimit()throws{
+        var prefs=CleanupPreferences();prefs.rules=[LiteralReplacement(name:"grow",pattern:"a",replacement:String(repeating:"b",count:4096))]
+        XCTAssertThrowsError(try TextCleanup.apply(ChapterContent(title:"",text:String(repeating:"a",count:1000)),preferences:prefs,bookTitle:"",sourceName:""))
+    }
+    func testPagingStopsAtNextChapter()async throws{
+        let (source,book,chapters,permission)=try setup()
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:permission,knownChapters:chapters)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let fixture=PagingFixture(),cache=ChapterCache(folder:folder)
+        let value=try await ChapterLoader(transport:fixture,cache:cache).load(plan)
+        XCTAssertEqual(value.text,"第一段\n\n第二段")
+        let paths=await fixture.requests();XCTAssertEqual(paths,["/one","/two"])
+    }
+    func testLoopDoesNotCachePartialContent()async throws{
+        let (source,book,chapters,permission)=try setup()
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:permission,knownChapters:chapters)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let cache=ChapterCache(folder:folder)
+        do{_ = try await ChapterLoader(transport:PagingFixture(loop:true),cache:cache).load(plan);XCTFail("expected loop rejection")}catch{}
+        let value=try await cache.read(plan.cacheKey);XCTAssertNil(value)
+    }
+    func testReviewStaticSubset()throws{
+        let (source,_,chapters,permission)=try setup()
+        let plan=try ChapterReviewPlan(source:source,chapter:chapters[0],permission:permission)
+        XCTAssertTrue(plan.request.url.absoluteString.contains("chapter=https%3A%2F%2F"))
+        let response=SourceResponse(data:Data(#"{"items":[{"text":"评论甲"},{"text":"评论乙"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try plan.parse(response),["评论甲","评论乙"])
+        XCTAssertThrowsError(try ChapterReviewPlan(source:source,chapter:chapters[0],permission:permission,paragraphIndex:0))
+    }
+}

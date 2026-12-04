@@ -22,13 +22,15 @@ public struct ChapterContentPlan:Sendable {
     private let content:String
     private let title:String?
     private let subContent:String?
-    public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission)throws {
+    private let nextRule:String?
+    private let boundaries:Set<URL>
+    public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,knownChapters:[ChapterRecord]?=nil)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text,
               book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
               let url=URL(string:chapter.url),case .object(let rules)=source.fields["ruleContent"],
               let content=rules["content"]?.string,!content.isEmpty else{throw SearchFailure.unsupported}
-        for field in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs"] {
+        for field in ["webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs"] {
             if let value=rules[field],value != .null,value != .string("") {throw SearchFailure.unsupported}
         }
         try OnlineSelector.validate(content,list:false)
@@ -38,12 +40,36 @@ public struct ChapterContentPlan:Sendable {
         }
         self.source=source;self.chapter=chapter;self.permission=permission;self.content=content
         title=try optional("title");subContent=try optional("subContent")
+        nextRule=try optional("nextContentUrl")
+        if nextRule != nil {
+            guard let knownChapters,knownChapters.contains(where:{$0==chapter}),
+                  knownChapters.allSatisfy({$0.bookURL==book.id}) else {throw SearchFailure.unsupported}
+            boundaries=Set(knownChapters.filter{$0.url != chapter.url}.compactMap{URL(string:$0.url)}.map(Self.canonical))
+        }else{boundaries=[]}
         request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
         // Include the complete definition and book/chapter identity to avoid stale
         // reuse after source edits or switches. No raw credentials in filenames.
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
-        let data=try encoder.encode([JSONValue.string("content-v1"),.object(source.fields),.string(book.id),.object(chapter.fields)])
+        let data=try encoder.encode([JSONValue.string("content-v2"),.object(source.fields),.string(book.id),.object(chapter.fields),.array(boundaries.map(\.absoluteString).sorted().map{.string($0)})])
         cacheKey=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+    }
+    static func canonical(_ url:URL)->URL{
+        var parts=URLComponents(url:url,resolvingAgainstBaseURL:false)
+        parts?.fragment=nil
+        if parts?.port==443{parts?.port=nil}
+        return parts?.url ?? url
+    }
+    public func nextPage(_ response:SourceResponse)throws->URL?{
+        guard let nextRule else{return nil}
+        guard permission.origin.allows(response.url),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let raw=try response.text()
+        guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
+        let links=try RuleEngine().strings(nextRule,in:raw).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        guard links.count<=1 else{throw SearchFailure.unsupported}
+        guard let link=links.first else{return nil}
+        guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+        let next=Self.canonical(url)
+        return boundaries.contains(next) ? nil:next
     }
     public func parse(_ response:SourceResponse)throws->ChapterContent {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
@@ -105,11 +131,30 @@ public struct ChapterLoader:Sendable {
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
         if !refresh,let value=try await cache.read(plan.cacheKey){return value}
-        let response=try await transport.fetchPage(plan.request,source:plan.source,permission:plan.permission)
-        try Task.checkCancellation()
-        let value=try plan.parse(response)
-        try Task.checkCancellation()
-        try await cache.write(value,key:plan.cacheKey)
-        return value
+        var request=plan.request,visited=Set<URL>(),parts:[String]=[],title=""
+        var total=0
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            let key=ChapterContentPlan.canonical(request.url)
+            guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
+            let response=try await transport.fetchPage(request,source:plan.source,permission:plan.permission)
+            try Task.checkCancellation()
+            let actual=ChapterContentPlan.canonical(response.url)
+            if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
+            let value=try plan.parse(response)
+            if parts.isEmpty{title=value.title}
+            guard !parts.contains(value.text) else{throw SearchFailure.invalidResponse}
+            total+=value.text.utf8.count+2
+            guard total<=512*1024 else{throw SearchFailure.limit}
+            parts.append(value.text)
+            guard let next=try plan.nextPage(response) else{
+                let result=ChapterContent(title:title,text:parts.joined(separator:"\n\n"))
+                try Task.checkCancellation()
+                try await cache.write(result,key:plan.cacheKey)
+                return result
+            }
+            request=try StaticPageRequest.validate(SourceRequest(url:next),source:plan.source,permission:plan.permission)
+        }
+        throw SearchFailure.limit
     }
 }

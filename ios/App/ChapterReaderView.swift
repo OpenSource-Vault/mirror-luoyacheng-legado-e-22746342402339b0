@@ -34,6 +34,11 @@ import CryptoKit
     @State private var initialized=false
     @State private var position=0
     @State private var content:ChapterContent?
+    @State private var originalContent:ChapterContent?
+    @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
+    @State private var cleanup=CleanupPreferences()
+    @State private var cleanupSheet=false
+    @State private var reviewSheet=false
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
     @State private var refresh=false
@@ -88,11 +93,15 @@ import CryptoKit
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
+            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || work != nil)
             Button("章节目录",systemImage:"list.bullet"){directory=true}
             Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
             Button("查看书签",systemImage:"bookmarks"){directory=true}
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
+        .sheet(isPresented:$reviewSheet){if let chapter{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
         .sheet(isPresented:$directory){NavigationStack{List{
             Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
@@ -107,6 +116,7 @@ import CryptoKit
         .task{
             guard !initialized else{return};initialized=true
             preferences=ReadingPreferences.decode(preferenceData)
+            cleanup=CleanupPreferences.decode(cleanupData)
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
             do{
                 currentBook=try await repository.libraryBook(id:book.id)
@@ -126,12 +136,16 @@ import CryptoKit
             if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
             rebuild()
         }
+        .onChange(of:cleanup){_,value in
+            if let data=try? JSONEncoder().encode(value){cleanupData=data}
+            applyCleanup()
+        }
         .onChange(of:scheme){_,_ in rebuild()}
         .onDisappear{work?.cancel()}
     }
     private func plan()throws->ChapterContentPlan{
         guard let chapter,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
@@ -140,9 +154,9 @@ import CryptoKit
                 let plan=try plan()
                 let cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
                 try Task.checkCancellation()
-                content=cached
-                message=content==nil ? "请确认后加载正文":"已读取本地缓存"
-                acceptContent()
+                originalContent=cached
+                message=cached==nil ? "请确认后加载正文":"已读取本地缓存"
+                applyCleanup()
             }catch{message="当前章节规则暂不支持"}
         }
     }
@@ -153,8 +167,8 @@ import CryptoKit
             do{
                 let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(),refresh:force)
                 try Task.checkCancellation()
-                content=loaded
-                message="";acceptContent()
+                originalContent=loaded
+                message="";applyCleanup()
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
         }
     }
@@ -185,6 +199,12 @@ import CryptoKit
         guard let chapter,let digest,content != nil else{return nil}
         return ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:anchor,contentDigest:digest)
     }
+    private func applyCleanup(){
+        guard let originalContent else{return}
+        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source.name)}
+        catch{content=originalContent;message="净化失败，已显示原文"}
+        acceptContent()
+    }
     private func acceptContent(){
         guard let content else{return}
         let next=SHA256.hash(data:Data(content.text.utf8)).map{String(format:"%02x",$0)}.joined()
@@ -198,7 +218,7 @@ import CryptoKit
     }
     private func jump(to target:ReadingPosition){
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
-        position=index;content=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+        position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
         guard let baseline=currentBook else{return}

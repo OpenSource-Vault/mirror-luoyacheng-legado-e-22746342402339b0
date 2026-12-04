@@ -33,3 +33,4 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.6.1/0.6.2：ContentCore 依赖 BookSearchCore 既有 transport/授权及 RuleEngine/Kanna；正文静态 JSON/CSS 规则，拒绝脚本/付费动作/多页及任意正则。ChapterCache 独立 actor，Caches 目录，哈希键绑定源定义、书与章，默认128章/32MiB LRU，可清理。TypographyCore 独立 Core Text 测量及绘制，UTF-16 连续页跨度和组合字符边界；App 连接书架目录。正文下载、跨章节自动翻页、持久进度、主题/字号和真实 UI 测试待后续。
 
 0.6.3/0.6.4：TypographyCore ReadingPreferences（全局设置、系统/白纸/米黄/护眼绿/夜间/HEX 自定义）；SigmaCore ReadingPosition/ReadingBookmark；StorageCore CAS 更新并校验章节身份，UI 串行保存。阅读位置以 UTF-16 offset 及正文 SHA256 标识，重排不覆盖锚点；正文变更回到章首。换源书签保留为旧源归档，不自动映射。
+0.6.5/0.6.6：ContentCore 增加 TextCleanup、CleanupPreferences、ChapterReviewPlan；缓存保存未应用用户替换的解析文本，显示层转换独立，摘要变化重置锚点。多页正文单链接链，最多8页/512KiB，已知目录边界、循环拒绝、全部成功才写缓存。只读评论采用明确同源 GET、iOS 扩展占位符 chapterUrl / paragraphIndex；非原版动态协议，不自动匹配段评。
