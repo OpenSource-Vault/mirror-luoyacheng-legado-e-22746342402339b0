@@ -19,6 +19,8 @@ public enum RuleMode: String, Sendable { case automatic, css, xpath, jsonPath, r
 /// Initial offline evaluator; never executes JS or performs network requests.
 public struct RuleEngine: Sendable {
     public init() {}
+    public static func validateOnlineJSONPath(_ expression:String)throws{try JSONPathSubset.validateOnline(expression)}
+    public static func splitOnlineComposition(_ expression:String)throws->(parts:[String],separator:String?){try RuleSyntax.split(expression,tokens:["&&","||","%%"])}
     public func strings(_ rule: String, in input: String, mode: RuleMode = .automatic, baseURL: URL? = nil, resolveURLs: Bool = false) throws -> [String] {
         guard input.utf8.count <= 2 * 1024 * 1024, rule.utf8.count <= 8192 else { throw RuleError.limitExceeded }
         let trimmed = rule.trimmingCharacters(in: .whitespacesAndNewlines)

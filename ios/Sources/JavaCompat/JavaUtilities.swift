@@ -110,6 +110,37 @@ public enum JavaUtilities {
         formatter.dateFormat="yyyy/MM/dd HH:mm"
         return formatter.string(from:Date(timeIntervalSince1970:Double(milliseconds)/1000))
     }
+    public struct URLFields:Sendable,Equatable{
+        public let host:String
+        public let origin:String
+        public let pathname:String
+        public let searchParams:[String:String]?
+    }
+    public static func urlFields(_ raw:String,base:String?=nil)throws->URLFields{
+        guard raw.utf8.count<=8192,(base?.utf8.count ?? 0)<=8192,!raw.contains("\0") else{throw JavaUtilityError.invalidInput}
+        let baseURL:URL?
+        if let base,!base.isEmpty{
+            guard let parsed=URL(string:base),let scheme=parsed.scheme?.lowercased(),["http","https"].contains(scheme),parsed.host != nil else{throw JavaUtilityError.invalidInput}
+            baseURL=parsed
+        }else{baseURL=nil}
+        guard let url=URL(string:raw,relativeTo:baseURL)?.absoluteURL,let parts=URLComponents(url:url,resolvingAgainstBaseURL:true),
+              let scheme=parts.scheme?.lowercased(),["http","https"].contains(scheme),let host=parts.host,!host.isEmpty,parts.user==nil,parts.password==nil else{throw JavaUtilityError.invalidInput}
+        var params:[String:String]?
+        if let query=parts.percentEncodedQuery{
+            var values:[String:String]=[:]
+            for pair in query.split(separator:"&",omittingEmptySubsequences:false){
+                let pieces=pair.split(separator:"=",maxSplits:1,omittingEmptySubsequences:false)
+                guard pieces.count==2 else{continue}
+                guard let value=String(pieces[1]).replacingOccurrences(of:"+",with:" ").removingPercentEncoding else{throw JavaUtilityError.invalidInput}
+                values[String(pieces[0])]=value
+                guard values.count<=256 else{throw JavaUtilityError.limitExceeded}
+            }
+            params=values
+        }
+        let displayHost=host.contains(":") && !host.hasPrefix("[") ? "["+host+"]":host
+        let origin=scheme+"://"+displayHost+(parts.port.map{":\($0)"} ?? "")
+        return URLFields(host:host,origin:origin,pathname:parts.percentEncodedPath,searchParams:params)
+    }
     public static func randomUUID() -> String { UUID().uuidString.lowercased() }
     public static func md5(_ text:String) throws -> String { hex(Data(Insecure.MD5.hash(data:try bytes(text)))) }
     public static func sha256(_ text:String) throws -> String { hex(Data(SHA256.hash(data:try bytes(text)))) }

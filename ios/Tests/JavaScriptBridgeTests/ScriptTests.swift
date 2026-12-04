@@ -35,6 +35,13 @@ final class ScriptTests:XCTestCase {
         let value=try await runtime.evaluate(#"[java.base64Decode(java.base64Encode("中文")),java.hexEncodeToString("abc"),java.encodeURI("a &中"),java.bytesToStr(java.strToBytes("阅读"))]"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array([.string("中文"),.string("616263"),.string("a+%26%E4%B8%AD"),.string("阅读")]))
     }
+    func testJavaURLContract()async throws{
+        let value=try await ScriptRuntime().evaluate(#"java.toURL('../book?q=a+b&q=%E4%B8%AD&flag&x=1%2F2','https://example.test:443/a/page')"#,utilities:JavaUtilityBridge())
+        XCTAssertEqual(value,.object(["host":.string("example.test"),"origin":.string("https://example.test:443"),"pathname":.string("/book"),"searchParams":.object(["q":.string("中"),"x":.string("1/2")])]))
+        XCTAssertThrowsError(try JavaUtilities.urlFields("file:///tmp/x"))
+        XCTAssertThrowsError(try JavaUtilities.urlFields("https://user:pass@example.test"))
+        XCTAssertNil(try JavaUtilities.urlFields("https://example.test").searchParams)
+    }
     func testErrorsAndPromise() async throws {
         let runtime=ScriptRuntime()
         for script in ["throw new Error('test')","Promise.resolve(1)","java.ajax('https://example.test')","java.hexDecodeToString('zzz')"] {

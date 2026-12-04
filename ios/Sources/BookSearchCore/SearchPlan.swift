@@ -53,7 +53,7 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
     public let wordCount:String
     public var id:String { "\(sourceID.utf8.count):\(sourceID)\(bookURL.absoluteString)" }
 }
-/// Online rule grammar: bounded selectors and literal regex/replacement only.
+/// Online rule grammar: bounded selectors, JSONPath predicates and restricted regex.
 /// General imported regex, arbitrary XPath functions and dynamic templates remain denied.
 public enum OnlineSelector {
     public static func validate(_ raw:String,list:Bool)throws {
@@ -61,10 +61,13 @@ public enum OnlineSelector {
         guard !rule.isEmpty,rule.utf8.count<=512 else { throw SearchFailure.unsupported }
         if rule.contains("##"){
             guard !list else{throw SearchFailure.unsupported}
-            let pieces=rule.components(separatedBy:"##")
-            guard (2...3).contains(pieces.count),!pieces[0].isEmpty,
-                  literalPattern(pieces[1]),pieces.count==2 || (!pieces[2].contains("$") && !pieces[2].contains("\\") && !pieces[2].contains("#")) else{throw SearchFailure.unsupported}
-            try validate(pieces[0],list:false)
+            let firstOnly=rule.hasSuffix("###")
+            let raw=firstOnly ? String(rule.dropLast(3)):rule
+            let pieces=raw.components(separatedBy:"##")
+            guard (2...3).contains(pieces.count),!firstOnly || pieces.count==3 else{throw SearchFailure.unsupported}
+            let groups=try BoundedRegex.validate(pieces[1])
+            if pieces.count==3{try BoundedRegex.validateReplacement(pieces[2],groups:groups)}
+            if !pieces[0].isEmpty{try validate(pieces[0],list:false)}
             return
         }
         var value=rule
@@ -72,7 +75,8 @@ public enum OnlineSelector {
         let mode=value.lowercased()
         if mode.hasPrefix("@regex:") || value.hasPrefix(":"){
             let pattern=String(value.dropFirst(mode.hasPrefix("@regex:") ? 7:1))
-            guard !list,literalPattern(pattern) else{throw SearchFailure.unsupported}
+            guard !list else{throw SearchFailure.unsupported}
+            _=try BoundedRegex.validate(pattern)
             return
         }
         if mode.hasPrefix("@xpath:") || value.hasPrefix("//") || value.hasPrefix("./"){
@@ -80,27 +84,30 @@ public enum OnlineSelector {
             try validateXPath(xpath,list:list)
             return
         }
-        // Bounded same-mode compositions only; all branches must pass the
-        // existing allowlist before any network request or rule execution.
-        let operators=["&&","||","%%"].filter{value.contains($0)}
-        if !operators.isEmpty {
-            guard operators.count==1 else{throw SearchFailure.unsupported}
-            let branches=value.components(separatedBy:operators[0]).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}
+        // Split only top-level operators, not JSONPath predicates or quoted keys.
+        let composition=try RuleEngine.splitOnlineComposition(value)
+        if composition.separator != nil {
+            let branches=composition.parts.map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}
             guard (2...8).contains(branches.count),branches.allSatisfy({!$0.isEmpty}) else{throw SearchFailure.unsupported}
-            let json=branches[0].hasPrefix("$") || branches[0].lowercased().hasPrefix("@json:")
-            for branch in branches {
-                let isJSON=branch.hasPrefix("$") || branch.lowercased().hasPrefix("@json:")
-                guard json==isJSON,!branch.hasPrefix("-"),!branch.hasPrefix("+") else{throw SearchFailure.unsupported}
+            func modeOf(_ branch:String)->String{
+                let lower=branch.lowercased()
+                if branch.hasPrefix("$") || lower.hasPrefix("@json:"){return "json"}
+                if branch.hasPrefix(":") || lower.hasPrefix("@regex:"){return "regex"}
+                if branch.hasPrefix("//") || branch.hasPrefix("./") || lower.hasPrefix("@xpath:"){return "xpath"}
+                return "css"
+            }
+            let mode=modeOf(branches[0])
+            guard mode=="json" || mode=="css" else{throw SearchFailure.unsupported}
+            for branch in branches{
+                guard mode==modeOf(branch),!branch.hasPrefix("-"),!branch.hasPrefix("+") else{throw SearchFailure.unsupported}
                 try validate(branch,list:list)
             }
             return
         }
         let lower=value.lowercased()
         if lower.hasPrefix("@json:"){value=String(value.dropFirst(6))}
-        if value.hasPrefix("$") {
-            // Simple field / array index / wildcard only. No filter, recursion or union.
-            let pattern = #"^\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\*\]|\[-?[0-9]{1,5}\]|\['[A-Za-z0-9_ .-]{1,64}'\]|\["[A-Za-z0-9_ .-]{1,64}"\]|\[-?[0-9]{1,5}(?:,-?[0-9]{1,5}){1,7}\]|\[-?[0-9]{0,5}:-?[0-9]{0,5}(?::-?[0-9]{1,5})?\]){1,12}$"#
-            guard value.range(of:pattern,options:.regularExpression) != nil else { throw SearchFailure.unsupported }
+        if value.hasPrefix("$"){
+            try RuleEngine.validateOnlineJSONPath(value)
             return
         }
         if lower.hasPrefix("@css:"){value=String(value.dropFirst(5))}
@@ -123,9 +130,6 @@ public enum OnlineSelector {
                   field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil,
                   !["ownText","all"].contains(field) else { throw SearchFailure.unsupported }
         }
-    }
-    private static func literalPattern(_ value:String)->Bool{
-        !value.isEmpty && value.utf8.count<=128 && !value.contains(where:{"\\.^$*+?()[]{}|#".contains($0) || $0.isNewline || $0=="\0"})
     }
     private static func validateXPath(_ value:String,list:Bool)throws{
         // No axes, unions, arbitrary functions, wildcards, nested predicates,

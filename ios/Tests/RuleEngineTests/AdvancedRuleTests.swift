@@ -21,6 +21,21 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$.books[?(@.name)].name", in: json), ["A","B","C"])
         XCTAssertThrowsError(try engine.strings("$.books[?(@.name =~ /A/)]", in: json))
     }
+    func testBoundedOnlineJSONPathAndRegex()throws{
+        for path in ["$..name","$.books[?(@.price>=5 && @.name!='C')].name","$.books[?(@.name)].name","$['a]b']"]{
+            XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath(path))
+        }
+        for path in ["$..*","$..books..name","$.books[?(@.price==2 || @.name =~ /A/)]","$.books[?(@..name)]","$.books[?(@.price==2)][?(@.name)]"]{
+            XCTAssertThrowsError(try RuleEngine.validateOnlineJSONPath(path))
+        }
+        XCTAssertEqual(try BoundedRegex.validate(#"ID:(\d{1,8})"#),1)
+        XCTAssertNoThrow(try BoundedRegex.validateReplacement("[$1]",groups:1))
+        XCTAssertThrowsError(try BoundedRegex.validateReplacement("$2",groups:1))
+        for pattern in ["(a+)+","(a|aa){1,32}","a{1,32}b{1,32}","(?=a)","(abc){1,5}","a{0,99}","a*\u{0301}"]{
+            XCTAssertThrowsError(try BoundedRegex.validate(pattern))
+        }
+        XCTAssertEqual(try engine.strings(#"##ID:(\d{1,8})##[$1]###"#,in:"ID:123"),["[123]"])
+    }
     func testFirstReplacement() throws {
         XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "before 12 after 34"), ["[12]"])
         XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "nothing"), [""])

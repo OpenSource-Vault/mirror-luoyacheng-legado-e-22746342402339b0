@@ -115,6 +115,13 @@ final class StageBTests:XCTestCase{
         let conflict=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"x",permission:conflict,transport:fixture);XCTFail("credentials cannot mix with JS network")}catch{}
     }
+    func testOnlineAdvancedSelectors()throws{
+        for selector in ["$..name","$.books[?(@.price>=5 && @.name!='C')].name",#"##ID:(\d{1,8})##[$1]###"#]{
+            XCTAssertNoThrow(try OnlineSelector.validate(selector,list:false))
+        }
+        XCTAssertThrowsError(try OnlineSelector.validate("$.books[?(@.price==2 || @.name =~ /A/)]",list:true))
+        XCTAssertThrowsError(try OnlineSelector.validate("text##(a+)+##x",list:false))
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

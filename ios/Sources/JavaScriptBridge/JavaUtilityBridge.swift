@@ -52,6 +52,10 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "s2t":return .string(try JavaUtilities.convertChinese(str(0),simplified:false))
         case "timeFormatUTC":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:str(1),offsetMilliseconds:int(2)))
         case "timeFormat":return .string(try JavaUtilities.formatLocalTime(Int64(int(0))))
+        case "toURL":
+            let base=args.count>1 && args[1] != .null ? try str(1):nil
+            let fields=try JavaUtilities.urlFields(str(0),base:base)
+            return .object(["host":.string(fields.host),"origin":.string(fields.origin),"pathname":.string(fields.pathname),"searchParams":fields.searchParams.map{.object($0.mapValues{.string($0)})} ?? .null])
         case "randomUUID":return .string(JavaUtilities.randomUUID())
         case "md5Encode":return .string(try JavaUtilities.md5(str(0)))
         case "sha256":return .string(try JavaUtilities.sha256(str(0)))

@@ -8,21 +8,26 @@ enum JSONPathSubset {
     }
     static func evaluate(_ expression: String, input: String) throws -> [String] {
         let root = try JSONDecoder().decode(JSONValue.self, from: Data(input.utf8))
-        let values = try select(parse(expression), from: [root])
+        var budget=200000
+        let values = try select(parse(expression), from: [root],budget:&budget)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let flattened = values.flatMap { value -> [JSONValue] in
             if case .array(let items) = value { return items }; return [value]
         }
         guard flattened.count <= 10000 else { throw RuleError.limitExceeded }
+        var bytes=0
         return try flattened.map { value in
-            if case .string(let text) = value { return text }
-            return String(decoding: try encoder.encode(value), as: UTF8.self)
+            let text:String
+            if case .string(let string)=value{text=string}
+            else{text=String(decoding:try encoder.encode(value),as:UTF8.self)}
+            bytes+=text.utf8.count
+            guard bytes<=4*1024*1024 else{throw RuleError.limitExceeded}
+            return text
         }
     }
-    private static func select(_ steps: [Step], from roots: [JSONValue]) throws -> [JSONValue] {
+    private static func select(_ steps: [Step], from roots: [JSONValue],budget:inout Int) throws -> [JSONValue] {
         var values = roots
-        var budget = 200000
         for step in steps {
             var next: [JSONValue] = []
             for value in values {
@@ -81,25 +86,26 @@ enum JSONPathSubset {
             for item in items {
                 budget -= 1
                 guard budget >= 0 else { throw RuleError.limitExceeded }
-                if try matches(predicate, item: item, depth: 0) { output.append(item) }
+                if try matches(predicate, item: item, depth: 0,budget:&budget) { output.append(item) }
             }
         default: break
         }
         guard output.count <= 10000 else { throw RuleError.limitExceeded }
     }
     // Deliberately limited predicates; no eval, regex or script injection.
-    private static func matches(_ raw: String, item: JSONValue, depth: Int) throws -> Bool {
-        guard depth < 16 else { throw RuleError.limitExceeded }
+    private static func matches(_ raw: String, item: JSONValue, depth: Int,budget:inout Int) throws -> Bool {
+        budget-=1
+        guard depth < 16,budget>=0 else { throw RuleError.limitExceeded }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // Wrap in a bracket pair so the lexer can handle quoted literals at top level.
         for op in ["||", "&&"] {
             let parts = try predicateParts(text, operator: op)
             if parts.count > 1 {
                 if op == "||" {
-                    for part in parts { if try matches(part, item: item, depth: depth+1) { return true } }
+                    for part in parts { if try matches(part, item: item, depth: depth+1,budget:&budget) { return true } }
                     return false
                 }
-                for part in parts { if try matches(part, item: item, depth: depth+1) == false { return false } }
+                for part in parts { if try matches(part, item: item, depth: depth+1,budget:&budget) == false { return false } }
                 return true
             }
         }
@@ -109,12 +115,76 @@ enum JSONPathSubset {
                 let left = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
                 guard left.hasPrefix("@"), !left.contains("?") else { throw RuleError.unsupported(text) }
                 let right = try literal(parts[1].trimmingCharacters(in: .whitespacesAndNewlines))
-                let found = try select(parse("$" + left.dropFirst()), from: [item])
+                let found = try select(parse("$" + left.dropFirst()), from: [item],budget:&budget)
                 return found.contains { compare($0, right, op: op) }
             } else if parts.count > 2 { throw RuleError.unsupported(text) }
         }
         guard text.hasPrefix("@"), !text.contains("?"), !text.contains("(") else { throw RuleError.unsupported(text) }
-        return try !select(parse("$" + text.dropFirst()), from: [item]).isEmpty
+        return try !select(parse("$" + text.dropFirst()), from: [item],budget:&budget).isEmpty
+    }
+    // Validate every branch before fetching a page, even short-circuited branches.
+    static func validateOnline(_ expression:String)throws{
+        guard expression.utf8.count<=512 else{throw RuleError.limitExceeded}
+        let steps=try parse(expression)
+        guard !steps.isEmpty,steps.count<=12 else{throw RuleError.unsupported("JSONPath depth")}
+        var recursive=0,filters=0
+        for step in steps{
+            switch step{
+            case .recursive(let key):
+                recursive+=1
+                guard recursive<=1,let key,!key.isEmpty,key.utf8.count<=64 else{throw RuleError.unsupported("JSONPath recursion")}
+            case .filter(let predicate):
+                filters+=1
+                guard filters<=1 else{throw RuleError.unsupported("JSONPath filters")}
+                try validatePredicate(predicate,depth:0)
+            default:try validateStep(step)
+            }
+        }
+    }
+    private static func validateStep(_ step:Step)throws{
+        switch step{
+        case .key(let key):guard !key.isEmpty,key.utf8.count<=128,!key.contains("\0") else{throw RuleError.limitExceeded}
+        case .index(let value):guard (-100000...100000).contains(value) else{throw RuleError.limitExceeded}
+        case .wildcard:break
+        case .union(let values):
+            guard (2...8).contains(values.count) else{throw RuleError.limitExceeded}
+            for value in values{
+                switch value{case .index,.key:try validateStep(value);default:throw RuleError.unsupported("JSONPath union")}
+            }
+        case .slice(let start,let end,let stride):
+            guard [start,end,stride].compactMap({$0}).allSatisfy({(-100000...100000).contains($0)}),stride != 0 else{throw RuleError.limitExceeded}
+        default:throw RuleError.unsupported("JSONPath nested selection")
+        }
+    }
+    private static func validatePredicate(_ raw:String,depth:Int)throws{
+        guard depth<4,raw.utf8.count<=256 else{throw RuleError.limitExceeded}
+        let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        for op in ["||","&&"]{
+            let parts=try predicateParts(text,operator:op)
+            if parts.count>1{
+                guard parts.count<=8 else{throw RuleError.limitExceeded}
+                for part in parts{try validatePredicate(part,depth:depth+1)}
+                return
+            }
+        }
+        func path(_ raw:String)throws{
+            let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard value.hasPrefix("@"),!value.contains("?"),!value.contains("(") else{throw RuleError.unsupported("JSONPath predicate path")}
+            let steps=try parse("$"+value.dropFirst())
+            guard steps.count<=4 else{throw RuleError.limitExceeded}
+            for step in steps{
+                switch step{case .key,.index:try validateStep(step);default:throw RuleError.unsupported("JSONPath predicate selection")}
+            }
+        }
+        for op in ["==","!=",">=","<=",">","<"]{
+            let parts=try predicateParts(text,operator:op)
+            if parts.count==2{
+                try path(parts[0])
+                let value=try literal(parts[1].trimmingCharacters(in:.whitespacesAndNewlines))
+                switch value{case .object,.array:throw RuleError.unsupported("JSONPath predicate literal");default:return}
+            }else if parts.count>2{throw RuleError.unsupported("JSONPath predicate")}
+        }
+        try path(text)
     }
     private static func compare(_ a: JSONValue, _ b: JSONValue, op: String) -> Bool {
         func numeric(_ value: JSONValue) -> Decimal? {
