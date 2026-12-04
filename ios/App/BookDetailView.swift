@@ -215,7 +215,7 @@ import LocalBookCore
         let ids=selection
         Task{@MainActor in
             do{try await repository.deleteShelf(ids:ids);selection.removeAll();await reload()}
-            catch{error="删除失败"}
+            catch{self.error="删除失败"}
         }
     }
     private func reload()async {
