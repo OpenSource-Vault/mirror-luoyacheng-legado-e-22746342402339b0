@@ -15,7 +15,7 @@ public actor OnlineRuleSession {
     private let started=DispatchTime.now().uptimeNanoseconds
     private var remaining=1600
     public init(source:SourceDocument,permission:SearchPermission){
-        self.source=source;self.permission=permission;self.session=SourceScriptSession(sourceID:source.id)
+        self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source)
     }
     public static func isScript(_ rule:String)->Bool{
         let value=rule.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()

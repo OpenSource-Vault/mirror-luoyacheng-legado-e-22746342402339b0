@@ -5,6 +5,7 @@ import SigmaCore
 import NetworkCore
 import RuleEngine
 import ScriptContextCore
+import StorageCore
 
 public enum SearchFailure:Error,LocalizedError {
     case disabled,unsupported,permission,invalidResponse,limit
@@ -25,11 +26,15 @@ public struct SearchPermission:Sendable {
     public let allowScript:Bool
     public let allowLogin:Bool
     public let allowScriptNetwork:Bool
-    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false,allowScriptNetwork:Bool=false) {
-        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin;self.allowScriptNetwork=allowScriptNetwork
+    public let scriptStorage:SQLiteSourceStore?
+    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false,allowScriptNetwork:Bool=false,scriptStorage:SQLiteSourceStore?=nil) {
+        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin;self.allowScriptNetwork=allowScriptNetwork;self.scriptStorage=scriptStorage
     }
     public func grantingScript(_ enabled:Bool)->SearchPermission {
-        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork)
+        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage)
+    }
+    func scriptSession(source:SourceDocument)->SourceScriptSession{
+        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source)
     }
     public func allows(_ request:SourceRequest)->Bool {
         origin.allows(request.url) && (request.method == .get || (allowPOST && request.method == .post))
@@ -166,7 +171,7 @@ public struct SearchPlan:Sendable {
         else{throw SearchFailure.permission}
         let library=try InlineSourceLibrary.resolve(source)
         let context=SourceScriptContext(key:keyword,page:page,source:source.fields,baseURL:base)
-        let value=try await SourceScriptSession(sourceID:source.id).evaluate(trimmed,context:context,library:library)
+        let value=try await permission.scriptSession(source:source).evaluate(trimmed,context:context,library:library)
         guard let resolved=value.string,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
         try Task.checkCancellation()
         return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:resolved,approvedCategories:nil)

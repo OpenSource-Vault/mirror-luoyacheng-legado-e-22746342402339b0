@@ -3,6 +3,7 @@ import Foundation
 import SigmaCore
 import ScriptContextCore
 import StorageCore
+import SourceCore
 
 final class ScriptPersistenceTests:XCTestCase {
     func testReopenAndSourceIsolation() async throws {
@@ -22,6 +23,25 @@ final class ScriptPersistenceTests:XCTestCase {
         let after=try await SourceScriptSession(sourceID:"a",storage:store).evaluate("java.get('x')",context:context)
         XCTAssertEqual(after,.string("persisted"))
         XCTAssertEqual(try store.scriptState(sourceID:"a")?.revision,1)
+    }
+    func testBoundSourceStateRejectsEditedOrDeletedSource()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"bookSourceName":.string("source")])
+        _=try store.saveSource(source,expected:nil)
+        let first=SourceScriptSession(sourceID:source.id,storage:store,expectedSource:source)
+        _=try await first.evaluate("java.put('key','saved')",context:SourceScriptContext())
+        let next=SourceScriptSession(sourceID:source.id,storage:store,expectedSource:source)
+        let value=try await next.evaluate("java.get('key')",context:SourceScriptContext())
+        XCTAssertEqual(value,.string("saved"))
+        let edited=try source.updating(SourceMetadataPatch(name:"edited"))
+        _=try store.saveSource(edited,expected:source)
+        XCTAssertThrowsError(try store.scriptState(sourceID:source.id,expectedSource:source))
+        XCTAssertThrowsError(try store.saveScriptState(sourceID:source.id,payload:Data("stale".utf8),expectedRevision:1,expectedSource:source))
+        _=try store.deleteSources(ids:[source.id])
+        XCTAssertThrowsError(try store.saveScriptState(sourceID:source.id,payload:Data("stale".utf8),expectedRevision:0,expectedSource:source))
+        XCTAssertNil(try store.scriptState(sourceID:source.id))
     }
     func testRevisionConflict() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

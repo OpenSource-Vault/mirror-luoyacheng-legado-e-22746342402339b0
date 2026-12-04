@@ -56,7 +56,7 @@ public enum MainSourceEngine {
         }else{network=nil}
         // Legacy scripts may declare source as their config. The host bindings
         // are metadata only; no cookie/cache platform objects are injected.
-        return try await SourceScriptSession(sourceID:source.id).evaluate(expression,context:context,library:library,limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
+        return try await permission.scriptSession(source:source).evaluate(expression,context:context,library:library,limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
     }
     private static func normalized(_ value:JSONValue)throws->JSONValue{
         if let text=value.string,let parsed=try? JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)){return parsed}

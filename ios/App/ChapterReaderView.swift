@@ -45,6 +45,7 @@ import CryptoKit
     @State private var confirming=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
+    @State private var persistVariables=false
     @State private var refresh=false
     @State private var message=""
     @State private var pages:[PageSpan]=[]
@@ -98,6 +99,7 @@ import CryptoKit
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
             if let source,MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
+                Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
             if let source,!(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
             Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
@@ -159,7 +161,7 @@ import CryptoKit
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork),knownChapters:chapters)
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in

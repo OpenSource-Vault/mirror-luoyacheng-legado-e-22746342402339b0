@@ -46,9 +46,21 @@ struct SourceJSONFile:FileDocument {
     @State private var scriptImport=false
     @State private var collapsed=Set<String>()
     @State private var onlyScript=false
+    @AppStorage(SourceCheckHistory.key) private var historyData=Data()
+    @State private var checkFilter="全部"
+    @State private var structuredEditor:EditorTarget?
     private var discoveryCount:Int { kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").isEmpty}.count }
     private var kindRecords:[SourceDocument] { records.filter{$0.kind==kind} }
-    private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records).filter{!onlyScript || MainSourceEngine.isMain($0)} }
+    private var checkHistory:SourceCheckHistory{SourceCheckHistory(data:historyData)}
+    private var visible:[SourceDocument] {
+        let history=checkHistory
+        return SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records).filter{source in
+            guard !onlyScript || MainSourceEngine.isMain(source) else{return false}
+            guard kind == .book,checkFilter != "全部" else{return true}
+            guard let entry=history.result(source) else{return checkFilter=="未检测"}
+            return SourceCheckHistory.label(entry)==checkFilter
+        }
+    }
     private struct DisplayGroup:Identifiable {
         let id:String
         let title:String
@@ -88,7 +100,12 @@ struct SourceJSONFile:FileDocument {
                     Text("已启用").tag(SourceEnabledFilter.enabled)
                     Text("已停用").tag(SourceEnabledFilter.disabled)
                 }
-                if kind == .book {Toggle("仅独立 JS 书源",isOn:$onlyScript)}
+                if kind == .book {
+                    Toggle("仅独立 JS 书源",isOn:$onlyScript)
+                    Picker("检测结果",selection:$checkFilter){
+                        ForEach(["全部","未检测","抓取异常","详情/目录异常","正文异常","正文通过","搜索通过","目录通过","搜索为空","无可读章节"],id:\.self){Text($0).tag($0)}
+                    }
+                }
                 Picker("排序",selection:$sort) {
                     Text("导入顺序").tag(SourceSort.original)
                     Text("名称").tag(SourceSort.name)
@@ -139,7 +156,8 @@ struct SourceJSONFile:FileDocument {
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
                 Menu {
-                    Button("新建来源",systemImage:"plus"){editor=EditorTarget(original:nil)}
+                    Button("新建来源",systemImage:"plus"){structuredEditor=EditorTarget(original:nil)}
+                    Button("新建 JSON",systemImage:"doc.text"){editor=EditorTarget(original:nil)}
                     Button("导入文件（保留已有）",systemImage:"square.and.arrow.down"){importMode = .keepExisting;importing=true}
                     Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
                     Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
@@ -153,6 +171,7 @@ struct SourceJSONFile:FileDocument {
             }
         }
         .disabled(busy)
+        .sheet(item:$structuredEditor){target in SourceFieldEditor(kind:kind,original:target.original,repository:repository){records=$0}}
         .sheet(item:$editor) { target in
             SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
         }
@@ -202,7 +221,7 @@ struct SourceJSONFile:FileDocument {
                         NavigationLink {
                             SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
                         } label:{sourceLabel(source)}
-                        .swipeActions(edge:.leading,allowsFullSwipe:false){Button("编辑"){editor=EditorTarget(original:source)}.tint(.blue)}
+                        .swipeActions(edge:.leading,allowsFullSwipe:false){Button("编辑"){structuredEditor=EditorTarget(original:source)}.tint(.blue)}
                         .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
                     }
     }
@@ -217,6 +236,7 @@ struct SourceJSONFile:FileDocument {
                 Text(source.groups.isEmpty ? "未分组" : source.groups.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
             }
             Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            if let entry=checkHistory.result(source){Text(SourceCheckHistory.label(entry)+" · "+entry.date.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary)}
         }
     }
     private func patch(_ value:SourceMetadataPatch) {
@@ -243,6 +263,7 @@ struct SourceJSONFile:FileDocument {
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
     @State private var editing=false
+    @State private var fieldEditing=false
     @State private var busy=false
     @State private var error:String?
     @State private var name=""
@@ -264,6 +285,7 @@ struct SourceJSONFile:FileDocument {
                         if source.kind == .book { Toggle("启用发现",isOn:Binding(get:{source.discoveryEnabled},set:{patch(SourceMetadataPatch(discoveryEnabled:$0))})) }
                     }
                     Section("高级") {
+                        Button("分组字段编辑"){fieldEditing=true}
                         Button("编辑完整 JSON"){editing=true}
                         if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
                         Text("启用仅表示本地管理状态，不会自动访问网站或执行脚本。").font(.footnote)
@@ -271,6 +293,7 @@ struct SourceJSONFile:FileDocument {
                 }.disabled(busy)
                 .task(id:source.id){ name=source.name;groups=source.groups.joined(separator:",");priority=source.priority }
                 .onChange(of:source){_,updated in name=updated.name;groups=updated.groups.joined(separator:",");priority=updated.priority}
+                .sheet(isPresented:$fieldEditing){SourceFieldEditor(kind:source.kind,original:source,repository:repository){records=$0}}
                 .sheet(isPresented:$editing){SourceJSONEditor(kind:source.kind,original:source,repository:repository){records=$0}}
             } else {ContentUnavailableView("来源已删除",systemImage:"trash")}
         }.navigationTitle("来源详情").navigationBarTitleDisplayMode(.inline)

@@ -26,6 +26,7 @@ import LocalBookCore
     @State private var saved=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
+    @State private var persistVariables=false
     var body:some View {
         List {
             Section("书籍信息") {
@@ -38,6 +39,7 @@ import LocalBookCore
             }
             Section {
                 if MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
+                Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
                 if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}
                 else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
@@ -66,7 +68,7 @@ import LocalBookCore
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork)
+        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil)
     }
     private func load(allowScript:Bool=false){
         work=Task { @MainActor in

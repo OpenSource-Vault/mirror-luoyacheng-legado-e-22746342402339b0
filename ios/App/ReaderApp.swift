@@ -107,6 +107,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{Label("存储空间",systemImage:"internaldrive")}
             }
             Section("工具与诊断"){
+                NavigationLink{SourceCheckView(records:sources,transport:searchTransport)}label:{Label("批量书源检测",systemImage:"checklist")}
                 NavigationLink{DiagnosticsView()}label:{Label("诊断日志",systemImage:"list.bullet.rectangle")}
                 NavigationLink{RuleDebugView()}label:{Label("离线规则调试",systemImage:"text.magnifyingglass")}
                 NavigationLink{ScriptDebugView()}label:{Label("离线脚本调试",systemImage:"terminal")}

@@ -601,8 +601,9 @@ extension SQLiteSourceStore {
 
 /// Keep file IO and SQLite work off the UI actor.
 public actor SourceRepository {
+    public nonisolated let scriptStorage:SQLiteSourceStore
     private let store: SQLiteSourceStore
-    public init(store: SQLiteSourceStore) { self.store = store }
+    public init(store: SQLiteSourceStore) { self.store = store;self.scriptStorage=store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
@@ -678,16 +679,22 @@ public struct ScriptStateRecord: Sendable, Equatable {
     public let payload:Data
 }
 extension SQLiteSourceStore {
-    public func scriptState(sourceID:String) throws -> ScriptStateRecord? {
+    public func scriptState(sourceID:String,expectedSource:SourceDocument?=nil) throws -> ScriptStateRecord? {
         guard validKey(sourceID),sourceID.utf8.count<=8192 else { throw StorageError("Invalid source ID") }
-        return try withDatabase { db in try readScriptState(db,sourceID:sourceID) }
+        return try withDatabase { db in
+            try transaction(db){
+                if let expectedSource{try validateScriptSource(db,sourceID:sourceID,expected:expectedSource)}
+                return try readScriptState(db,sourceID:sourceID)
+            }
+        }
     }
     /// Compare-and-swap prevents stale sessions from silently overwriting state.
-    public func saveScriptState(sourceID:String,payload:Data,expectedRevision:Int64) throws -> Int64 {
+    public func saveScriptState(sourceID:String,payload:Data,expectedRevision:Int64,expectedSource:SourceDocument?=nil) throws -> Int64 {
         guard validKey(sourceID),sourceID.utf8.count<=8192,!payload.isEmpty,payload.count<=512*1024,
               expectedRevision>=0,expectedRevision<Int64.max else { throw StorageError("Invalid script state") }
         return try withDatabase { db in
             try transaction(db) {
+                if let expectedSource{try validateScriptSource(db,sourceID:sourceID,expected:expectedSource)}
                 let current=try readScriptState(db,sourceID:sourceID)?.revision ?? 0
                 guard current==expectedRevision else { throw StorageError("Script state revision conflict") }
                 let next=current+1
@@ -700,6 +707,15 @@ extension SQLiteSourceStore {
                 }
                 return next
             }
+        }
+    }
+    private func validateScriptSource(_ db:OpaquePointer,sourceID:String,expected:SourceDocument)throws{
+        guard expected.id==sourceID,expected.enabled else{throw SourceEditError.conflict}
+        try statement(db,"SELECT payload FROM sources WHERE id=?"){stmt in
+            try bindText(db,stmt,1,sourceID)
+            guard sqlite3_step(stmt)==SQLITE_ROW,let bytes=sqlite3_column_blob(stmt,0) else{throw SourceEditError.missing}
+            let length=Int(sqlite3_column_bytes(stmt,0))
+            guard length>0,length<=32*1024*1024,try SourceCodec.decode(Data(bytes:bytes,count:length))==[expected] else{throw SourceEditError.conflict}
         }
     }
     private func readScriptState(_ db:OpaquePointer,sourceID:String)throws->ScriptStateRecord? {

@@ -20,6 +20,7 @@ import SigmaCore
     @State private var allowScript=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
+    @State private var persistVariables=false
     @State private var exact=false
     @State private var confirming=false
     @State private var work:Task<Void,Never>?
@@ -41,7 +42,7 @@ import SigmaCore
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
-            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
+            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("批量书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索") {
                 if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
@@ -62,6 +63,7 @@ import SigmaCore
                 Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
                 Toggle("允许 JS 书源规则",isOn:$allowScript).disabled(work != nil)
+                Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
                 Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
                 Toggle("使用已选来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
@@ -113,7 +115,7 @@ import SigmaCore
         let sources=chosen,keyword=query,post=allowPOST,script=allowScript,login=allowLogin,scriptNetwork=allowScript && allowScriptNetwork
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
-            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && !(source.fields["loginUrl"]?.string ?? "").isEmpty,allowScriptNetwork:scriptNetwork))
+            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && !(source.fields["loginUrl"]?.string ?? "").isEmpty,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil))
         })
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
