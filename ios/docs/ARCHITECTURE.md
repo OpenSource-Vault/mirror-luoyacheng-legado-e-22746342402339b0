@@ -15,3 +15,5 @@ iOS 受沙盒、后台调度、App Store 动态脚本政策限制；用等价能
 0.3.1 RuleEngine 可生成 NetworkCore.SourceRequest，解析严格 JSON 静态选项与页码候选，不直接发起网络。脚本及 WebView 等明确拒绝，待 0.4 接入权限隔离。
 
 0.4.1/0.4.2：JavaScriptRuntime（QuickJS，固定修订，独立运行时、内存软上限及中断回调）→ JavaScriptBridge（白名单 JSON 调用）→ JavaCompat（纯 Swift 工具）。无 std/os、网络、文件、计时器、原生类反射；仅离线手动调试。中断为引擎定期检查，非进程级硬隔离；不自动执行第三方脚本。
+
+0.4.3/0.4.4：ScriptContextCore 管理源级会话、元数据白名单、分层变量快照及回滚；ScriptNetworkCore 实现授权策略、异步 NetworkCore 适配、同步 JS 回调等待与取消、请求配额，默认无网络权限。生产环境仍需宿主源注册器、持久化及 DNS/IP 策略；不开放自动运行。

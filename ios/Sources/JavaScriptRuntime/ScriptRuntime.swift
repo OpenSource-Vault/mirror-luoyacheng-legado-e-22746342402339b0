@@ -19,13 +19,24 @@ public struct ScriptLimits: Sendable {
     public let milliseconds:Int
     public let memoryBytes:Int
     public init(milliseconds:Int=1000,memoryBytes:Int=16*1024*1024) {
-        self.milliseconds=min(3000,max(50,milliseconds))
+        self.milliseconds=min(15000,max(50,milliseconds))
         self.memoryBytes=min(32*1024*1024,max(4*1024*1024,memoryBytes))
     }
 }
 public protocol ScriptUtilityProvider: Sendable {
     /// JSON envelope string, with no platform handles or credentials.
     func invoke(_ request:String) -> String
+    var additionalMethods:[String] { get }
+    func invoke(_ request:String, control:ScriptCallControl) -> String
+}
+public extension ScriptUtilityProvider {
+    var additionalMethods:[String] { [] }
+    func invoke(_ request:String, control:ScriptCallControl) -> String { invoke(request) }
+}
+public struct ScriptCallControl: Sendable {
+    private let check:@Sendable () -> Bool
+    public init(isCancelled:@escaping @Sendable () -> Bool) { self.check=isCancelled }
+    public var isCancelled:Bool { check() }
 }
 private final class ExecutionBudget: @unchecked Sendable {
     private let lock=NSLock()
@@ -44,14 +55,17 @@ private final class ExecutionBudget: @unchecked Sendable {
 public actor ScriptRuntime {
     private var running=false
     public init() {}
-    public func evaluate(_ source:String, limits:ScriptLimits=ScriptLimits(), utilities:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
-        guard !running, source.utf8.count <= 64*1024, !source.contains("\0") else { throw ScriptFailure.limit }
+    public func evaluate(_ source:String, limits:ScriptLimits=ScriptLimits(), utilities:(any ScriptUtilityProvider)?=nil, bindings:[String:JSONValue]=[:], library:String="") async throws -> JSONValue {
+        guard !running, source.utf8.count <= 64*1024, library.utf8.count <= 128*1024, !source.contains("\0"), !library.contains("\0") else { throw ScriptFailure.limit }
         try Task.checkCancellation()
         running=true
         defer { running=false }
+        let bindingData=try JSONEncoder().encode(bindings)
+        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo"]
+        guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
         let task=Task.detached(priority:.userInitiated) {
-            try Self.execute(source,limits:limits,budget:budget,utilities:utilities)
+            try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library)
         }
         return try await withTaskCancellationHandler(operation:{
             let value = try await task.value
@@ -59,7 +73,7 @@ public actor ScriptRuntime {
             return value
         },onCancel:{budget.cancel();task.cancel()})
     }
-    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?) throws -> JSONValue {
+    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String) throws -> JSONValue {
         guard !budget.expired() else { throw ScriptFailure.interrupted }
         guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{budget.expired()},flushJobsAfterEval:false)),
               let context=runtime.createContext() else { throw ScriptFailure.unavailable }
@@ -70,16 +84,21 @@ public actor ScriptRuntime {
                         guard !budget.expired(),argc==1,let argv,
                               let value=JSValue(ctx,value:argv[0]),value.isString,
                               let request=value.string,request.utf8.count <= 512*1024 else { return JSError.exception("Utility argument limit") }
-                        let answer=utilities.invoke(request)
+                        let answer=utilities.invoke(request,control:ScriptCallControl(isCancelled:{budget.expired()}))
                         guard !budget.expired(),answer.utf8.count <= 512*1024 else { return JSError.interrupted }
                         return answer
                     }
                 }
                 guard module != nil else { throw ScriptFailure.unavailable }
+                let methodData=try JSONEncoder().encode(utilities.additionalMethods)
+                guard methodData.count<=4096 else { throw ScriptFailure.limit }
+                context.setGlobalProperty(name:"__reader_methods",value:String(decoding:methodData,as:UTF8.self))
                 // Native module setup executes only bundled code.
                 try context.evaluate(Self.bridge,options:EvalOptions(type:.module,filename:"reader-bridge.js"))
             }
-            context.setGlobalProperty(name:"__reader_source",value:source)
+            context.setGlobalProperty(name:"__reader_bindings",value:String(decoding:bindingData,as:UTF8.self))
+            try context.evaluate(Self.bindingsBootstrap)
+            context.setGlobalProperty(name:"__reader_source",value:library.isEmpty ? source : library + "\n;\n" + source)
             let result=try context.evaluate(Self.wrapper,options:EvalOptions(filename:"reader-evaluate.js"))
             guard !budget.expired() else { throw ScriptFailure.interrupted }
             guard result.isString,let output=result.string,output.utf8.count <= 512*1024 else { throw ScriptFailure.invalidResult }
@@ -90,6 +109,17 @@ public actor ScriptRuntime {
             throw ScriptFailure.exception(String(error.message.prefix(1024)))
         } catch { throw ScriptFailure.invalidResult }
     }
+    private static let bindingsBootstrap = """
+    (() => {
+      const bindings=JSON.parse(globalThis.__reader_bindings);
+      delete globalThis.__reader_bindings;
+      for (const name of Object.keys(bindings))
+        Object.defineProperty(globalThis,name,{value:bindings[name],writable:true,configurable:true});
+      if (typeof java !== 'undefined' && typeof java.get === 'function' && typeof source !== 'undefined' && source && typeof source === 'object') {
+        Object.defineProperties(source,{get:{value:k=>java.getSourceVariable(k)},put:{value:(k,v)=>java.putSourceVariable(k,v)}});
+      }
+    })()
+    """
     private static let wrapper = """
     (() => {
       const code = globalThis.__reader_source;
@@ -114,8 +144,17 @@ public actor ScriptRuntime {
       return response.value;
     };
     const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','randomUUID','md5Encode','sha256'];
+    const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
-    for (const name of names) Object.defineProperty(tools, name, {value:(...args)=>call(name,args),enumerable:true});
+    const wrap = r => Object.freeze({body:()=>r.body,code:()=>r.code,statusCode:()=>r.code,url:()=>r.url,
+        message:()=>r.message,headers:()=>r.headers,header:k=>r.headers[String(k).toLowerCase()] ?? null,
+        isSuccessful:()=>r.code>=200&&r.code<300});
+    for (const name of [...new Set([...names,...extra])]) Object.defineProperty(tools, name, {value:(...args)=>{
+        const value=call(name,args);
+        if (name==='ajaxAll') return value.map(wrap);
+        if (['connect','get','head','post'].includes(name)) return wrap(value);
+        return value;
+    },enumerable:true});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});
     """
 }

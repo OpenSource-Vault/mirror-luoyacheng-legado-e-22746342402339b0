@@ -12,7 +12,9 @@ let package = Package(
         .library(name: "RuleEngine", targets: ["RuleEngine"]),
         .library(name: "JavaScriptRuntime", targets: ["JavaScriptRuntime"]),
         .library(name: "JavaScriptBridge", targets: ["JavaScriptBridge"]),
-        .library(name: "JavaCompat", targets: ["JavaCompat"])
+        .library(name: "JavaCompat", targets: ["JavaCompat"]),
+        .library(name: "ScriptContextCore", targets: ["ScriptContextCore"]),
+        .library(name: "ScriptNetworkCore", targets: ["ScriptNetworkCore"])
     ],
     dependencies: [.package(url: "https://github.com/tid-kijyun/Kanna.git", exact: "6.0.0"),
         .package(url: "https://github.com/zqqf16/QuickJS-Swift.git", revision: "50eb132d6bc89736f478cf8336948fb62133a264")],
@@ -23,6 +25,9 @@ let package = Package(
         .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore", "SigmaCore"]),
         .target(name: "NetworkCore"),
         .target(name: "JavaCompat"),
+        .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge"]),
+        .target(name: "ScriptNetworkCore", dependencies: ["ScriptContextCore", "JavaScriptRuntime", "NetworkCore", "RuleEngine", "SigmaCore"]),
+        .testTarget(name: "ScriptIntegrationTests", dependencies: ["ScriptContextCore", "ScriptNetworkCore", "JavaScriptRuntime", "SigmaCore", "NetworkCore"]),
         .target(name: "JavaScriptRuntime", dependencies: ["SigmaCore", .product(name: "QuickJS", package: "QuickJS-Swift")]),
         .target(name: "JavaScriptBridge", dependencies: ["JavaScriptRuntime", "JavaCompat", "SigmaCore"]),
         .testTarget(name: "JavaScriptBridgeTests", dependencies: ["JavaScriptBridge", "JavaScriptRuntime", "JavaCompat", "SigmaCore"]),

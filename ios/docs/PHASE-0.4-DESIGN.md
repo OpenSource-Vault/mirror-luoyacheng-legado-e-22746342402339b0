@@ -18,3 +18,5 @@
 决定采用 QuickJS-Swift 固定修订 50eb132d6bc89736f478cf8336948fb62133a264，MIT。理由：可设内存上限和中断回调，且不启用 std/os。每次全新上下文，单实例单任务，64 KiB 脚本、512 KiB JSON 输入输出，默认 1 秒、16 MiB 引擎预算。并非进程级安全沙盒；中断依赖引擎检查点及原生工具返回；仅手动离线调试。工具范围：Base64、Hex、有符号字节数组、字符编码、Java URLEncoder 形式、时间格式、ICU 简繁、MD5/SHA256。ICU/Java 日期格式与原版细节需差分；复杂重载及其他工具、作用域、网络、登录待后续。
 
 0.4.2 复核：AppConst.kt dateFormat 按 yyyy/MM/dd HH:mm 和本地时区实现，randomUUID 返回小写 UUID。MD5/SHA256 属纯工具扩展；完整原版接口名与重载继续差分。新增取消、内存限制恢复、UUID、结果大小测试。
+
+0.4.3/0.4.4 初版：源会话独立；result/key/page/book/chapter/source/baseUrl/title/src/nextChapterUrl/rssArticle/fromBookInfo 纯 JSON 绑定；java.get/put、source.get/put 和 jsLib 初版；ajax/ajaxAll/connect/get/head/post 通过独立 transport。响应方法子集，网络默认禁止，显式 HTTPS origin、POST 选择授权、限流、配额和取消。Cookie 直接访问、登录、原版共享作用域及真实差分仍待补。

@@ -1,0 +1,78 @@
+import XCTest
+import Foundation
+import SigmaCore
+import JavaScriptRuntime
+import ScriptContextCore
+import ScriptNetworkCore
+import NetworkCore
+
+private actor Fixture:ScriptHTTPTransport {
+    var requests:[SourceRequest]=[]
+    func send(_ request:SourceRequest) async throws->SourceResponse {
+        requests.append(request)
+        if request.url.path=="/slow" { try await Task.sleep(nanoseconds:5_000_000_000) }
+        return SourceResponse(data:Data((request.method == .head ? "" : "body:"+request.url.path).utf8),url:request.url,status:request.url.path=="/missing" ? 404:200,contentType:"text/plain; charset=utf-8",charset:nil,headers:["content-type":"text/plain","set-cookie":"secret=1"])
+    }
+    func count()->Int { requests.count }
+}
+final class ScriptIntegrationTests:XCTestCase {
+    let base=URL(string:"https://example.test")!
+    func testContextAndLibrary() async throws {
+        let session=SourceScriptSession(sourceID:"a")
+        let context=SourceScriptContext(result:.string("正文"),key:"词",page:3,book:["name":.string("书"),"password":.string("secret")],chapter:["title":.string("章")],source:["bookSourceName":.string("源"),"header":.string("secret")],baseURL:base)
+        let output=try await session.evaluate("@js:[decorate(result),key,page,book.name,title,source.bookSourceName,typeof source.header,typeof book.password]",context:context,library:"function decorate(s){return s+'!'}")
+        XCTAssertEqual(output,.array([.string("正文!"),.string("词"),.integer(3),.string("书"),.string("章"),.string("源"),.string("undefined"),.string("undefined")]))
+    }
+    func testVariablesAndRollback() async throws {
+        let session=SourceScriptSession(sourceID:"a")
+        let other=SourceScriptSession(sourceID:"b")
+        let context=SourceScriptContext(book:["bookUrl":.string("book"),"name":.string("name")],chapter:["url":.string("chapter"),"title":.string("title")])
+        _=try await session.evaluate("source.put('x','source');java.put('x','chapter')",context:context)
+        let value=try await session.evaluate("[java.get('x'),source.get('x'),java.get('bookName'),java.get('title')]",context:context)
+        XCTAssertEqual(value,.array([.string("chapter"),.string("source"),.string("name"),.string("title")]))
+        do { _=try await session.evaluate("java.put('x','bad');throw Error('fail')",context:context);XCTFail("expected failure") } catch {}
+        let after=try await session.evaluate("java.get('x')",context:context)
+        let isolated=try await other.evaluate("java.get('x')",context:context)
+        XCTAssertEqual(after,.string("chapter"));XCTAssertEqual(isolated,.string(""))
+    }
+    func testNetworkDefaultDisabled() async throws {
+        let fixture=Fixture()
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(),transport:fixture,baseURL:base)
+        do { _=try await SourceScriptSession(sourceID:"a").evaluate("java.ajax('/a')",context:SourceScriptContext(),additional:network);XCTFail("expected denial") } catch {}
+        let count=await fixture.count();XCTAssertEqual(count,0)
+    }
+    func testAjaxConnectAndHeaders() async throws {
+        let fixture=Fixture()
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        let value=try await SourceScriptSession(sourceID:"a").evaluate("[java.ajax('/a'),java.connect('/missing').code(),java.get('/b',{}).header('set-cookie'),java.head('/a',{}).body()]",context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(value,.array([.string("body:/a"),.integer(404),.null,.string("")]))
+        let count=await fixture.count();XCTAssertEqual(count,4)
+    }
+    func testBatchAndQuota() async throws {
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:2),transport:fixture,baseURL:base)
+        let value=try await session.evaluate("java.ajaxAll(['/a','/b']).map(r=>r.body())",context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(value,.array([.string("body:/a"),.string("body:/b")]))
+        do { _=try await session.evaluate("java.ajax('/c')",context:SourceScriptContext(),additional:network);XCTFail("expected quota") } catch {}
+        let count=await fixture.count();XCTAssertEqual(count,2)
+    }
+    func testCrossOriginAndCredentialsDenied() async throws {
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        for script in ["java.ajax('https://other.test/a')","java.ajax('http://example.test/a')","java.get('/a',{Authorization:'secret'})","java.post('/a','x',{})","java.ajaxAll(['/a','https://other.test/b'])","java.ajaxAll(['/a'],true)"] {
+            do { _=try await session.evaluate(script,context:SourceScriptContext(),additional:network);XCTFail("expected denial") } catch {}
+        }
+        let count=await fixture.count();XCTAssertEqual(count,0)
+    }
+    func testPOSTAndCancellation() async throws {
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:true),transport:fixture,baseURL:base)
+        let value=try await session.evaluate("java.post('/a','q=x',{'Content-Type':'application/x-www-form-urlencoded'}).body()",context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(value,.string("body:/a"))
+        let task=Task{try await session.evaluate("java.ajax('/slow')",context:SourceScriptContext(),limits:ScriptLimits(milliseconds:3000),additional:network)}
+        try await Task.sleep(nanoseconds:50_000_000);task.cancel()
+        do { _=try await task.value;XCTFail("expected cancellation") } catch {}
+        let recovered=try await session.evaluate("2+2",context:SourceScriptContext())
+        XCTAssertEqual(recovered,.integer(4))
+    }
+}

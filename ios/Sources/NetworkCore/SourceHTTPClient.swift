@@ -23,6 +23,10 @@ public struct SourceResponse: Sendable {
     public let status: Int
     public let contentType: String?
     public let charset: String?
+    public let headers:[String:String]
+    public init(data:Data,url:URL,status:Int,contentType:String?,charset:String?,headers:[String:String]=[:]) {
+        self.data=data;self.url=url;self.status=status;self.contentType=contentType;self.charset=charset;self.headers=headers
+    }
     public func text() throws -> String { try ResponseTextDecoder.decode(data, explicit: charset, contentType: contentType) }
 }
 
@@ -92,7 +96,7 @@ public actor SourceHTTPClient {
         }
         restored = true
     }
-    public func perform(_ input: SourceRequest) async throws -> SourceResponse {
+    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false) async throws -> SourceResponse {
         guard let scheme = input.url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               input.url.host != nil, input.url.user == nil, input.url.password == nil else { throw NetworkError.invalidURL }
         while active >= maxConcurrent { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -134,8 +138,13 @@ public actor SourceHTTPClient {
         #endif
         try persistCookies()
         guard let http = response as? HTTPURLResponse else { throw NetworkError.invalidResponse }
-        guard (200..<300).contains(http.statusCode) else { throw NetworkError.httpStatus(http.statusCode) }
+        guard acceptHTTPError || (200..<300).contains(http.statusCode) else { throw NetworkError.httpStatus(http.statusCode) }
         guard data.count <= maxBytes else { throw NetworkError.bodyTooLarge }
-        return SourceResponse(data: data, url: http.url ?? input.url, status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), charset: input.charset)
+        var headers:[String:String]=[:]
+        for (key,value) in http.allHeaderFields {
+            guard let name=key as? String else { continue }
+            headers[name.lowercased()]=String(describing:value)
+        }
+        return SourceResponse(data: data, url: http.url ?? input.url, status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), charset: input.charset,headers:headers)
     }
 }

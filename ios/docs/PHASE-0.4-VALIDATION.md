@@ -9,3 +9,9 @@
 - [ ] 0.4.3 书源变量与作用域、0.4.4 网络、0.4.5 WKWebView 登录、0.4.6 完整验收尚未开始
 
 后续复核 AppConst.kt 的 dateFormat 实为 yyyy/MM/dd HH:mm、设备时区，已修正 timeFormat；补 randomUUID、取消、内存耗尽及输出体积专项测试。MD5/SHA256 为纯工具扩展，未证明与 JsExtensions 原版同名。不得宣称所有重载等价。
+
+## 0.4.2 验收
+544425f [CI 47317290942](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47317290942)：45/45 测试，0 failures，完整模拟器构建成功。真机及原版差分保留。
+
+## 0.4.3/0.4.4
+新增 ScriptContextCore 和 ScriptNetworkCore，7 项集成测试，累计 52 项待 CI。变量按源实例隔离，书籍/章节分层，成功提交/失败回滚；持久化快照由宿主控制，未接数据库。jsLib 同次 eval，完整 Rhino 共享作用域及混合规则待补。网络默认关闭，宿主需显式批准 HTTPS origin，POST 单独授权；禁止任意敏感请求头、跨源重定向、跳过限流，单次预算和响应限制。ajaxAll 顺序执行，connect/get/head/post 返回简化响应对象；cookie 仅可由宿主启用独立会话自动携带，getCookie 与登录待 0.4.5。未接自动书源执行、真实网站、完整 DNS/IP 防护或全局限流注册器。模拟网络测试不代表真实网络验收。

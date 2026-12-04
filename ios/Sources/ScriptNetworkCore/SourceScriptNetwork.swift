@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import SigmaCore
+import JavaScriptRuntime
+import ScriptContextCore
+import NetworkCore
+import RuleEngine
+
+public enum ScriptNetworkError:Error { case denied,quota,invalid,timeout }
+/// Host grants exact HTTPS origins, never a wildcard. No grants by default.
+/// This is not a DNS/IP firewall; the host must grant only trusted public origins.
+public struct ScriptNetworkPolicy: Sendable {
+    private let origins:Set<String>
+    public let allowPOST:Bool
+    public let maxRequests:Int
+    public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6) {
+        origins=Set(approvedOrigins.compactMap(Self.origin))
+        self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests))
+    }
+    private static func origin(_ url:URL)->String? {
+        guard url.scheme?.lowercased()=="https",let host=url.host?.lowercased(),
+              host.contains("."),!host.hasSuffix("."),!host.hasSuffix(".local"),!host.hasSuffix(".localhost"),
+              !host.contains(":"),!host.split(separator:".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
+              url.user==nil,url.password==nil else { return nil }
+        return "\(host):\(url.port ?? 443)"
+    }
+    public func allows(_ request:SourceRequest)->Bool {
+        guard let origin=Self.origin(request.url),origins.contains(origin) else { return false }
+        return request.method != .post || allowPOST
+    }
+}
+public protocol ScriptHTTPTransport:Sendable {
+    func send(_ request:SourceRequest) async throws -> SourceResponse
+}
+/// Keep one transport per source; cookies default off. Never share between sources.
+public struct SourceHTTPTransport:ScriptHTTPTransport {
+    private let client:SourceHTTPClient
+    public init(rate:RatePolicy?=nil,cookiesEnabled:Bool=false) {
+        client=SourceHTTPClient(rate:rate,cookiesEnabled:cookiesEnabled,maxConcurrent:2,maxBytes:256*1024)
+    }
+    public func send(_ request:SourceRequest) async throws -> SourceResponse { try await client.perform(request,acceptHTTPError:true) }
+}
+private final class ResponseBox:@unchecked Sendable {
+    private let lock=NSLock()
+    private var result:Result<SourceResponse,Error>?
+    func set(_ value:Result<SourceResponse,Error>) { lock.lock();result=value;lock.unlock() }
+    func get()->Result<SourceResponse,Error>? { lock.lock();defer{lock.unlock()};return result }
+}
+/// Per-evaluation quota. The synchronous Rhino-compatible API waits on the
+/// QuickJS serial dispatch queue, never the UI actor; the transport is async.
+public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable {
+    public let additionalMethods=["ajax","ajaxAll","connect","get","head","post"]
+    private let policy:ScriptNetworkPolicy
+    private let transport:any ScriptHTTPTransport
+    private let baseURL:URL?
+    private let lock=NSLock()
+    private var remaining:Int
+    public init(policy:ScriptNetworkPolicy,transport:any ScriptHTTPTransport,baseURL:URL?=nil) {
+        self.policy=policy;self.transport=transport;self.baseURL=baseURL;remaining=policy.maxRequests
+    }
+    public func invoke(_ request:String)->String { ScriptEnvelope.fail("Network requires a controlled script invocation") }
+    public func invoke(_ request:String,control:ScriptCallControl)->String {
+        do {
+            guard !control.isCancelled else { throw ScriptNetworkError.timeout }
+            let (name,args)=try ScriptEnvelope.decode(request)
+            if name=="ajaxAll" {
+                guard (1...2).contains(args.count),case .array(let urls)=args[0],urls.count<=6,
+                      args.count==1 || args[1] == .bool(false) else { throw ScriptNetworkError.invalid }
+                // Validate every destination before performing any request.
+                let requests=try urls.map{try makeRequest("connect",[$0])}
+                try reserve(requests.count)
+                var results:[JSONValue]=[]
+                for request in requests { results.append(try responseValue(send(request,control:control))) }
+                return ScriptEnvelope.ok(.array(results))
+            }
+            let input=try makeRequest(name,args)
+            try reserve(1)
+            let response=try send(input,control:control)
+            if name=="ajax" {
+                guard (200..<300).contains(response.status) else { throw ScriptNetworkError.invalid }
+                return ScriptEnvelope.ok(.string(try response.text()))
+            }
+            return ScriptEnvelope.ok(try responseValue(response))
+        } catch {
+            // No URL, response body, or credential leaks in error messages.
+            return ScriptEnvelope.fail("Network denied, failed, cancelled or over budget")
+        }
+    }
+    private func reserve(_ count:Int)throws {
+        lock.lock();defer{lock.unlock()}
+        guard count<=remaining else { throw ScriptNetworkError.quota }
+        remaining-=count
+    }
+    private func makeRequest(_ name:String,_ args:[JSONValue])throws -> SourceRequest {
+        guard additionalMethods.contains(name),let url=args.first?.string,url.utf8.count<=8192 else { throw ScriptNetworkError.invalid }
+        var request:SourceRequest
+        switch name {
+        case "ajax","connect":
+            guard (1...2).contains(args.count) else { throw ScriptNetworkError.invalid }
+            request=try StaticRequestRule.compile(url,key:"",page:1,baseURL:baseURL)
+            if args.count==2 {
+                guard name=="connect" else { throw ScriptNetworkError.invalid }
+                request.headers.merge(try headers(args[1])){_,new in new}
+            }
+        case "get","head","post":
+            guard let resolved=URL(string:url,relativeTo:baseURL)?.absoluteURL else { throw ScriptNetworkError.invalid }
+            let method:RequestMethod=name=="post" ? .post : name=="head" ? .head : .get
+            if method == .post {
+                guard (2...3).contains(args.count),let body=args[1].string,body.utf8.count<=64*1024 else { throw ScriptNetworkError.invalid }
+                request=SourceRequest(url:resolved,method:method,headers:args.count==3 ? try headers(args[2]):[:],body:Data(body.utf8))
+            } else {
+                guard (1...2).contains(args.count) else { throw ScriptNetworkError.invalid }
+                request=SourceRequest(url:resolved,method:method,headers:args.count==2 ? try headers(args[1]):[:])
+            }
+        default:throw ScriptNetworkError.invalid
+        }
+        guard policy.allows(request),(request.body?.count ?? 0) <= 64*1024,request.headers.count<=16 else { throw ScriptNetworkError.denied }
+        let safe:Set<String>=["accept","accept-language","content-type","user-agent","referer"]
+        var seen=Set<String>()
+        for (name,value) in request.headers {
+            let lower=name.lowercased()
+            guard safe.contains(lower),seen.insert(lower).inserted,value.utf8.count<=2048,!value.contains("\r"),!value.contains("\n") else { throw ScriptNetworkError.denied }
+            if lower=="referer" {
+                guard let target=URL(string:value),policy.allows(SourceRequest(url:target)) else { throw ScriptNetworkError.denied }
+            }
+        }
+        return request
+    }
+    private func headers(_ value:JSONValue)throws->[String:String] {
+        if value == .null { return [:] }
+        let decoded:JSONValue
+        if let text=value.string { decoded=try JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)) }
+        else { decoded=value }
+        guard case .object(let fields)=decoded,fields.count<=16 else { throw ScriptNetworkError.invalid }
+        return try fields.mapValues{guard let text=$0.string else { throw ScriptNetworkError.invalid };return text}
+    }
+    private func send(_ request:SourceRequest,control:ScriptCallControl)throws->SourceResponse {
+        guard !control.isCancelled else { throw ScriptNetworkError.timeout }
+        let box=ResponseBox(),signal=DispatchSemaphore(value:0),transport=self.transport
+        let task=Task.detached {
+            do { box.set(.success(try await transport.send(request))) }
+            catch { box.set(.failure(error)) }
+            signal.signal()
+        }
+        let deadline=DispatchTime.now() + .seconds(10)
+        while signal.wait(timeout:.now() + .milliseconds(15)) == .timedOut {
+            if control.isCancelled || DispatchTime.now()>=deadline { task.cancel();throw ScriptNetworkError.timeout }
+        }
+        guard !control.isCancelled,let value=box.get() else { task.cancel();throw ScriptNetworkError.timeout }
+        let result=try value.get()
+        guard result.data.count<=256*1024,policy.allows(SourceRequest(url:result.url)) else { throw ScriptNetworkError.denied }
+        return result
+    }
+    private func responseValue(_ result:SourceResponse)throws->JSONValue {
+        let safe:Set<String>=["content-type","content-length","last-modified","etag","cache-control"]
+        let headers=result.headers.filter{safe.contains($0.key.lowercased())}
+        return .object(["body":.string(try result.text()),"code":.integer(Int64(result.status)),"url":.string(result.url.absoluteString),
+                        "message":.string(HTTPURLResponse.localizedString(forStatusCode:result.status)),
+                        "headers":.object(headers.mapValues{.string($0)})])
+    }
+}
