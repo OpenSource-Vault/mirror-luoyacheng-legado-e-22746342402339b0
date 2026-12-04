@@ -7,6 +7,7 @@ import NetworkCore
 import StorageCore
 import BookSearchCore
 import ContentCore
+import LocalBookCore
 
 @MainActor struct BookDetailView:View {
     let hit:SearchHit
@@ -122,6 +123,7 @@ import ContentCore
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     @State private var books:[LibraryRecord]=[]
+    @State private var importing=false
     @State private var error=""
     var body:some View {
         List {
@@ -129,9 +131,9 @@ import ContentCore
             ForEach(books){book in
                 NavigationLink{
                     SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
-                }label:{VStack(alignment:.leading){Text(book.title);Text(book.author).font(.caption)}}
+                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalText ? "本地 TXT · "+book.author:book.author).font(.caption)}}
             }
-        }.navigationTitle("书架").onAppear{Task{await reload()}}.refreshable{await reload()}
+        }.navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Button("导入 TXT",systemImage:"plus"){importing=true}}}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
     }
     private func reload()async {
         do{books=try await repository.libraryBooks();error=""}catch{self.error="读取书架失败"}
@@ -148,15 +150,19 @@ import ContentCore
     @State private var error=""
     var body:some View {
         List {
-            if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
+            if book.isLocalText,!chapters.isEmpty{
+                NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
+            }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
             }
-            if let latestBook {
+            if let latestBook,!book.isLocalText {
                 NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
             }
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in
-                if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
+                if book.isLocalText {
+                    NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:nil,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
+                }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
                 }else{Text(chapter.title).foregroundStyle(.secondary)}
             }

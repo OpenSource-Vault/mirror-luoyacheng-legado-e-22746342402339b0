@@ -128,6 +128,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
+        try execute(db, "CREATE TABLE IF NOT EXISTS local_chapter_text (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
         try execute(db, "CREATE TABLE IF NOT EXISTS script_variables (source_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), payload BLOB NOT NULL)")
         return try body(db)
     }
@@ -216,7 +217,10 @@ extension SQLiteSourceStore {
         }
     }
     /// Insert a new book and its first TOC atomically. Never overwrite existing reading progress.
-    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord])throws {
+    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord],localBodies:[String:String]?=nil)throws {
+        if let localBodies {
+            guard book.isLocalText,chapters.count<=4096,Set(localBodies.keys)==Set(chapters.map(\.url)),localBodies.values.allSatisfy({ !$0.isEmpty && $0.utf8.count<=128*1024 }),localBodies.values.reduce(0,{$0+$1.utf8.count})<=32*1024*1024 else{throw StorageError("Invalid local book content")}
+        }else if book.isLocalText{throw StorageError("Missing local chapter content")}
         guard validKey(book.id),!chapters.isEmpty,chapters.allSatisfy({$0.bookURL==book.id && validKey($0.url) && $0.index>=0}),
               Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count else {throw StorageError("Invalid book or chapters")}
         try withDatabase { db in
@@ -233,12 +237,28 @@ extension SQLiteSourceStore {
                         guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else {throw failure(db)}
                     }
                 }
+                if let localBodies {
+                    try statement(db,"INSERT INTO local_chapter_text(book_id,url,payload) VALUES(?,?,?)"){stmt in
+                        for chapter in chapters {
+                            try Task.checkCancellation()
+                            try bindText(db,stmt,1,book.id);try bindText(db,stmt,2,chapter.url)
+                            try bindRecord(db,stmt,3,localBodies[chapter.url]!)
+                            guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else{throw failure(db)}
+                        }
+                    }
+                }
             }
         }
     }
+    public func localChapterText(bookID:String,url:String)throws->String?{
+        try withDatabase{db in try statement(db,"SELECT payload FROM local_chapter_text WHERE book_id=? AND url=?"){stmt in
+            try bindText(db,stmt,1,bookID);try bindText(db,stmt,2,url)
+            return try readRecords(db,stmt,as:String.self).first
+        }}
+    }
     /// Commit a verified source change atomically; abort if old state changed or target exists.
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {
-        guard validKey(expected.id),validKey(replacement.id),expected.id != replacement.id,!chapters.isEmpty,
+        guard !expected.isLocalText,!replacement.isLocalText,validKey(expected.id),validKey(replacement.id),expected.id != replacement.id,!chapters.isEmpty,
               chapters.allSatisfy({$0.bookURL==replacement.id && validKey($0.url) && $0.index>=0}),
               Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count,
               chapters.contains(where:{$0.index==replacement.chapterIndex}) else {throw StorageError("Invalid source switch")}
@@ -393,6 +413,8 @@ public actor SourceRepository {
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
+    public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String])throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies)}
+    public func localChapterText(bookID:String,url:String)throws->String?{try store.localChapterText(bookID:bookID,url:url)}
     public func importFile(_ url: URL) throws -> (records: [SourceDocument], imported: Int) {
         let incoming=try readFile(url)
         return (try store.merge(incoming),incoming.count)

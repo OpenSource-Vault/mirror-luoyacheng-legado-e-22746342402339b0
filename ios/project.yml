@@ -38,6 +38,8 @@ targets:
         product: ContentCore
       - package: ReaderCorePackages
         product: TypographyCore
+      - package: ReaderCorePackages
+        product: LocalBookCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.opensourcevault.legado.reader
@@ -47,8 +49,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: 0.6.6
-        CURRENT_PROJECT_VERSION: 15
+        MARKETING_VERSION: 0.7.2
+        CURRENT_PROJECT_VERSION: 16
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:

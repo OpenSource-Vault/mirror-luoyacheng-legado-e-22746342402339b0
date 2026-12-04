@@ -16,3 +16,4 @@
 ## 0.6.5/0.6.6
 纯文本替换/删除、标题/正文启停、按书名或来源精确作用域、规则顺序、简繁转换、原版 isRegex=false 且无 scope/excludeScope 导入子集。不执行任意正则，非 OpenCC 全量等价。显示文本与缓存分离，改变摘要从章首恢复，净化异常回退原文。多页正文单静态链接，最多8页/512KiB，目录边界与重复检测，拒绝跨源、循环、多链接及部分缓存。只读评论扩展：ruleReview.reviewUrl 需显式 {{chapterUrl}}（URL编码），可选 {{paragraphIndex}}（0起始，来源定义）；contentRule 静态选择器返回文本列表，需用户授权 GET。不声称原版段评协议兼容，不自动映射段落、评论数、头像/时间/回复/写操作。新增6项测试，累计108项待 CI。真实网站、设备及原版差分未验收。
 收尾：拒绝同源 HTTP 重定向进入另一已知章节，新增重定向及跨源分页测试，累计109项待 CI。缓存键升级 content-v2，旧临时缓存不再复用，可手动清理；书架、书签及进度数据库不迁移或删除。
+0.6.6 ebaaffd [CI 47332882190](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47332882190)：109/109，0 failures，XcodeGen 和完整 iOS simulator build 成功。

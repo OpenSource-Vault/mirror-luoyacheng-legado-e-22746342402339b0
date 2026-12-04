@@ -14,7 +14,7 @@ import CryptoKit
     let book:LibraryRecord
     let chapters:[ChapterRecord]
     let initialIndex:Int
-    let source:SourceDocument
+    let source:SourceDocument?
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     let repository:SourceRepository
@@ -84,7 +84,7 @@ import CryptoKit
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                else{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}
+                else if !book.isLocalText{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text("本地阅读").font(.caption)}
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }
@@ -94,14 +94,14 @@ import CryptoKit
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
-            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || work != nil)
+            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalText || work != nil)
             Button("章节目录",systemImage:"list.bullet"){directory=true}
             Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
             Button("查看书签",systemImage:"bookmarks"){directory=true}
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
-        .sheet(isPresented:$reviewSheet){if let chapter{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
+        .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
         .sheet(isPresented:$directory){NavigationStack{List{
             Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
@@ -144,20 +144,26 @@ import CryptoKit
         .onDisappear{work?.cancel()}
     }
     private func plan()throws->ChapterContentPlan{
-        guard let chapter,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
+        guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
         return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let plan=try plan()
-                let cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
+                let cached:ChapterContent?
+                if book.isLocalText {
+                    guard let chapter,let text=try await repository.localChapterText(bookID:book.id,url:chapter.url) else{throw SearchFailure.invalidResponse}
+                    cached=ChapterContent(title:chapter.title,text:text)
+                }else{
+                    let plan=try plan()
+                    cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
+                }
                 try Task.checkCancellation()
                 originalContent=cached
-                message=cached==nil ? "请确认后加载正文":"已读取本地缓存"
+                message=cached==nil ? "请确认后加载正文":(book.isLocalText ? "":"已读取本地缓存")
                 applyCleanup()
-            }catch{message="当前章节规则暂不支持"}
+            }catch{message=book.isLocalText ? "本地章节读取失败":"当前章节规则暂不支持"}
         }
     }
     private func loadNetwork(){
@@ -201,7 +207,7 @@ import CryptoKit
     }
     private func applyCleanup(){
         guard let originalContent else{return}
-        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source.name)}
+        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? "本地 TXT")}
         catch{content=originalContent;message="净化失败，已显示原文"}
         acceptContent()
     }
