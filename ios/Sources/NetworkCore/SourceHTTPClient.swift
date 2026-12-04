@@ -52,9 +52,10 @@ public actor SourceHTTPClient {
     private let cookieStorage: HTTPCookieStorage?
     private let vault: (any CookieVault)?
     private let sourceID: String?
+    private let loginOrigin:HTTPSOrigin?
     private var restored = false
     private var active = 0
-    public init(rate: RatePolicy? = nil, cookiesEnabled: Bool = true, maxConcurrent: Int = 4, maxBytes: Int = 16 * 1024 * 1024, protocolClasses: [AnyClass]? = nil, sourceID: String? = nil, cookieVault: (any CookieVault)? = nil) {
+    public init(rate: RatePolicy? = nil, cookiesEnabled: Bool = true, maxConcurrent: Int = 4, maxBytes: Int = 16 * 1024 * 1024, protocolClasses: [AnyClass]? = nil, sourceID: String? = nil, cookieVault: (any CookieVault)? = nil, loginOrigin:HTTPSOrigin?=nil) {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = cookiesEnabled
         if !cookiesEnabled { config.httpCookieStorage = nil }
@@ -62,6 +63,7 @@ public actor SourceHTTPClient {
         config.urlCredentialStorage = nil
         cookieStorage = cookiesEnabled ? config.httpCookieStorage : nil
         self.sourceID = sourceID
+        self.loginOrigin=loginOrigin
         vault = cookiesEnabled ? cookieVault : nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 30
@@ -78,15 +80,31 @@ public actor SourceHTTPClient {
         if let vault {
             guard let sourceID, !sourceID.isEmpty, let cookieStorage else { throw NetworkError.invalidConfiguration }
             if let data = try vault.load(sourceID: sourceID) {
-                for cookie in try CookieSnapshot.decode(data) { cookieStorage.setCookie(cookie) }
+                for cookie in try CookieSnapshot.decode(data) where loginOrigin?.accepts(cookie) ?? true { cookieStorage.setCookie(cookie) }
             }
         }
         restored = true
     }
     private func persistCookies() throws {
         if let vault, let sourceID, let cookieStorage {
-            try vault.save(CookieSnapshot.encode(cookieStorage.cookies ?? []), sourceID: sourceID)
+            let cookies=cookieStorage.cookies ?? []
+            try vault.save(CookieSnapshot.encode(loginOrigin?.filtered(cookies) ?? cookies), sourceID: sourceID)
         }
+    }
+    /// Only a host-created origin-bound client can accept a browser login session.
+    public func replaceLoginCookies(_ cookies:[HTTPCookie]) throws {
+        guard active==0,let loginOrigin,let cookieStorage,cookies.count<=128 else { throw NetworkError.invalidConfiguration }
+        let filtered=loginOrigin.filtered(cookies)
+        guard filtered.count==cookies.count else { throw NetworkError.invalidConfiguration }
+        try restoreCookies()
+        for cookie in cookieStorage.cookies ?? [] { cookieStorage.deleteCookie(cookie) }
+        for cookie in filtered { cookieStorage.setCookie(cookie) }
+    }
+    /// Host-only API. Never expose this to JavaScript.
+    public func loginCookies() throws -> [HTTPCookie] {
+        guard active==0,let loginOrigin,let cookieStorage else { throw NetworkError.invalidConfiguration }
+        try restoreCookies()
+        return loginOrigin.filtered(cookieStorage.cookies ?? [])
     }
     public func clearCookies() throws {
         guard active == 0 else { throw NetworkError.invalidConfiguration }
@@ -98,7 +116,8 @@ public actor SourceHTTPClient {
     }
     public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false) async throws -> SourceResponse {
         guard let scheme = input.url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              input.url.host != nil, input.url.user == nil, input.url.password == nil else { throw NetworkError.invalidURL }
+              input.url.host != nil, input.url.user == nil, input.url.password == nil,
+              loginOrigin?.allows(input.url) ?? true else { throw NetworkError.invalidURL }
         while active >= maxConcurrent { try await Task.sleep(nanoseconds: 20_000_000) }
         try Task.checkCancellation()
         active += 1
@@ -136,6 +155,9 @@ public actor SourceHTTPClient {
         #else
         (data, response) = try await session.data(for: request)
         #endif
+        if let loginOrigin,let cookieStorage {
+            for cookie in cookieStorage.cookies ?? [] where !loginOrigin.accepts(cookie) { cookieStorage.deleteCookie(cookie) }
+        }
         try persistCookies()
         guard let http = response as? HTTPURLResponse else { throw NetworkError.invalidResponse }
         guard acceptHTTPError || (200..<300).contains(http.statusCode) else { throw NetworkError.httpStatus(http.statusCode) }

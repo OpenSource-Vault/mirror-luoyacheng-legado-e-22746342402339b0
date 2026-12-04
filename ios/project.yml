@@ -26,6 +26,10 @@ targets:
         product: ScriptContextCore
       - package: ReaderCorePackages
         product: ScriptNetworkCore
+      - package: ReaderCorePackages
+        product: WebLoginCore
+      - package: ReaderCorePackages
+        product: NetworkCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.opensourcevault.legado.reader
@@ -35,8 +39,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: 0.4.4
-        CURRENT_PROJECT_VERSION: 7
+        MARKETING_VERSION: 0.4.6
+        CURRENT_PROJECT_VERSION: 8
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:

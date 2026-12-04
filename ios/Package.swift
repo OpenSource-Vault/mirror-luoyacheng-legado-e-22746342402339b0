@@ -14,7 +14,8 @@ let package = Package(
         .library(name: "JavaScriptBridge", targets: ["JavaScriptBridge"]),
         .library(name: "JavaCompat", targets: ["JavaCompat"]),
         .library(name: "ScriptContextCore", targets: ["ScriptContextCore"]),
-        .library(name: "ScriptNetworkCore", targets: ["ScriptNetworkCore"])
+        .library(name: "ScriptNetworkCore", targets: ["ScriptNetworkCore"]),
+        .library(name: "WebLoginCore", targets: ["WebLoginCore"])
     ],
     dependencies: [.package(url: "https://github.com/tid-kijyun/Kanna.git", exact: "6.0.0"),
         .package(url: "https://github.com/zqqf16/QuickJS-Swift.git", revision: "50eb132d6bc89736f478cf8336948fb62133a264")],
@@ -24,6 +25,8 @@ let package = Package(
         .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore", "SigmaCore"]),
         .target(name: "NetworkCore"),
+        .target(name: "WebLoginCore", dependencies: ["NetworkCore", "SourceCore", "SigmaCore"]),
+        .testTarget(name: "WebLoginCoreTests", dependencies: ["WebLoginCore", "NetworkCore", "SourceCore"]),
         .target(name: "JavaCompat"),
         .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore"]),
         .target(name: "ScriptNetworkCore", dependencies: ["ScriptContextCore", "JavaScriptRuntime", "NetworkCore", "RuleEngine", "SigmaCore"]),

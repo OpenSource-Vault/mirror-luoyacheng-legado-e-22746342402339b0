@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import SourceCore
 import StorageCore
 import RuleEngine
+import WebLoginCore
+import NetworkCore
 
 @main
 struct ReaderApp: App {
@@ -15,6 +17,7 @@ struct RootView: View {
     @State private var importing = false
     @State private var status: String?
     @State private var busy = false
+    @State private var loginRegistry = LoginRegistry(vault: KeychainCookieVault())
     @State private var repository = SourceRepository(store: SQLiteSourceStore(file: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"), legacyFile: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     var body: some View {
         TabView {
@@ -33,13 +36,19 @@ struct RootView: View {
                         Button("导入 JSON 文件", systemImage: "square.and.arrow.down") { importing = true }.disabled(busy)
                         NavigationLink("书源（\(sources.filter { $0.kind == .book }.count)）") {
                             List(sources.filter { $0.kind == .book }) { source in
-                                VStack(alignment: .leading) { Text(source.name); Text(source.url).font(.caption).foregroundStyle(.secondary) }
+                                if let policy = try? LoginPolicy(source:source) {
+                                    NavigationLink { WebLoginView(policy:policy,registry:loginRegistry) } label: {
+                                        VStack(alignment:.leading) { Text(source.name); Text("手动登录 · "+policy.origin.display).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                } else {
+                                    VStack(alignment: .leading) { Text(source.name); Text(source.url).font(.caption).foregroundStyle(.secondary) }
+                                }
                             }.navigationTitle("书源")
                         }
                         LabeledContent("订阅源", value: String(sources.filter { $0.kind == .rss }.count))
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.4.4 · 脚本上下文开发版"); Text("当前仅支持源文件导入和保存，不执行脚本。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.4.6 · WebView 兼容开发版"); Text("支持源文件导入、离线调试和受限手动登录；不自动执行书源脚本。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

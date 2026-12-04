@@ -19,3 +19,9 @@
 第一轮 CI [47318151787](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47318151787)：52 项，5 个断言/异常失败，集中在 java.get 同名重载。已按原版签名区分单参数变量读取与双参数 HTTP GET，响应包装同步调整；新增重载集成用例。53 项待新 CI。
 
 补充可选 SQLite 脚本状态保存（源 ID 隔离、512 KiB 配额、revision CAS 防覆盖、失败不提交），默认调试仍使用内存变量，不自动持久化第三方脚本。变量可能含书源自定义数据，宿主必须决定是否保存；不作为凭据保险库。新增重开/隔离、版本冲突、NetworkCore HTTP 错误响应兼容三项测试，累计 56 项待 CI。
+
+## 0.4.4 最终验收
+255d2c5 [CI 47318593571](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47318593571)：56/56，0 failures，iOS Simulator 完整编译成功。
+
+## 0.4.5/0.4.6 初始实现
+WebLoginCore：严格同源 HTTPS 手动登录、独立 nonPersistent WKWebView、导航/下载/弹窗限制、内容规则、固定隔离世界 HTML 提取、Cookie 显式同步至源绑定 HTTP 客户端及可选 Keychain。新增 7 项测试，累计 63 项待 CI。Keychain 真机、真实网站、实际内容拦截和网页运行尚未验收；不声称 WebKit 是网络防火墙。默认不执行来源脚本，java.webView/getCookie、跨域登录、JS 共享作用域、完整 Android 差分尚未完成。来源必须由用户确认可信；无 DNS/IP 防火墙，不支持不可信网站。Cookie 仅允许 exact host/secure，持久化只保存未过期非会话 Cookie；本地清除不代表服务端注销。脚本变量与网络客户端还未接自动书源流程。

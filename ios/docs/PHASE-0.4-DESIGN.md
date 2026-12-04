@@ -22,3 +22,5 @@
 0.4.3/0.4.4 初版：源会话独立；result/key/page/book/chapter/source/baseUrl/title/src/nextChapterUrl/rssArticle/fromBookInfo 纯 JSON 绑定；java.get/put、source.get/put 和 jsLib 初版；ajax/ajaxAll/connect/get/head/post 通过独立 transport。响应方法子集，网络默认禁止，显式 HTTPS origin、POST 选择授权、限流、配额和取消。Cookie 直接访问、登录、原版共享作用域及真实差分仍待补。
 
 后续完善：区分 java.get(key) 与 java.get(url,headers)，变量持久化可选 SQLite 及 revision CAS。真实站点和 Cookie 登录兼容仍在 0.4.5/0.4.6。
+
+0.4.5/0.4.6：新增手动同源 WKWebView 登录和 HTML 提取，CookieRegistry 在宿主层桥接，提供受限 SourceHTTPTransport(client:)；原版自动 java.webView、webJs、getCookie、登录检查与跨站身份认证仍未实现，需在信任和权限设计后继续。完整差分及真机门禁保留。

@@ -41,6 +41,8 @@ public struct SourceHTTPTransport:ScriptHTTPTransport {
     public init(rate:RatePolicy?=nil,cookiesEnabled:Bool=false) {
         client=SourceHTTPClient(rate:rate,cookiesEnabled:cookiesEnabled,maxConcurrent:2,maxBytes:256*1024)
     }
+    /// Host may reuse an origin-bound login client; never inject across sources.
+    public init(client:SourceHTTPClient) { self.client=client }
     public func send(_ request:SourceRequest) async throws -> SourceResponse { try await client.perform(request,acceptHTTPError:true) }
 }
 private final class ResponseBox:@unchecked Sendable {

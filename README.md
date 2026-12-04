@@ -1,6 +1,6 @@
 # 阅读 · iOS
 
-本分支 **legado-E-iOS** 是 Legado-E（阅读 Sigma）的 iOS/iPadOS 原生移植开发线。当前为 0.4.4 JavaScript 上下文与网络桥接阶段，不是可完整阅读的版本。
+本分支 **legado-E-iOS** 是 Legado-E（阅读 Sigma）的 iOS/iPadOS 原生移植开发线。当前为 0.4.6 WebView 与兼容开发阶段，不是可完整阅读的版本。
 
 - 原版 Android 保留在 [main](../../tree/main)，基准提交 `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c`。
 - 应用名称：阅读；保留原版图标；最低 iOS 17；SwiftUI + UIKit + 独立 Swift 模块。
@@ -13,3 +13,5 @@ macOS 安装 Xcode 和 XcodeGen。执行 `cd ios && swift test && ./scripts/gene
 
 ## License
 GPL-3.0；保留原项目归属及许可证。仅使用合法授权内容。原版说明见 main 分支。
+
+阅读 iOS：新增受限、手动书源登录（同源 HTTPS）和渲染内容诊断；尚不支持自动书源脚本或跨站登录。
