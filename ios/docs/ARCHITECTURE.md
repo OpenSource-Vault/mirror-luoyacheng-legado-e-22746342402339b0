@@ -36,3 +36,4 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.6.5/0.6.6：ContentCore 增加 TextCleanup、CleanupPreferences、ChapterReviewPlan；缓存保存未应用用户替换的解析文本，显示层转换独立，摘要变化重置锚点。多页正文单链接链，最多8页/512KiB，已知目录边界、循环拒绝、全部成功才写缓存。只读评论采用明确同源 GET、iOS 扩展占位符 chapterUrl / paragraphIndex；非原版动态协议，不自动匹配段评。
 0.7.1/0.7.2：LocalBookCore 解析 TXT、BOM/UTF8/GB18030/Big5 及手动 UTF16，内置标题识别或固定分节；SHA256 原文件标识。StorageCore local_chapter_text 外键级联，书/目录/正文事务插入；独立于 Caches。阅读器以本地数据库正文复用排版、净化、进度与书签，无网络请求。
 0.7.3/0.7.4：LocalBookCore 使用固定 ZIPFoundation 0.9.20，内存有界解包、CRC校验、拒绝路径穿越/符号链接/加密；解析 container/OPF/spine，EPUB3 nav / EPUB2 NCX 文件级标签。复用 inert HTML 文本提取及 TXT 分节；ImageIO 限尺寸转换 JPEG 缩略图，独立 local_book_assets 外键事务。阅读器复用本地状态；插图通过章节独立查看，不做原版 CSS 排版。
+0.7.5/0.7.6：OfflineCore 复用 ChapterLoader 与共享限流 transport；SQLite offline_jobs/chapters 独立于临时缓存，按章提交，任务 UUID 校验、目录更新/换源/删除级联。书架筛选、排序、分组、局部元数据编辑和批量事务删除。无后台常驻下载。

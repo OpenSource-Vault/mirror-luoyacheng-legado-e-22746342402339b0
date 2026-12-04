@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SigmaCore
+import SourceCore
+import StorageCore
+import NetworkCore
+import ContentCore
+import BookSearchCore
+
+public struct OfflineProgress:Sendable{
+    public let completed:Int
+    public let total:Int
+    public let failed:Int
+}
+public actor OfflineDownloader{
+    private let repository:SourceRepository
+    private let loader:ChapterLoader
+    private var active=Set<String>()
+    public init(repository:SourceRepository,transport:any BookPageTransport,cache:ChapterCache){
+        self.repository=repository;loader=ChapterLoader(transport:transport,cache:cache)
+    }
+    public func run(job:OfflineJob,book:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,
+                    onProgress:@escaping @Sendable(OfflineProgress)async->Void)async throws{
+        guard book.id==job.bookID,book.origin==job.origin,source.url==job.origin,
+              !book.isLocalBook,source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
+              active.insert(job.bookID).inserted else{throw SearchFailure.permission}
+        defer{active.remove(job.bookID)}
+        guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+        let permission=SearchPermission(sourceID:source.id,origin:origin)
+        let selected=chapters.filter{job.urls.contains($0.url)}
+        guard selected.count==job.urls.count else{throw ReadingStateError.conflict}
+        let stored=try await repository.offlineURLs(bookID:job.bookID)
+        var done=job.urls.filter{stored.contains($0)}.count,failed=0
+        await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+        // Serial requests, using the same source rate gate and explicit permission.
+        for chapter in selected where !stored.contains(chapter.url){
+            try Task.checkCancellation()
+            guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+            do{
+                let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:permission,knownChapters:chapters)
+                let value=try await loader.load(plan)
+                try Task.checkCancellation()
+                try await repository.saveOffline(OfflineChapter(title:value.title,text:value.text),chapter:chapter,job:job)
+                done+=1
+            }catch is CancellationError{throw CancellationError()}
+            catch is ReadingStateError{throw ReadingStateError.conflict}
+            catch{
+                try Task.checkCancellation()
+                failed+=1
+                // Stop after a failed chapter, allowing an explicit retry rather than
+                // hammering a source or continuing after a storage limit.
+                await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+                return
+            }
+            await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+        }
+    }
+}

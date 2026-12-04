@@ -1,0 +1,82 @@
+import XCTest
+import Foundation
+import SigmaCore
+import SourceCore
+import StorageCore
+import NetworkCore
+import ContentCore
+import BookSearchCore
+import OfflineCore
+
+private actor Fixture:BookPageTransport{
+    var paths:[String]=[]
+    var fail=true
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        paths.append(request.url.path)
+        if fail && request.url.path=="/two"{throw SearchFailure.invalidResponse}
+        return SourceResponse(data:Data(#"{"body":"正文"}"#.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+    }
+    func allow(){fail=false}
+    func history()->[String]{paths}
+}
+final class OfflineTests:XCTestCase{
+    func testResumeAndClear()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"name":.string("书")])
+        let chapters=["one","two"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let fixture=Fixture(),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        let runner=OfflineDownloader(repository:repo,transport:fixture,cache:cache)
+        try await runner.run(job:job,book:book,chapters:chapters,source:source){_ in}
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),[chapters[0].url])
+        await fixture.allow()
+        try await runner.run(job:job,book:book,chapters:chapters,source:source){_ in}
+        let paths=await fixture.history()
+        XCTAssertEqual(paths,["/one","/two","/two"])
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set(job.urls))
+        try await cache.clear()
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[0].url)?.text,"正文")
+        try store.clearOffline(bookID:book.id,removeContent:false)
+        XCTAssertNil(try store.offlineJob(bookID:book.id))
+        XCTAssertThrowsError(try store.saveOffline(OfflineChapter(title:"x",text:"x"),chapter:chapters[0],job:job))
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id).count,2)
+        try store.clearOffline(bookID:book.id,removeContent:true)
+        XCTAssertTrue(try store.offlineURLs(bookID:book.id).isEmpty)
+        XCTAssertEqual(try store.books(),[book])
+    }
+    func testShelfEditAndDelete()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("原名"),"origin":.string("source"),"durChapterPos":.integer(12)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("one"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let job=OfflineJob(bookID:book.id,origin:"source",urls:["one"]);try store.setOfflineJob(job)
+        try store.saveOffline(OfflineChapter(title:"x",text:"y"),chapter:chapter,job:job)
+        try store.editShelf(bookID:book.id,title:"其他",author:"",group:"收藏")
+        let changed=try XCTUnwrap(store.book(id:book.id))
+        XCTAssertEqual(changed.title,"原名");XCTAssertEqual(changed.characterOffset,12)
+        XCTAssertEqual(ShelfQuery.filter([changed],keyword:"收藏"),[changed])
+        XCTAssertThrowsError(try store.deleteShelf(ids:["book","missing"]))
+        XCTAssertNotNil(try store.offlineJob(bookID:book.id))
+        try store.deleteShelf(ids:["book"])
+        XCTAssertNil(try store.offlineJob(bookID:book.id));XCTAssertTrue(try store.offlineURLs(bookID:book.id).isEmpty)
+    }
+    func testTOCInvalidatesJob()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"origin":.string("source")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("one"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let job=OfflineJob(bookID:book.id,origin:"source",urls:["one"]);try store.setOfflineJob(job)
+        try store.replaceChapters(bookID:book.id,chapters:[chapter])
+        XCTAssertNil(try store.offlineJob(bookID:book.id))
+        XCTAssertThrowsError(try store.saveOffline(OfflineChapter(title:"x",text:"y"),chapter:chapter,job:job))
+    }
+}

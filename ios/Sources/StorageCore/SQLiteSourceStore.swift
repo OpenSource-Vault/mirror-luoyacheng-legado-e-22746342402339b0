@@ -128,6 +128,8 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
+        try execute(db, "CREATE TABLE IF NOT EXISTS offline_jobs (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS offline_chapters (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
         try execute(db, "CREATE TABLE IF NOT EXISTS local_book_assets (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,asset_id TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,asset_id))")
         try execute(db, "CREATE TABLE IF NOT EXISTS local_chapter_text (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
         try execute(db, "CREATE TABLE IF NOT EXISTS script_variables (source_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), payload BLOB NOT NULL)")
@@ -343,6 +345,112 @@ extension SQLiteSourceStore {
             }
         }
     }
+    private func readOfflineJob(_ db:OpaquePointer,bookID:String)throws->OfflineJob?{
+        try statement(db,"SELECT payload FROM offline_jobs WHERE book_id=?"){stmt in
+            try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:OfflineJob.self).first
+        }
+    }
+    public func offlineJob(bookID:String)throws->OfflineJob?{
+        try withDatabase{db in try readOfflineJob(db,bookID:bookID)}
+    }
+    public func offlineJobs()throws->[OfflineJob]{
+        try withDatabase{db in try statement(db,"SELECT payload FROM offline_jobs ORDER BY book_id"){stmt in try readRecords(db,stmt,as:OfflineJob.self)}}
+    }
+    public func setOfflineJob(_ job:OfflineJob)throws{
+        guard !job.urls.isEmpty,job.urls.count<=1000,Set(job.urls).count==job.urls.count,job.urls.allSatisfy({validKey($0) && $0.utf8.count<=8192}) else{throw StorageError("Invalid download selection")}
+        try withDatabase{db in try transaction(db){
+            let book=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard let book,!book.isLocalBook,book.origin==job.origin else{throw StorageError("Invalid download book")}
+            let chapters=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
+                try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:ChapterRecord.self)
+            }
+            guard Set(job.urls).isSubset(of:Set(chapters.filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true)}.map(\.url))) else{throw StorageError("Invalid or paid chapter")}
+            try statement(db,"INSERT INTO offline_jobs(book_id,payload) VALUES(?,?) ON CONFLICT(book_id) DO UPDATE SET payload=excluded.payload"){stmt in
+                try bindText(db,stmt,1,job.bookID);try bindRecord(db,stmt,2,job)
+                guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+            }
+        }}
+    }
+    public func offlineURLs(bookID:String)throws->Set<String>{
+        try withDatabase{db in try statement(db,"SELECT url FROM offline_chapters WHERE book_id=?"){stmt in
+            try bindText(db,stmt,1,bookID)
+            var result=Set<String>()
+            while true{
+                let rc=sqlite3_step(stmt)
+                if rc==SQLITE_DONE{return result}
+                guard rc==SQLITE_ROW,let raw=sqlite3_column_text(stmt,0) else{throw failure(db)}
+                result.insert(String(cString:raw))
+            }
+        }}
+    }
+    public func offlineChapter(bookID:String,url:String)throws->OfflineChapter?{
+        try withDatabase{db in try statement(db,"SELECT payload FROM offline_chapters WHERE book_id=? AND url=?"){stmt in
+            try bindText(db,stmt,1,bookID);try bindText(db,stmt,2,url)
+            return try readRecords(db,stmt,as:OfflineChapter.self).first
+        }}
+    }
+    public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{
+        guard chapter.bookURL==job.bookID,job.urls.contains(chapter.url),!value.text.isEmpty,value.text.utf8.count<=512*1024,value.title.utf8.count<=8192 else{throw StorageError("Invalid offline content")}
+        try withDatabase{db in try transaction(db){
+            try Task.checkCancellation()
+            guard try readOfflineJob(db,bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+            let current=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=? AND url=?"){stmt in
+                try bindText(db,stmt,1,job.bookID);try bindText(db,stmt,2,chapter.url)
+                return try readRecords(db,stmt,as:ChapterRecord.self).first
+            }
+            guard current==chapter else{throw ReadingStateError.conflict}
+            let used=try statement(db,"SELECT COALESCE(SUM(length(payload)),0) FROM offline_chapters"){stmt in
+                guard sqlite3_step(stmt)==SQLITE_ROW else{throw failure(db)}
+                return sqlite3_column_int64(stmt,0)
+            }
+            let size=try JSONEncoder().encode(value).count
+            guard used+Int64(size)<=256*1024*1024 else{throw StorageError("Offline storage limit")}
+            try statement(db,"INSERT INTO offline_chapters(book_id,url,payload) VALUES(?,?,?) ON CONFLICT(book_id,url) DO NOTHING"){stmt in
+                try bindText(db,stmt,1,job.bookID);try bindText(db,stmt,2,chapter.url);try bindRecord(db,stmt,3,value)
+                guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+            }
+        }}
+    }
+    public func clearOffline(bookID:String,removeContent:Bool)throws{
+        try withDatabase{db in try transaction(db){
+            for table in removeContent ? ["offline_jobs","offline_chapters"]:["offline_jobs"]{
+                try statement(db,"DELETE FROM \(table) WHERE book_id=?"){stmt in
+                    try bindText(db,stmt,1,bookID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                }
+            }
+        }}
+    }
+    public func editShelf(bookID:String,title:String,author:String,group:String)throws{
+        let title=title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !title.isEmpty,title.utf8.count<=1024,author.utf8.count<=1024,group.utf8.count<=256 else{throw StorageError("Invalid shelf metadata")}
+        try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard let current else{throw ReadingStateError.conflict}
+            var fields=current.fields
+            // Keep source identity/title untouched for online matching.
+            if current.isLocalBook{fields["name"] = .string(title);fields["author"] = .string(author)}
+            fields["readerShelfGroup"] = .string(group.trimmingCharacters(in:.whitespacesAndNewlines))
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,bookID)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+        }}
+    }
+    public func deleteShelf(ids:Set<String>)throws{
+        guard !ids.isEmpty else{return}
+        try withDatabase{db in try transaction(db){
+            for id in ids{
+                try statement(db,"DELETE FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw ReadingStateError.conflict}
+                }
+            }
+        }}
+    }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_books ORDER BY id") { stmt in
@@ -361,6 +469,9 @@ extension SQLiteSourceStore {
                 try statement(db, "SELECT 1 FROM library_books WHERE id=?") { stmt in
                     try bindText(db, stmt, 1, bookID)
                     guard sqlite3_step(stmt) == SQLITE_ROW else { throw StorageError("Book not found") }
+                }
+                try statement(db,"DELETE FROM offline_jobs WHERE book_id=?"){stmt in
+                    try bindText(db,stmt,1,bookID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
                 }
                 try statement(db, "DELETE FROM library_chapters WHERE book_id=?") { stmt in
                     try bindText(db, stmt, 1, bookID)
@@ -428,6 +539,15 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func offlineJob(bookID:String)throws->OfflineJob?{try store.offlineJob(bookID:bookID)}
+    public func offlineJobs()throws->[OfflineJob]{try store.offlineJobs()}
+    public func setOfflineJob(_ job:OfflineJob)throws{try store.setOfflineJob(job)}
+    public func offlineURLs(bookID:String)throws->Set<String>{try store.offlineURLs(bookID:bookID)}
+    public func offlineChapter(bookID:String,url:String)throws->OfflineChapter?{try store.offlineChapter(bookID:bookID,url:url)}
+    public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{try store.saveOffline(value,chapter:chapter,job:job)}
+    public func clearOffline(bookID:String,removeContent:Bool)throws{try store.clearOffline(bookID:bookID,removeContent:removeContent)}
+    public func editShelf(bookID:String,title:String,author:String,group:String)throws{try store.editShelf(bookID:bookID,title:title,author:author,group:group)}
+    public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}

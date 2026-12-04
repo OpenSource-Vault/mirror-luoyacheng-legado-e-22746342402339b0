@@ -125,19 +125,35 @@ import LocalBookCore
     @State private var books:[LibraryRecord]=[]
     @State private var importing=false
     @State private var importingEPUB=false
+    @State private var keyword=""
+    @State private var sort:ShelfSort = .title
+    @State private var group:String?=nil
+    @State private var selection=Set<String>()
+    @State private var selecting=false
+    @State private var deleting=false
+    @State private var editing:LibraryRecord?
+    @State private var jobs:[OfflineJob]=[]
+    private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:sort)}
     @State private var error=""
     var body:some View {
         List {
             if books.isEmpty{Text(error.isEmpty ? "书架为空":error).foregroundStyle(.secondary)}
-            ForEach(books){book in
-                NavigationLink{
-                    SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
-                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)}}
+            Section{
+                Picker("分组",selection:$group){Text("全部").tag(Optional<String>.none);Text("未分组").tag(Optional(""));ForEach(Array(Set(books.map(\.shelfGroup).filter{!$0.isEmpty})).sorted(),id:\.self){Text($0).tag(Optional($0))}}
+                Picker("排序",selection:$sort){Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author);Text("最近阅读").tag(ShelfSort.recent)}
+                if !jobs.isEmpty{Text("离线任务：\(jobs.count) 本（进入目录管理）").font(.caption)}
+                if selecting{Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)}
             }
-        }.navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Button("导入 TXT"){importing=true};Button("导入 EPUB"){importingEPUB=true}}label:{Image(systemName:"plus")}}}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
+            ForEach(visible){book in
+                if selecting{Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}}
+                else{NavigationLink{
+                    SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
+                }label:{VStack(alignment:.leading){Text(book.title);Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption);if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}}}.swipeActions{Button("编辑"){editing=book}.tint(.blue)} }
+            }
+        }.searchable(text:$keyword,prompt:"书名、作者、分组").navigationTitle("书架").toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Button("导入 TXT"){importing=true};Button("导入 EPUB"){importingEPUB=true};Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}}label:{Image(systemName:"plus")}}}.sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}.confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){Button("删除",role:.destructive){let ids=selection;Task{@MainActor in do{try await repository.deleteShelf(ids:ids);selection.removeAll();await reload()}catch{error="删除失败"}}}}message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}.sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}.sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}.onAppear{Task{await reload()}}.refreshable{await reload()}
     }
     private func reload()async {
-        do{books=try await repository.libraryBooks();error=""}catch{self.error="读取书架失败"}
+        do{books=try await repository.libraryBooks();jobs=try await repository.offlineJobs();error=""}catch{self.error="读取书架失败"}
     }
 }
 @MainActor private struct SavedTOCView:View {
@@ -148,14 +164,22 @@ import LocalBookCore
     let cache:ChapterCache
     @State private var chapters:[ChapterRecord]=[]
     @State private var latestBook:LibraryRecord?
+    @State private var offline=Set<String>()
+    private var activeSource:SourceDocument?{records.first{$0.kind == .book && $0.enabled && $0.url==book.origin}}
     @State private var error=""
     var body:some View {
         List {
             if let cover=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:cover,repository:repository).frame(maxHeight:220)}
+            if !book.isLocalBook,!chapters.isEmpty{
+                NavigationLink("离线下载（\(offline.count) 章）"){OfflineDownloadView(book:latestBook ?? book,chapters:chapters,source:activeSource,repository:repository,transport:transport,cache:cache)}
+            }
             if book.isLocalBook,!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
             }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
+            }
+            if !book.isLocalBook,activeSource==nil,!offline.isEmpty,!chapters.isEmpty{
+                NavigationLink("继续离线阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
             }
             if let latestBook,!book.isLocalBook {
                 NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
@@ -166,12 +190,14 @@ import LocalBookCore
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:nil,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
                 }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) {
                     NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title)}
-                }else{Text(chapter.title).foregroundStyle(.secondary)}
+                }else if offline.contains(chapter.url){NavigationLink{ChapterReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:nil,transport:transport,cache:cache,repository:repository)}label:{Text(chapter.title+" · 离线")}}
+                else{Text(chapter.title).foregroundStyle(.secondary)}
             }
         }.navigationTitle(book.title).onAppear{Task{
             do{
                 latestBook=try await repository.libraryBook(id:book.id)
                 chapters=try await repository.libraryChapters(bookID:book.id)
+                offline=try await repository.offlineURLs(bookID:book.id)
                 error=latestBook==nil ? "书籍已删除或换源，请返回书架":""
             }catch{self.error="目录读取失败"}
         }}

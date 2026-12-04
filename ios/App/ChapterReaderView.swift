@@ -85,7 +85,7 @@ import CryptoKit
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                else if !book.isLocalBook{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text("本地阅读").font(.caption)}
+                else if !book.isLocalBook && source != nil{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text(book.isLocalBook ? "本地阅读":"离线阅读").font(.caption)}
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }
@@ -158,13 +158,15 @@ import CryptoKit
                 if book.isLocalBook {
                     guard let chapter,let text=try await repository.localChapterText(bookID:book.id,url:chapter.url) else{throw SearchFailure.invalidResponse}
                     cached=ChapterContent(title:chapter.title,text:text)
-                }else{
+                }else if let chapter,let saved=try await repository.offlineChapter(bookID:book.id,url:chapter.url){
+                    cached=ChapterContent(title:saved.title,text:saved.text)
+                }else if source != nil{
                     let plan=try plan()
                     cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
-                }
+                }else{cached=nil}
                 try Task.checkCancellation()
                 originalContent=cached
-                message=cached==nil ? "请确认后加载正文":(book.isLocalBook ? "":"已读取本地缓存")
+                message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"请确认后加载正文"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
             }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
         }
