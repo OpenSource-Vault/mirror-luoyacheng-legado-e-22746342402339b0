@@ -54,6 +54,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
+        try execute(db, "CREATE TABLE IF NOT EXISTS script_variables (source_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), payload BLOB NOT NULL)")
         return try body(db)
     }
     private func migrate(_ db: OpaquePointer) throws {
@@ -240,5 +241,49 @@ public actor SourceRepository {
         let incoming = try SourceCodec.decode(data)
         try Task.checkCancellation()
         return (try store.merge(incoming), incoming.count)
+    }
+}
+
+
+/// Opaque versioned state storage. ScriptContextCore owns the payload schema.
+public struct ScriptStateRecord: Sendable, Equatable {
+    public let revision:Int64
+    public let payload:Data
+}
+extension SQLiteSourceStore {
+    public func scriptState(sourceID:String) throws -> ScriptStateRecord? {
+        guard validKey(sourceID),sourceID.utf8.count<=8192 else { throw StorageError("Invalid source ID") }
+        return try withDatabase { db in try readScriptState(db,sourceID:sourceID) }
+    }
+    /// Compare-and-swap prevents stale sessions from silently overwriting state.
+    public func saveScriptState(sourceID:String,payload:Data,expectedRevision:Int64) throws -> Int64 {
+        guard validKey(sourceID),sourceID.utf8.count<=8192,!payload.isEmpty,payload.count<=512*1024,
+              expectedRevision>=0,expectedRevision<Int64.max else { throw StorageError("Invalid script state") }
+        return try withDatabase { db in
+            try transaction(db) {
+                let current=try readScriptState(db,sourceID:sourceID)?.revision ?? 0
+                guard current==expectedRevision else { throw StorageError("Script state revision conflict") }
+                let next=current+1
+                try statement(db,"INSERT INTO script_variables(source_id,revision,payload) VALUES(?,?,?) ON CONFLICT(source_id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload") { stmt in
+                    try bindText(db,stmt,1,sourceID)
+                    let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+                    guard sqlite3_bind_int64(stmt,2,next)==SQLITE_OK else { throw failure(db) }
+                    let rc=payload.withUnsafeBytes { sqlite3_bind_blob(stmt,3,$0.baseAddress,Int32($0.count),transient) }
+                    guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE else { throw failure(db) }
+                }
+                return next
+            }
+        }
+    }
+    private func readScriptState(_ db:OpaquePointer,sourceID:String)throws->ScriptStateRecord? {
+        try statement(db,"SELECT revision,payload FROM script_variables WHERE source_id=?") { stmt in
+            try bindText(db,stmt,1,sourceID)
+            let rc=sqlite3_step(stmt)
+            if rc==SQLITE_DONE { return nil }
+            guard rc==SQLITE_ROW,let bytes=sqlite3_column_blob(stmt,1) else { throw failure(db) }
+            let count=Int(sqlite3_column_bytes(stmt,1))
+            guard count>0,count<=512*1024 else { throw StorageError("Invalid stored script state") }
+            return ScriptStateRecord(revision:sqlite3_column_int64(stmt,0),payload:Data(bytes:bytes,count:count))
+        }
     }
 }

@@ -3,6 +3,7 @@ import Foundation
 import SigmaCore
 import JavaScriptRuntime
 import JavaScriptBridge
+import StorageCore
 
 public struct SourceScriptContext: Sendable {
     public let result:JSONValue
@@ -105,12 +106,17 @@ public actor SourceScriptSession {
     private let runtime=ScriptRuntime()
     private var variables:ScriptVariables
     private var active=false
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables()) { self.sourceID=sourceID;self.variables=variables }
+    private let storage:SQLiteSourceStore?
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
         active=true;defer{active=false}
-        let bridge=VariableBridge(variables:variables,context:context,downstream:additional)
+        let persisted=try storage?.scriptState(sourceID:sourceID)
+        let before:ScriptVariables
+        if let persisted { before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload) }
+        else { before=variables }
+        let bridge=VariableBridge(variables:before,context:context,downstream:additional)
         let trimmed=rule.trimmingCharacters(in:.whitespacesAndNewlines)
         let script:String
         if trimmed.lowercased().hasPrefix("@js:") { script=String(trimmed.dropFirst(4)) }
@@ -118,7 +124,11 @@ public actor SourceScriptSession {
         else { script=rule }
         let value=try await runtime.evaluate(script,limits:limits,utilities:bridge,bindings:context.bindings,library:library)
         try Task.checkCancellation()
-        variables=bridge.snapshot()
+        let next=bridge.snapshot()
+        if let storage,next != before {
+            _=try storage.saveScriptState(sourceID:sourceID,payload:JSONEncoder().encode(next),expectedRevision:persisted?.revision ?? 0)
+        }
+        variables=next
         return value
     }
 }

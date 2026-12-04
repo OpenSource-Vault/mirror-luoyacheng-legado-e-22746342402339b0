@@ -20,3 +20,5 @@
 0.4.2 复核：AppConst.kt dateFormat 按 yyyy/MM/dd HH:mm 和本地时区实现，randomUUID 返回小写 UUID。MD5/SHA256 属纯工具扩展；完整原版接口名与重载继续差分。新增取消、内存限制恢复、UUID、结果大小测试。
 
 0.4.3/0.4.4 初版：源会话独立；result/key/page/book/chapter/source/baseUrl/title/src/nextChapterUrl/rssArticle/fromBookInfo 纯 JSON 绑定；java.get/put、source.get/put 和 jsLib 初版；ajax/ajaxAll/connect/get/head/post 通过独立 transport。响应方法子集，网络默认禁止，显式 HTTPS origin、POST 选择授权、限流、配额和取消。Cookie 直接访问、登录、原版共享作用域及真实差分仍待补。
+
+后续完善：区分 java.get(key) 与 java.get(url,headers)，变量持久化可选 SQLite 及 revision CAS。真实站点和 Cookie 登录兼容仍在 0.4.5/0.4.6。

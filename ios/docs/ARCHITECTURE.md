@@ -17,3 +17,5 @@ iOS 受沙盒、后台调度、App Store 动态脚本政策限制；用等价能
 0.4.1/0.4.2：JavaScriptRuntime（QuickJS，固定修订，独立运行时、内存软上限及中断回调）→ JavaScriptBridge（白名单 JSON 调用）→ JavaCompat（纯 Swift 工具）。无 std/os、网络、文件、计时器、原生类反射；仅离线手动调试。中断为引擎定期检查，非进程级硬隔离；不自动执行第三方脚本。
 
 0.4.3/0.4.4：ScriptContextCore 管理源级会话、元数据白名单、分层变量快照及回滚；ScriptNetworkCore 实现授权策略、异步 NetworkCore 适配、同步 JS 回调等待与取消、请求配额，默认无网络权限。生产环境仍需宿主源注册器、持久化及 DNS/IP 策略；不开放自动运行。
+
+ScriptContextCore 可显式注入 StorageCore.SQLiteSourceStore，按源保存版本化变量快照；CAS 防止并发会话覆盖。失败不提交，未接用户书源入口。NetworkCore 支持显式 opt-in 返回非 2xx 响应，默认行为保持原样。
