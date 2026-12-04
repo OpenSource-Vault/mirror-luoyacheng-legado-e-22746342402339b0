@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import JavaCompat
+import JavaScriptRuntime
+import SigmaCore
+
+public struct JavaUtilityBridge: ScriptUtilityProvider {
+    public init() {}
+    public func invoke(_ request:String) -> String {
+        let response:[String:JSONValue]
+        do {
+            guard request.utf8.count <= 512*1024,
+                  case .array(let call)=try JSONDecoder().decode(JSONValue.self,from:Data(request.utf8)),
+                  call.count==2,let name=call[0].string,case .array(let args)=call[1],args.count<=3 else { throw JavaUtilityError.invalidInput }
+            response=["ok":.bool(true),"value":try dispatch(name,args)]
+        } catch {
+            response=["ok":.bool(false),"error":.string("Invalid or unsupported java utility call")]
+        }
+        guard let data=try? JSONEncoder().encode(response),data.count <= 512*1024 else { return #"{"ok":false,"error":"Utility output limit"}"# }
+        return String(decoding:data,as:UTF8.self)
+    }
+    private func dispatch(_ name:String,_ args:[JSONValue]) throws -> JSONValue {
+        func str(_ i:Int,_ fallback:String?=nil) throws -> String {
+            if i>=args.count,let fallback { return fallback }
+            guard i<args.count,let v=args[i].string else { throw JavaUtilityError.invalidInput };return v
+        }
+        func int(_ i:Int,_ fallback:Int?=nil) throws -> Int {
+            if i>=args.count,let fallback { return fallback }
+            guard i<args.count,let v=args[i].int else { throw JavaUtilityError.invalidInput };return v
+        }
+        func data(_ i:Int) throws -> Data {
+            guard i<args.count,case .array(let values)=args[i],values.count<=JavaUtilities.maxInput else { throw JavaUtilityError.invalidInput }
+            return Data(try values.map { item in
+                guard let byte=item.int,(-128...255).contains(byte) else { throw JavaUtilityError.invalidInput }
+                return UInt8(truncatingIfNeeded:byte)
+            })
+        }
+        func signed(_ data:Data) -> JSONValue { .array(data.map{.integer(Int64(Int8(bitPattern:$0)))}) }
+        switch name {
+        case "strToBytes":return signed(try JavaUtilities.bytes(str(0),charset:str(1,"UTF-8")))
+        case "bytesToStr":return .string(try JavaUtilities.text(data(0),charset:str(1,"UTF-8")))
+        case "base64Encode":return .string(try JavaUtilities.base64Encode(str(0),flags:int(1,2)))
+        case "base64Decode":
+            if args.count>1,let charset=args[1].string { return .string(try JavaUtilities.text(JavaUtilities.base64Bytes(str(0)),charset:charset)) }
+            return .string(try JavaUtilities.text(JavaUtilities.base64Bytes(str(0),flags:int(1,0))))
+        case "base64DecodeToByteArray":return signed(try JavaUtilities.base64Bytes(str(0),flags:int(1,0)))
+        case "hexEncodeToString":return .string(JavaUtilities.hex(try JavaUtilities.bytes(str(0))))
+        case "hexDecodeToString":return .string(try JavaUtilities.text(JavaUtilities.unhex(str(0))))
+        case "hexDecodeToByteArray":return signed(try JavaUtilities.unhex(str(0)))
+        case "encodeURI":return .string(try JavaUtilities.formEncode(str(0),charset:str(1,"UTF-8")))
+        case "t2s":return .string(try JavaUtilities.convertChinese(str(0),simplified:true))
+        case "s2t":return .string(try JavaUtilities.convertChinese(str(0),simplified:false))
+        case "timeFormatUTC":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:str(1),offsetMilliseconds:int(2)))
+        case "timeFormat":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:"yyyy-MM-dd HH:mm:ss"))
+        case "md5Encode":return .string(try JavaUtilities.md5(str(0)))
+        case "sha256":return .string(try JavaUtilities.sha256(str(0)))
+        default:throw JavaUtilityError.unknownMethod
+        }
+    }
+}

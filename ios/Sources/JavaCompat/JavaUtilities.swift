@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import CoreFoundation
+import CryptoKit
+
+public enum JavaUtilityError: Error { case invalidInput, unsupportedEncoding, unsupportedFlags, limitExceeded, unknownMethod }
+
+/// Pure, bounded utilities. No file, network, credentials or platform object access.
+public enum JavaUtilities {
+    public static let maxInput = 256 * 1024
+    private static func bound(_ text: String) throws {
+        guard text.utf8.count <= maxInput else { throw JavaUtilityError.limitExceeded }
+    }
+    public static func encoding(_ name: String) throws -> String.Encoding {
+        switch name.lowercased() {
+        case "utf-8", "utf8": return .utf8
+        case "utf-16le": return .utf16LittleEndian
+        case "utf-16be": return .utf16BigEndian
+        case "utf-16": return .utf16
+        case "ascii", "us-ascii": return .ascii
+        case "latin1", "iso-8859-1": return .isoLatin1
+        default:
+            let cf = CFStringConvertIANACharSetNameToEncoding(name as CFString)
+            guard cf != kCFStringEncodingInvalidId else { throw JavaUtilityError.unsupportedEncoding }
+            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+        }
+    }
+    public static func bytes(_ text: String, charset: String = "UTF-8") throws -> Data {
+        try bound(text)
+        guard let value = text.data(using: try encoding(charset), allowLossyConversion: false) else { throw JavaUtilityError.invalidInput }
+        guard value.count <= maxInput else { throw JavaUtilityError.limitExceeded }
+        return value
+    }
+    public static func text(_ data: Data, charset: String = "UTF-8") throws -> String {
+        guard data.count <= maxInput else { throw JavaUtilityError.limitExceeded }
+        guard let value = String(data: data, encoding: try encoding(charset)) else { throw JavaUtilityError.invalidInput }
+        try bound(value)
+        return value
+    }
+    // Android Base64 flags: NO_PADDING=1, NO_WRAP=2, CRLF=4, URL_SAFE=8.
+    public static func base64Encode(_ text: String, flags: Int = 2) throws -> String {
+        guard (0...15).contains(flags) else { throw JavaUtilityError.unsupportedFlags }
+        var result = try bytes(text).base64EncodedString()
+        if flags & 8 != 0 { result = result.replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_") }
+        if flags & 1 != 0 { result = result.replacingOccurrences(of:"=",with:"") }
+        if flags & 2 == 0, !result.isEmpty {
+            let chars = Array(result)
+            let newline = flags & 4 != 0 ? "\r\n" : "\n"
+            result = stride(from:0,to:chars.count,by:76).map { String(chars[$0..<min($0+76,chars.count)]) }.joined(separator:newline) + newline
+        }
+        return result
+    }
+    public static func base64Bytes(_ value: String, flags: Int = 0) throws -> Data {
+        try bound(value)
+        guard (0...15).contains(flags) else { throw JavaUtilityError.unsupportedFlags }
+        var input = value.filter { !$0.isWhitespace }
+        if flags & 8 != 0 { input = input.replacingOccurrences(of:"-",with:"+").replacingOccurrences(of:"_",with:"/") }
+        guard input.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [43,47,61].contains($0) }) else { throw JavaUtilityError.invalidInput }
+        if input.count % 4 == 1 { throw JavaUtilityError.invalidInput }
+        if !input.contains("=") { input += String(repeating:"=",count:(4-input.count%4)%4) }
+        guard let data = Data(base64Encoded:input) else { throw JavaUtilityError.invalidInput }
+        return data
+    }
+    public static func hex(_ data: Data) -> String { data.map { String(format:"%02x",$0) }.joined() }
+    public static func unhex(_ input: String) throws -> Data {
+        try bound(input)
+        let chars = Array(input.utf8)
+        guard chars.count % 2 == 0 else { throw JavaUtilityError.invalidInput }
+        func nibble(_ b:UInt8) -> UInt8? {
+            switch b { case 48...57:return b-48; case 65...70:return b-55; case 97...102:return b-87; default:return nil }
+        }
+        var result = Data()
+        for i in stride(from:0,to:chars.count,by:2) {
+            guard let a=nibble(chars[i]),let b=nibble(chars[i+1]) else { throw JavaUtilityError.invalidInput }
+            result.append(a*16+b)
+        }
+        return result
+    }
+    public static func formEncode(_ text: String, charset: String = "UTF-8") throws -> String {
+        let data = try bytes(text,charset:charset)
+        let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._*".utf8)
+        return data.map { safe.contains($0) ? String(UnicodeScalar($0)) : ($0 == 32 ? "+" : String(format:"%%%02X",$0)) }.joined()
+    }
+    public static func convertChinese(_ text: String, simplified: Bool) throws -> String {
+        try bound(text)
+        let transform = StringTransform(rawValue: simplified ? "Traditional-Simplified" : "Simplified-Traditional")
+        guard let value = text.applyingTransform(transform,reverse:false) else { throw JavaUtilityError.invalidInput }
+        try bound(value)
+        return value
+    }
+    /// Java SimpleTimeZone offset is milliseconds, not hours.
+    public static func formatTime(_ milliseconds: Int64, pattern: String, offsetMilliseconds: Int = 0) throws -> String {
+        guard pattern.utf8.count <= 128, (-86_400_000...86_400_000).contains(offsetMilliseconds),
+              offsetMilliseconds % 1000 == 0, let zone=TimeZone(secondsFromGMT:offsetMilliseconds/1000),
+              (-62_135_596_800_000...253_402_300_799_999).contains(milliseconds) else { throw JavaUtilityError.invalidInput }
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX")
+        formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.timeZone=zone
+        formatter.dateFormat=pattern
+        return formatter.string(from:Date(timeIntervalSince1970:Double(milliseconds)/1000))
+    }
+    public static func md5(_ text:String) throws -> String { hex(Data(Insecure.MD5.hash(data:try bytes(text)))) }
+    public static func sha256(_ text:String) throws -> String { hex(Data(SHA256.hash(data:try bytes(text)))) }
+}

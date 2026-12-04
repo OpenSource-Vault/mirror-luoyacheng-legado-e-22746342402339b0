@@ -18,3 +18,6 @@
 新增 JSONPath 递归、联合、切片、简单比较和逻辑过滤、引号键；正则首匹配替换、分组和多级列表；HTML/JSON 独立片段上下文。新增 6 项测试。过滤尚不支持正则、函数、完整嵌套表达式；DOM 父节点上下文、混合组合、动态脚本、Android golden 差分和正则硬超时仍待补。新 CI 待验收。
 
 补充：静态 URL 请求编译器（GET/POST/HEAD、严格 JSON 选项、页码候选、UTF-8 表单/JSON 对象、请求头）和 4 项测试。拒绝脚本、WebView、未支持选项及非 UTF-8 请求编码；不直接联网。0.3.1 新增测试总数 10，累计 33，待最新 CI。
+
+## CI 验收结果
+提交 066c3d0 [CI 47314882987](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47314882987)：33/33，0 failures；XcodeGen 和 iOS 模拟器完整构建通过。准许进入离线 0.4.1/0.4.2，保留 Android 差分、完整语法、Keychain 真机和实际书源验收缺口；未宣称功能等价完成。

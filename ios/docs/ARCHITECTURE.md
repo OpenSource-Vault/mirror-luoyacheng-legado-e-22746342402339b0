@@ -13,3 +13,5 @@ iOS 受沙盒、后台调度、App Store 动态脚本政策限制；用等价能
 0.3 新增 RuleEngine，依赖固定 Kanna 6.0.0（MIT，libxml2 CSS/XPath，来源 https://github.com/tid-kijyun/Kanna），JSONPath 子集与正则、组合规则、静态 URL 独立实现。离线调试页不联网，不执行脚本。尚未实现 JavaScript 及节点上下文、多模式流水线、正则硬超时。
 
 0.3.1 RuleEngine 可生成 NetworkCore.SourceRequest，解析严格 JSON 静态选项与页码候选，不直接发起网络。脚本及 WebView 等明确拒绝，待 0.4 接入权限隔离。
+
+0.4.1/0.4.2：JavaScriptRuntime（QuickJS，固定修订，独立运行时、内存软上限及中断回调）→ JavaScriptBridge（白名单 JSON 调用）→ JavaCompat（纯 Swift 工具）。无 std/os、网络、文件、计时器、原生类反射；仅离线手动调试。中断为引擎定期检查，非进程级硬隔离；不自动执行第三方脚本。
