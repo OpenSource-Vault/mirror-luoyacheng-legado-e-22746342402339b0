@@ -62,7 +62,7 @@ enum OnlineSelector {
         // No pseudo selectors, quoted selectors, XPath, replacement or mixed modes.
         let parts=value.split(separator:"@",omittingEmptySubsequences:false)
         guard !parts.isEmpty,parts.count<=8 else { throw SearchFailure.unsupported }
-        let selectorParts=list ? parts : parts.dropLast()
+        let selectorParts=list ? parts : Array(parts.dropLast())
         if !list,parts.count==1 {
             guard ["text","html"].contains(value) else { throw SearchFailure.unsupported }
             return
@@ -124,7 +124,7 @@ public struct SearchPlan:Sendable {
         for (name,value) in request.headers {
             let lower=name.lowercased()
             guard safe.contains(lower),names.insert(lower).inserted,value.utf8.count<=2048,
-                  !value.contains("\r"),!value.contains("\n"),!value.contains("{{"),!value.lowercased().contains("@js:") else { throw SearchFailure.permission }
+                  !value.contains("\r"),!value.contains("\n"),!value.contains("{{"),!value.lowercased().contains("@js:"),!value.lowercased().contains("<js>"),!value.contains("\0") else { throw SearchFailure.permission }
             if lower=="referer" {
                 guard let url=URL(string:value),origin.allows(url) else { throw SearchFailure.permission }
             }
@@ -134,6 +134,7 @@ public struct SearchPlan:Sendable {
     public func parse(_ response:SourceResponse)throws->[SearchHit] {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let html=try response.text()
+        guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
         let engine=RuleEngine()
         let nodes=try engine.elements(rules["bookList"]!,in:html)
         guard nodes.count<=200 else { throw SearchFailure.limit }

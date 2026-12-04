@@ -23,7 +23,7 @@ import BookSearchCore
     var body:some View {
         List {
             Section("在线搜索（静态规则试验版）") {
-                TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}
+                TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
                     List(eligible){source in
                         Button {
@@ -92,6 +92,7 @@ import BookSearchCore
             do {
                 try await coordinator.search(sources:sources,keyword:keyword,permissions:permissions){result in
                     await MainActor.run {
+                        guard !Task.isCancelled else { return }
                         outcomes.append(result)
                         hits.append(contentsOf:result.hits)
                         status="已完成 \(outcomes.count)/\(total) 个书源"

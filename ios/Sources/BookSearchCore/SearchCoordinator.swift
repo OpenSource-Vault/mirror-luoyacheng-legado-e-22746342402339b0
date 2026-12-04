@@ -10,7 +10,8 @@ public protocol BookSearchTransport:Sendable {
 /// Never reuse login Cookie or credential stores for this first online milestone.
 public actor AnonymousSearchTransport:BookSearchTransport {
     private struct Entry {
-        let source:SourceDocument
+        let origin:HTTPSOrigin
+        let rate:RatePolicy?
         let client:SourceHTTPClient
     }
     private var entries:[String:Entry]=[:]
@@ -19,14 +20,14 @@ public actor AnonymousSearchTransport:BookSearchTransport {
         guard plan.permission.allows(plan.request) else { throw SearchFailure.permission }
         let id=plan.source.id
         let client:SourceHTTPClient
-        if let entry=entries[id],entry.source==plan.source { client=entry.client }
+        let rate=RatePolicy(rule:plan.source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
+        if let entry=entries[id],entry.origin==plan.permission.origin,entry.rate==rate { client=entry.client }
         else {
             // Do not reset a live source rate gate merely because metadata changed.
             if entries[id] != nil { throw SearchFailure.permission }
             guard entries.count<128 else { throw SearchFailure.limit }
-            let rate=RatePolicy(rule:plan.source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
             client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:plan.permission.origin)
-            entries[id]=Entry(source:plan.source,client:client)
+            entries[id]=Entry(origin:plan.permission.origin,rate:rate,client:client)
         }
         return try await client.perform(plan.request)
     }
