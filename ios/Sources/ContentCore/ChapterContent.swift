@@ -26,7 +26,7 @@ public struct ChapterContentPlan:Sendable {
     private let boundaries:Set<URL>
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,knownChapters:[ChapterRecord]?=nil)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text,
-              !book.isComic,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
+              book.isTextBook,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
               let url=URL(string:chapter.url),case .object(let rules)=source.fields["ruleContent"],
               let content=rules["content"]?.string,!content.isEmpty else{throw SearchFailure.unsupported}

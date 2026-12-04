@@ -11,7 +11,10 @@ public protocol BookSearchTransport:Sendable {
 public protocol BookPageTransport:Sendable {
     func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws->SourceResponse
 }
-public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport {
+public protocol AudioFileTransport:Sendable {
+    func fetchAudio(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse
+}
+public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,AudioFileTransport {
     private struct Entry {
         let origin:HTTPSOrigin
         let rate:RatePolicy?
@@ -23,6 +26,13 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
     }
     public func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws->SourceResponse {
+        try await bounded(request,source:source,permission:permission,limit:512*1024)
+    }
+    public func fetchAudio(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse {
+        guard source.bookType == .audio,request.method == .get else{throw SearchFailure.permission}
+        return try await bounded(request,source:source,permission:permission,limit:8*1024*1024)
+    }
+    private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
         let request=try StaticPageRequest.validate(request,source:source,permission:permission)
         let id=source.id
         let client:SourceHTTPClient
@@ -32,10 +42,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport {
             // Do not reset a live source rate gate merely because metadata changed.
             if entries[id] != nil { throw SearchFailure.permission }
             guard entries.count<128 else { throw SearchFailure.limit }
-            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:permission.origin)
+            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:permission.origin)
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
-        return try await client.perform(request)
+        return try await client.perform(request,responseLimit:limit)
     }
 }
 public struct SearchOutcome:Sendable {

@@ -62,7 +62,7 @@ public enum SourceSwitch {
         return matches.count==1 ? matches[0].index:nil
     }
     public static func replacement(previous:LibraryRecord,detail:BookDetail,selectedIndex:Int)throws->LibraryRecord {
-        guard !previous.isComic,!detail.book.isComic,previous.id != detail.book.id,previous.origin != detail.book.origin,
+        guard previous.isTextBook,detail.book.isTextBook,previous.id != detail.book.id,previous.origin != detail.book.origin,
               SearchGrouping.sameBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
               let chapter=detail.chapters.first(where:{$0.index==selectedIndex}) else {throw SearchFailure.invalidResponse}
         var fields=detail.book.fields

@@ -40,6 +40,7 @@ import CryptoKit
     @State private var cleanupSheet=false
     @State private var reviewSheet=false
     @State private var imageSheet=false
+    @State private var speechSheet=false
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
     @State private var refresh=false
@@ -94,6 +95,7 @@ import CryptoKit
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
             Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalBook || work != nil)
             if let chapter,!chapter.localImageAssets.isEmpty { Button("章节插图",systemImage:"photo.on.rectangle"){imageSheet=true} }
@@ -103,6 +105,10 @@ import CryptoKit
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
+        .sheet(isPresented:$speechSheet){if let content{SpeechReaderView(text:content.text,start:anchor){offset in
+            anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
+            if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+        }}}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
         .sheet(isPresented:$directory){NavigationStack{List{

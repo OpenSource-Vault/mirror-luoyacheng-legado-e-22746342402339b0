@@ -21,7 +21,8 @@ let package = Package(
         .library(name: "TypographyCore", targets: ["TypographyCore"]),
         .library(name: "LocalBookCore", targets: ["LocalBookCore"]),
         .library(name: "OfflineCore", targets: ["OfflineCore"]),
-        .library(name: "ComicCore", targets: ["ComicCore"])
+        .library(name: "ComicCore", targets: ["ComicCore"]),
+        .library(name: "AudioCore", targets: ["AudioCore"])
     ],
     dependencies: [.package(url: "https://github.com/tid-kijyun/Kanna.git", exact: "6.0.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", exact: "0.9.20"),
@@ -34,6 +35,8 @@ let package = Package(
         .target(name: "NetworkCore"),
         .target(name: "ContentCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine",.product(name: "Kanna",package:"Kanna")]),
         .target(name: "TypographyCore"),
+        .target(name: "AudioCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine"]),
+        .testTarget(name: "AudioCoreTests", dependencies: ["AudioCore","SigmaCore","SourceCore","NetworkCore","BookSearchCore"]),
         .target(name: "ComicCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine"]),
         .testTarget(name: "ComicCoreTests", dependencies: ["ComicCore","SigmaCore","SourceCore","NetworkCore","BookSearchCore"]),
         .target(name: "OfflineCore", dependencies: ["SigmaCore","SourceCore","StorageCore","NetworkCore","ContentCore","BookSearchCore"]),

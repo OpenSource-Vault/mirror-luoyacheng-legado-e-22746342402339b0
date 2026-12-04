@@ -21,3 +21,8 @@ extension ChapterRecord {
 extension LibraryRecord {
     public var isComic:Bool {fields["readerMediaType"]?.int==2 && !isLocalBook}
 }
+
+extension LibraryRecord {
+    public var isAudio:Bool {fields["readerMediaType"]?.int==1 && !isLocalBook}
+    public var isTextBook:Bool {!isComic && !isAudio}
+}

@@ -114,10 +114,11 @@ public actor SourceHTTPClient {
         }
         restored = true
     }
-    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false) async throws -> SourceResponse {
+    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false, responseLimit:Int?=nil) async throws -> SourceResponse {
         guard let scheme = input.url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               input.url.host != nil, input.url.user == nil, input.url.password == nil,
               loginOrigin?.allows(input.url) ?? true else { throw NetworkError.invalidURL }
+        let limit=min(maxBytes,max(1,responseLimit ?? maxBytes))
         while active >= maxConcurrent { try await Task.sleep(nanoseconds: 20_000_000) }
         try Task.checkCancellation()
         active += 1
@@ -136,7 +137,7 @@ public actor SourceHTTPClient {
         #if canImport(Darwin)
         let (bytes, metadata) = try await session.bytes(for: request)
         response = metadata
-        guard metadata.expectedContentLength <= Int64(maxBytes) else {
+        guard metadata.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()
             throw NetworkError.bodyTooLarge
         }
@@ -144,7 +145,7 @@ public actor SourceHTTPClient {
         do {
             for try await byte in bytes {
                 try Task.checkCancellation()
-                guard body.count < maxBytes else { throw NetworkError.bodyTooLarge }
+                guard body.count < limit else { throw NetworkError.bodyTooLarge }
                 body.append(byte)
             }
         } catch {
@@ -161,7 +162,7 @@ public actor SourceHTTPClient {
         try persistCookies()
         guard let http = response as? HTTPURLResponse else { throw NetworkError.invalidResponse }
         guard acceptHTTPError || (200..<300).contains(http.statusCode) else { throw NetworkError.httpStatus(http.statusCode) }
-        guard data.count <= maxBytes else { throw NetworkError.bodyTooLarge }
+        guard data.count <= limit else { throw NetworkError.bodyTooLarge }
         var headers:[String:String]=[:]
         for (key,value) in http.allHeaderFields {
             guard let name=key as? String else { continue }

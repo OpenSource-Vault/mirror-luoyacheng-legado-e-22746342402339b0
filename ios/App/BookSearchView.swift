@@ -38,7 +38,7 @@ import SigmaCore
         List {
             if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索（静态规则试验版）") {
-                if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image)}.disabled(work != nil)}
+                if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
                     List(eligible){source in

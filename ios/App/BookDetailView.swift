@@ -207,6 +207,7 @@ import LocalBookCore
         VStack(alignment:.leading){
             Text(book.title)
             if book.isComic{Text("漫画").font(.caption)}
+            if book.isAudio{Text("听书").font(.caption)}
             Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
             if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}
         }
@@ -236,24 +237,29 @@ import LocalBookCore
     var body:some View {
         List {
             if let cover=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:cover,repository:repository).frame(maxHeight:220)}
-            if !book.isLocalBook,!book.isComic,!chapters.isEmpty{
+            if !book.isLocalBook,book.isTextBook,!chapters.isEmpty{
                 NavigationLink("离线下载（\(offline.count) 章）"){OfflineDownloadView(book:latestBook ?? book,chapters:chapters,source:activeSource,repository:repository,transport:transport,cache:cache)}
             }
-            if book.isComic{Text("选择章节进入漫画阅读").font(.caption)}
+            if book.isAudio{
+                if let source=activeSource,source.bookType == .audio,!chapters.isEmpty{NavigationLink("继续听书"){AudioReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:(latestBook ?? book).chapterIndex,source:source,transport:transport,repository:repository,resume:true)}}
+            }else if book.isComic{Text("选择章节进入漫画阅读").font(.caption)}
             else if book.isLocalBook,!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
             }else if let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),!chapters.isEmpty{
                 NavigationLink("继续阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
             }
-            if !book.isLocalBook,!book.isComic,activeSource==nil,!offline.isEmpty,!chapters.isEmpty{
+            if !book.isLocalBook,book.isTextBook,activeSource==nil,!offline.isEmpty,!chapters.isEmpty{
                 NavigationLink("继续离线阅读"){ChapterReaderView(book:book,chapters:chapters,initialIndex:book.chapterIndex,source:nil,transport:transport,cache:cache,repository:repository,resume:true)}
             }
-            if let latestBook,!book.isLocalBook,!book.isComic {
+            if let latestBook,!book.isLocalBook,book.isTextBook {
                 NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
             }
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in
-                if book.isComic {
+                if book.isAudio {
+                    if let source=activeSource,source.bookType == .audio{NavigationLink{AudioReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}label:{Text(chapter.title)}}
+                    else{Text(chapter.title).foregroundStyle(.secondary)}
+                }else if book.isComic {
                     if let source=activeSource,source.bookType == .image{NavigationLink{ComicReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport)}label:{Text(chapter.title)}}
                     else{Text(chapter.title).foregroundStyle(.secondary)}
                 }else if book.isLocalBook {

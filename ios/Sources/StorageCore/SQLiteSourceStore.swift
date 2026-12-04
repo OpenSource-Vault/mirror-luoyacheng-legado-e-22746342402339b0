@@ -362,7 +362,7 @@ extension SQLiteSourceStore {
             let book=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
                 try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
             }
-            guard let book,!book.isLocalBook,!book.isComic,book.origin==job.origin else{throw StorageError("Invalid download book")}
+            guard let book,!book.isLocalBook,book.isTextBook,book.origin==job.origin else{throw StorageError("Invalid download book")}
             let chapters=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
                 try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:ChapterRecord.self)
             }
