@@ -46,7 +46,7 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
 enum OnlineSelector {
     static func validate(_ raw:String,list:Bool)throws {
         let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !rule.isEmpty,rule.utf8.count<=512 else { throw SearchFailure.unsupported }
+        guard !rule.isEmpty,rule.utf8.count<=512,!rule.contains("##") else { throw SearchFailure.unsupported }
         var value=rule
         if list, value.first=="-" || value.first=="+" { value.removeFirst() }
         let lower=value.lowercased()
