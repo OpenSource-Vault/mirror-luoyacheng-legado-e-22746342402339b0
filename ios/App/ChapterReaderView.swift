@@ -30,6 +30,7 @@ import CoreText
     @State private var autoReading=false
     @State private var preloadTask:Task<Void,Never>?
     @State private var annotationSheet=false
+    @State private var archiveSheet=false
     @Environment(\.scenePhase) private var scenePhase
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
@@ -114,18 +115,12 @@ import CoreText
             if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
             if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
-            Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
-            Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
-            Button("章节与段落评论",systemImage:"bubble.left"){reviewSheet=true}.disabled(chapter==nil || source==nil || book.isLocalBook || work != nil)
-            if let chapter,!chapter.localImageAssets.isEmpty { Button("章节插图",systemImage:"photo.on.rectangle"){imageSheet=true} }
-            Button("章节目录",systemImage:"list.bullet"){directory=true}
-            Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
-            Button("查看书签",systemImage:"bookmarks"){directory=true}
-            Button("正文搜索与 TXT 导出",systemImage:"magnifyingglass"){autoReading=false;textToolsSheet=true}.disabled(work != nil || !book.isTextBook)
-            Button("选择文字 / 摘录 / 字典",systemImage:"highlighter"){autoReading=false;annotationSheet=true}.disabled(content==nil || currentBook==nil || work != nil)
-            Toggle("自动翻页（\(Int(preferences.controls.interval)) 秒）",isOn:$autoReading).disabled(content==nil || work != nil)
+            ForEach(preferences.controls.menu,id:\.self){item in
+                Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
+            }
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book)}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
         .sheet(isPresented:$annotationSheet){
             if let content,let chapter,let digest{
@@ -138,7 +133,7 @@ import CoreText
             guard autoReading else{return}
             while !Task.isCancelled{
                 do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
-                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!confirming,work==nil,content != nil else{autoReading=false;return}
+                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,!confirming,work==nil,content != nil else{autoReading=false;return}
                 if page+1<pages.count{turn(1)}
                 else if preferences.controls.crossChapter,chapters.indices.contains(position+1){
                     let next=chapters[position+1]
@@ -275,7 +270,7 @@ import CoreText
     private func rebuild(){
         guard let content,size.width>=64,size.height>=64 else{return}
         let prefs=preferences.validated
-        let text=Paginator.attributed(content.text,fontName:prefs.font.postScriptName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground)
+        let text=Paginator.attributed(content.text,fontName:UIFont(name:prefs.resolvedFontName,size:CGFloat(prefs.fontSize)) == nil ? prefs.font.postScriptName:prefs.resolvedFontName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground)
         do{
             let marked=NSMutableAttributedString(attributedString:text)
             if let chapter,let digest{
@@ -318,6 +313,39 @@ import CoreText
         if ns.length>0{anchor=ns.rangeOfComposedCharacterSequence(at:anchor).location}
         rebuild()
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private func menuTitle(_ item:ReaderMenuAction)->String{
+        if item == .autoPage{return autoReading ? "停止自动翻页":"自动翻页（\(Int(preferences.controls.interval)) 秒）"}
+        return item.title
+    }
+    private func menuEnabled(_ item:ReaderMenuAction)->Bool{
+        guard work==nil else{return false}
+        switch item{
+        case .speech,.autoPage:return content != nil
+        case .cleanup,.directory:return true
+        case .reviews:return chapter != nil && source != nil && !book.isLocalBook
+        case .images:return !(chapter?.localImageAssets.isEmpty ?? true)
+        case .bookmark:return currentPosition != nil && currentBook != nil
+        case .search:return book.isTextBook
+        case .annotation:return content != nil && currentBook != nil
+        case .archives:return (currentBook ?? book).fields["readerArchivedBookmarks"] != nil || (currentBook ?? book).fields["readerArchivedAnnotations"] != nil
+        }
+    }
+    private func performMenu(_ item:ReaderMenuAction){
+        guard menuEnabled(item) else{return}
+        if item != .autoPage{autoReading=false}
+        switch item{
+        case .speech:speechSheet=true
+        case .cleanup:cleanupSheet=true
+        case .reviews:reviewSheet=true
+        case .images:imageSheet=true
+        case .directory:directory=true
+        case .bookmark:bookmarkNote="";bookmarkSheet=true
+        case .search:textToolsSheet=true
+        case .annotation:annotationSheet=true
+        case .autoPage:autoReading.toggle()
+        case .archives:archiveSheet=true
+        }
     }
     private func performTap(_ action:ReaderTapAction){
         guard work==nil else{return}

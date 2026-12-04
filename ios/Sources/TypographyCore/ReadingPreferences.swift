@@ -23,10 +23,49 @@ public enum ReaderTapAction:String,CaseIterable,Codable,Sendable{
         }
     }
 }
+public enum ReaderMenuAction:String,CaseIterable,Codable,Sendable{
+    case speech,cleanup,reviews,images,directory,bookmark,search,annotation,autoPage,archives
+    public var title:String{
+        switch self{
+        case .speech:return "语音朗读"
+        case .cleanup:return "正文净化"
+        case .reviews:return "章节与段落评论"
+        case .images:return "章节插图"
+        case .directory:return "目录与书签"
+        case .bookmark:return "添加书签"
+        case .search:return "正文搜索与导出"
+        case .annotation:return "选择文字 / 摘录 / 字典"
+        case .autoPage:return "自动翻页"
+        case .archives:return "旧版书签与摘录"
+        }
+    }
+    public var symbol:String{
+        switch self{
+        case .speech:return "speaker.wave.2"
+        case .cleanup:return "text.badge.checkmark"
+        case .reviews:return "bubble.left"
+        case .images:return "photo.on.rectangle"
+        case .directory:return "list.bullet"
+        case .bookmark:return "bookmark"
+        case .search:return "magnifyingglass"
+        case .annotation:return "highlighter"
+        case .autoPage:return "timer"
+        case .archives:return "archivebox"
+        }
+    }
+}
 public struct ReaderInteraction:Codable,Equatable,Sendable{
     public var interval:Double=15
     public var crossChapter=false
     public var preloadNext:Bool?
+    public var menuOrder:[ReaderMenuAction]?
+    public var menu:[ReaderMenuAction]{
+        get{
+            var seen=Set<ReaderMenuAction>()
+            return (menuOrder ?? ReaderMenuAction.allCases).filter{seen.insert($0).inserted}
+        }
+        set{menuOrder=newValue}
+    }
     public var shouldPreload:Bool{get{preloadNext ?? false}set{preloadNext=newValue}}
     public var zones:[ReaderTapAction]=[.previousPage,.none,.nextPage,.previousPage,.settings,.nextPage,.previousPage,.directory,.nextPage]
     public init(){}
@@ -34,6 +73,7 @@ public struct ReaderInteraction:Codable,Equatable,Sendable{
         var value=self
         value.interval=interval.isFinite ? min(120,max(5,interval)):15
         if zones.count != 9{value.zones=Self().zones}
+        if menuOrder != nil{value.menuOrder=menu}
         return value
     }
     public func action(x:Double,y:Double,width:Double,height:Double)->ReaderTapAction{
@@ -51,6 +91,11 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     public var margin:Double=16
     public var customBackground:String="F7F2E5"
     public var customForeground:String="38352E"
+    public var systemFontName:String?
+    public var resolvedFontName:String{
+        guard let name=systemFontName,!name.isEmpty,name.utf8.count<=128,!name.contains("\0") else{return font.postScriptName}
+        return name
+    }
     // Optional for decoding preferences persisted by earlier versions.
     public var interaction:ReaderInteraction?
     public var controls:ReaderInteraction{
@@ -66,6 +111,7 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         value.paragraphSpacing=clamp(paragraphSpacing,0...24,4)
         value.margin=clamp(margin,8...40,16)
         if let interaction{value.interaction=interaction.validated}
+        if let name=systemFontName,name.isEmpty || name.utf8.count>128 || name.contains("\0"){value.systemFontName=nil}
         if Self.rgb(customBackground)==nil{value.customBackground="F7F2E5"}
         if Self.rgb(customForeground)==nil{value.customForeground="38352E"}
         return value

@@ -1,5 +1,6 @@
 import SwiftUI
 import TypographyCore
+import UIKit
 
 struct ReadingSettingsView:View{
     @Binding var preferences:ReadingPreferences
@@ -11,6 +12,10 @@ struct ReadingSettingsView:View{
             Form{
                 Section("字体"){
                     Picker("字体",selection:$preferences.font){ForEach(ReaderFont.allCases,id:\.self){Text(fonts[$0] ?? $0.rawValue).tag($0)}}
+                    NavigationLink("系统字体映射"){
+                        SystemFontPicker(selected:$preferences.systemFontName)
+                    }
+                    if let name=preferences.systemFontName{Text(name).font(.caption);Button("使用内置字体"){preferences.systemFontName=nil}}
                     slider("字号",value:$preferences.fontSize,range:12...40)
                     slider("行距",value:$preferences.lineSpacing,range:0...24)
                     slider("段距",value:$preferences.paragraphSpacing,range:0...24)
@@ -28,7 +33,7 @@ struct ReadingSettingsView:View{
                     }
                     let palette=preferences.palette(dark:false)
                     Text("阅读是一场与文字的相遇。\n\n这是一段排版预览。")
-                        .font(.custom(preferences.font.postScriptName,size:CGFloat(preferences.validated.fontSize)))
+                        .font(.custom(preferences.resolvedFontName,size:CGFloat(preferences.validated.fontSize)))
                         .lineSpacing(CGFloat(preferences.validated.lineSpacing))
                         .foregroundStyle(Color(cgColor:palette.foreground))
                         .padding(CGFloat(preferences.validated.margin)).frame(maxWidth:.infinity,alignment:.leading)

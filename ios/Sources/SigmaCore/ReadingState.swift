@@ -120,3 +120,35 @@ extension LibraryRecord {
         return LibraryRecord(fields:next)
     }
 }
+
+public struct ArchivedReadingNote:Equatable,Sendable,Identifiable{
+    public let id:String
+    public let origin:String
+    public let position:ReadingPosition
+    public let quote:String
+    public let note:String
+}
+extension LibraryRecord{
+    /// Inert, read-only archive; never reanchor notes to unrelated editions.
+    public var archivedReadingNotes:[ArchivedReadingNote]{
+        var results:[ArchivedReadingNote]=[]
+        for (field,key) in [("readerArchivedBookmarks","bookmarks"),("readerArchivedAnnotations","annotations")]{
+            guard case .array(let entries)=fields[field],entries.count<=32 else{continue}
+            for (index,entry) in entries.enumerated(){
+                guard case .object(let object)=entry,let raw=object[key],
+                      let data=try? JSONEncoder().encode(raw),data.count<=2*1024*1024 else{continue}
+                let origin=object["origin"]?.string ?? ""
+                if key=="bookmarks",let values=try? JSONDecoder().decode([ReadingBookmark].self,from:data),values.count<=500{
+                    for (i,item) in values.enumerated() where item.position.valid && item.note.utf8.count<=2048{
+                        results.append(ArchivedReadingNote(id:"\(key)-\(index)-\(i)",origin:origin,position:item.position,quote:"",note:item.note))
+                    }
+                }else if key=="annotations",let values=try? JSONDecoder().decode([ReadingAnnotation].self,from:data),values.count<=200{
+                    for (i,item) in values.enumerated() where item.valid{
+                        results.append(ArchivedReadingNote(id:"\(key)-\(index)-\(i)",origin:origin,position:item.position,quote:item.quote,note:item.note))
+                    }
+                }
+            }
+        }
+        return results
+    }
+}

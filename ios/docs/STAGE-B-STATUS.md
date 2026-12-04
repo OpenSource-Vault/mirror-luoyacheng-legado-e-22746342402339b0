@@ -78,3 +78,5 @@ B 后续：发现脚本直接使用已授予的 allowScript，不必重复传入
 B 详情初始化：对照固定上游 BookInfo.kt 的 getElement(init)，支持有界单节点上下文（取首个序列化节点，静态或显式授权 JS），缺失节点拒绝；不是完整 Rhino/DOM 上下文语义。新增详情 init 和目录刷新测试。
 
 CI 47423792249（7b6e8c7）单元测试、XcodeGen、模拟器与 ARM64 构建全部通过。后续新增显式授权的单段静态选择器→终端 <js> 变换，列表 result 为序列化节点数组；不支持任意多段混合及完整 Rhino 语义，待下一次集成 CI。
+
+后续补充：匿名脚本网络桥兼容 ajax(url,timeout)、connect/get(url,headers,timeout) 的毫秒参数，仍受原有权限、次数与10秒上限；不扩大访问范围。完整 Java/Android 对象、动态登录、共享作用域仍未等效。

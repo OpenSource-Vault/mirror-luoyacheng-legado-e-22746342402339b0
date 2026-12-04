@@ -12,6 +12,9 @@ struct ReaderInteractionSettings:View{
         }
         Toggle("自动进入下一已保存章节",isOn:$value.crossChapter)
         Toggle("预加载下一章（匿名静态规则）",isOn:$value.shouldPreload)
+        NavigationLink("自定义阅读菜单"){
+            ReaderMenuSettings(value:$value)
+        }
         DisclosureGroup("九宫格点击动作"){
             ForEach(0..<9,id:\.self){index in
                 Picker(names[index],selection:Binding(get:{value.validated.zones[index]},set:{action in

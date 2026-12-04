@@ -3,6 +3,18 @@ import Foundation
 import TypographyCore
 
 final class ReaderInteractionTests:XCTestCase{
+    func testMenuAndFontPreferenceRoundTrip()throws{
+        var prefs=ReadingPreferences()
+        var controls=prefs.controls
+        controls.menu=[.search,.bookmark,.search]
+        prefs.controls=controls
+        prefs.systemFontName="HelveticaNeue"
+        let value=ReadingPreferences.decode(try JSONEncoder().encode(prefs))
+        XCTAssertEqual(value.controls.menu,[.search,.bookmark])
+        XCTAssertEqual(value.resolvedFontName,"HelveticaNeue")
+        prefs.systemFontName=String(repeating:"x",count:129)
+        XCTAssertNil(prefs.validated.systemFontName)
+    }
     func testLegacyPreferencesAndZones()throws{
         var old=ReadingPreferences()
         old.fontSize=25

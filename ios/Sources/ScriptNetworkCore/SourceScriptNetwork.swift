@@ -71,9 +71,21 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                 for request in requests { results.append(try responseValue(send(request,control:control))) }
                 return ScriptEnvelope.ok(.array(results))
             }
-            let input=try makeRequest(name,args)
+            var normalized=args
+            var timeout=10_000
+            // Android ajax(url, callTimeout), connect(url, headers, callTimeout),
+            // get(url, headers, timeout). Never extend the host's existing cap.
+            let timeoutIndex=name=="ajax" ? 1:((name=="connect" || name=="get") ? 2:nil)
+            if let index=timeoutIndex,normalized.count==index+1{
+                let raw=normalized.removeLast()
+                if raw != .null{
+                    guard let value=raw.int,value>0 else{throw ScriptNetworkError.invalid}
+                    timeout=min(10_000,value)
+                }
+            }
+            let input=try makeRequest(name,normalized)
             try reserve(1)
-            let response=try send(input,control:control)
+            let response=try send(input,control:control,timeoutMilliseconds:timeout)
             if name=="ajax" {
                 guard (200..<300).contains(response.status) else { throw ScriptNetworkError.invalid }
                 return ScriptEnvelope.ok(.string(try response.text()))
@@ -132,7 +144,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
         guard case .object(let fields)=decoded,fields.count<=16 else { throw ScriptNetworkError.invalid }
         return try fields.mapValues{guard let text=$0.string else { throw ScriptNetworkError.invalid };return text}
     }
-    private func send(_ request:SourceRequest,control:ScriptCallControl)throws->SourceResponse {
+    private func send(_ request:SourceRequest,control:ScriptCallControl,timeoutMilliseconds:Int=10_000)throws->SourceResponse {
         guard !control.isCancelled else { throw ScriptNetworkError.timeout }
         let box=ResponseBox(),signal=DispatchSemaphore(value:0),transport=self.transport
         let task=Task.detached {
@@ -140,7 +152,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             catch { box.set(.failure(error)) }
             signal.signal()
         }
-        let deadline=DispatchTime.now() + .seconds(10)
+        let deadline=DispatchTime.now() + .milliseconds(timeoutMilliseconds)
         while signal.wait(timeout:.now() + .milliseconds(15)) == .timedOut {
             if control.isCancelled || DispatchTime.now()>=deadline { task.cancel();throw ScriptNetworkError.timeout }
         }
