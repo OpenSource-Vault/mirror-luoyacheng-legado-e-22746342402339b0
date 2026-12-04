@@ -27,6 +27,8 @@ import CryptoKit
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
     @State private var autoReading=false
+    @State private var annotationSheet=false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
     @State private var editingNote=""
@@ -69,6 +71,9 @@ import CryptoKit
                     PageSurface(text:rendered,span:pages[page])
                         .onChange(of:geo.size,initial:true){_,value in updateSize(value)}
                         .contentShape(Rectangle())
+                        .simultaneousGesture(SpatialTapGesture().onEnded{value in
+                            performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
+                        })
                         .gesture(DragGesture(minimumDistance:35).onEnded{value in
                             if value.translation.width < -35{turn(1)}
                             else if value.translation.width > 35{turn(-1)}
@@ -115,16 +120,34 @@ import CryptoKit
             Button("添加书签",systemImage:"bookmark"){bookmarkNote="";bookmarkSheet=true}.disabled(currentPosition==nil || currentBook==nil)
             Button("查看书签",systemImage:"bookmarks"){directory=true}
             Button("正文搜索与 TXT 导出",systemImage:"magnifyingglass"){autoReading=false;textToolsSheet=true}.disabled(work != nil || !book.isTextBook)
-            Toggle("自动翻页（15 秒）",isOn:$autoReading).disabled(content==nil || work != nil)
+            Button("选择文字 / 摘录 / 字典",systemImage:"highlighter"){autoReading=false;annotationSheet=true}.disabled(content==nil || currentBook==nil || work != nil)
+            Toggle("自动翻页（\(Int(preferences.controls.interval)) 秒）",isOn:$autoReading).disabled(content==nil || work != nil)
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository){target in jump(to:target)}}
+        .sheet(isPresented:$annotationSheet){
+            if let content,let chapter,let digest{
+                ReaderAnnotationView(text:content.text,chapter:chapter,digest:digest,initialOffset:anchor,items:currentBook?.readingAnnotations ?? []){change in
+                    enqueue(position:nil,bookmark:change)
+                }
+            }
+        }
         .task(id:autoReading){
             guard autoReading else{return}
             while !Task.isCancelled{
-                do{try await Task.sleep(nanoseconds:15_000_000_000)}catch{return}
-                guard autoReading,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!confirming,work==nil,page+1<pages.count else{autoReading=false;return}
-                turn(1)
+                do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
+                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!confirming,work==nil,content != nil else{autoReading=false;return}
+                if page+1<pages.count{turn(1)}
+                else if preferences.controls.crossChapter,chapters.indices.contains(position+1){
+                    let next=chapters[position+1]
+                    do{
+                        let saved:Bool
+                        if book.isLocalBook{saved=try await repository.localChapterText(bookID:book.id,url:next.url) != nil}
+                        else{saved=try await repository.offlineChapter(bookID:book.id,url:next.url) != nil}
+                        guard saved,autoReading,!Task.isCancelled,work==nil else{autoReading=false;return}
+                        jump(to:ReadingPosition(chapterURL:next.url,chapterIndex:next.index,chapterTitle:next.title,offset:0),keepAuto:true)
+                    }catch{autoReading=false;return}
+                }else{autoReading=false;return}
             }
         }
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
@@ -183,6 +206,7 @@ import CryptoKit
             applyCleanup()
         }
         .onChange(of:scheme){_,_ in rebuild()}
+        .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false}}
         .onDisappear{autoReading=false;work?.cancel()}
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
@@ -236,7 +260,19 @@ import CryptoKit
         let prefs=preferences.validated
         let text=Paginator.attributed(content.text,fontName:prefs.font.postScriptName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground)
         do{
-            pages=try Paginator.pages(text,size:size);rendered=text
+            let marked=NSMutableAttributedString(attributedString:text)
+            if let chapter,let digest{
+                let ns=content.text as NSString
+                for item in currentBook?.readingAnnotations ?? [] where item.valid && item.position.chapterURL==chapter.url && item.position.contentDigest==digest{
+                    let offset=item.position.offset
+                    guard offset<=ns.length,item.length<=ns.length-offset else{continue}
+                    let range=NSRange(location:offset,length:item.length)
+                    guard ns.rangeOfComposedCharacterSequences(for:range)==range,ns.substring(with:range)==item.quote else{continue}
+                    marked.addAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,range:range)
+                    marked.addAttribute(.underlineColor,value:UIColor.systemOrange.cgColor,range:range)
+                }
+            }
+            pages=try Paginator.pages(marked,size:size);rendered=marked
             page=Paginator.pageIndex(for:anchor,in:pages)
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
@@ -266,9 +302,22 @@ import CryptoKit
         rebuild()
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
-    private func jump(to target:ReadingPosition){
+    private func performTap(_ action:ReaderTapAction){
+        guard work==nil else{return}
+        switch action{
+        case .none:break
+        case .previousPage:turn(-1)
+        case .nextPage:turn(1)
+        case .previousChapter:changeChapter(-1)
+        case .nextChapter:changeChapter(1)
+        case .settings:autoReading=false;settings=true
+        case .directory:autoReading=false;directory=true
+        }
+    }
+    private func jump(to target:ReadingPosition,keepAuto:Bool=false){
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
-        autoReading=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+        if !keepAuto{autoReading=false}
+        position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
         guard let baseline=currentBook else{return}
@@ -278,7 +327,14 @@ import CryptoKit
             if let previous{guard let value=await previous.value else{return nil};expected=value}else{expected=baseline}
             do{
                 let updated=try await repository.updateReading(expected:expected,position:position,bookmark:bookmark)
-                currentBook=updated;saveError="";return updated
+                currentBook=updated;saveError=""
+                if let bookmark{
+                    switch bookmark{
+                    case .addAnnotation,.removeAnnotation,.editAnnotation:rebuild()
+                    default:break
+                    }
+                }
+                return updated
             }catch{saveError="进度或书签保存冲突，请重新打开阅读器";return nil}
         }
     }

@@ -199,6 +199,12 @@ final class StageBTests:XCTestCase{
         let conflict=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
         do{_ = try await ExploreCategory.prepare(src,permission:conflict,allowScript:true,transport:fixture);XCTFail("no credential mixing")}catch{}
     }
+    func testDiscoveryUsesExistingScriptGrantAndTrimmedJSON()async throws{
+        let src=try XCTUnwrap(SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","exploreUrl":"@js:'  [{\"title\":\"推荐\",\"url\":\"/list\"}]  '","ruleExplore":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"}}"#.utf8)).first)
+        let grant=try permission(src).grantingScript(true)
+        let items=try await ExploreCategory.prepare(src,permission:grant)
+        XCTAssertEqual(items.map(\.title),["推荐"])
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

@@ -337,6 +337,7 @@ extension SQLiteSourceStore {
                 }
                 if let position{try verify(position)}
                 if case .add(let value)?=bookmark{try verify(value.position)}
+                if case .addAnnotation(let value)?=bookmark{try verify(value.position)}
                 let updated=try expected.updatingReading(position:position,bookmark:bookmark)
                 try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
                     try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,expected.id)
@@ -555,6 +556,28 @@ extension SQLiteSourceStore {
                     try bindText(db, stmt, 1, bookID)
                     guard sqlite3_step(stmt) == SQLITE_ROW else { throw StorageError("Book not found") }
                 }
+                // Retain only downloads whose chapter definition is unchanged.
+                // Ordinal changes alone do not change the chapter text identity.
+                let old=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
+                    try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:ChapterRecord.self)
+                }
+                let prior=Dictionary(uniqueKeysWithValues:old.map{($0.url,$0)})
+                func comparable(_ chapter:ChapterRecord)->[String:JSONValue]{
+                    var fields=chapter.fields;fields.removeValue(forKey:"index");return fields
+                }
+                try execute(db,"CREATE TEMP TABLE IF NOT EXISTS retained_downloads(url TEXT PRIMARY KEY,payload BLOB NOT NULL)")
+                try execute(db,"DELETE FROM retained_downloads")
+                for chapter in chapters{
+                    try Task.checkCancellation()
+                    guard let previous=prior[chapter.url],comparable(previous)==comparable(chapter),
+                          chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true) else{continue}
+                    try statement(db,"INSERT INTO retained_downloads(url,payload) SELECT url,payload FROM offline_chapters WHERE book_id=? AND url=?"){stmt in
+                        try bindText(db,stmt,1,bookID);try bindText(db,stmt,2,chapter.url)
+                        guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                    }
+                }
+                // Any in-flight job uses the old chapter snapshot. Invalidate it
+                // rather than allow writes for an obsolete definition.
                 try statement(db,"DELETE FROM offline_jobs WHERE book_id=?"){stmt in
                     try bindText(db,stmt,1,bookID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
                 }
@@ -572,6 +595,10 @@ extension SQLiteSourceStore {
                               sqlite3_reset(stmt) == SQLITE_OK, sqlite3_clear_bindings(stmt) == SQLITE_OK else { throw failure(db) }
                     }
                 }
+                try statement(db,"INSERT INTO offline_chapters(book_id,url,payload) SELECT ?,url,payload FROM retained_downloads"){stmt in
+                    try bindText(db,stmt,1,bookID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                }
+                try execute(db,"DROP TABLE retained_downloads")
             }
         }
     }

@@ -16,6 +16,9 @@ struct ReadingSettingsView:View{
                     slider("段距",value:$preferences.paragraphSpacing,range:0...24)
                     slider("边距",value:$preferences.margin,range:8...40)
                 }
+                Section("阅读操作"){
+                    ReaderInteractionSettings(value:Binding(get:{preferences.controls},set:{preferences.controls=$0}))
+                }
                 Section("主题"){
                     Picker("阅读背景",selection:$preferences.theme){ForEach(ReaderTheme.allCases,id:\.self){Text(themes[$0] ?? $0.rawValue).tag($0)}}
                     if preferences.theme == .custom{

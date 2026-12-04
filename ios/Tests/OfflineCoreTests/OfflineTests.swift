@@ -70,6 +70,27 @@ final class OfflineTests:XCTestCase{
         try store.deleteShelf(ids:["book"])
         XCTAssertNil(try store.offlineJob(bookID:book.id));XCTAssertTrue(try store.offlineURLs(bookID:book.id).isEmpty)
     }
+    func testTOCRefreshRetainsOnlyUnchangedDownloads()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"origin":.string("source")])
+        func chapter(_ url:String,_ index:Int,_ title:String)->ChapterRecord{
+            ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(url),"index":.integer(Int64(index)),"title":.string(title)])
+        }
+        let a=chapter("a",0,"A"),b=chapter("b",1,"B"),c=chapter("c",2,"C")
+        try store.addBookWithChapters(book,chapters:[a,b,c])
+        let job=OfflineJob(bookID:book.id,origin:"source",urls:["a","b","c"])
+        try store.setOfflineJob(job)
+        for item in [a,b,c]{try store.saveOffline(OfflineChapter(title:item.title,text:"正文"),chapter:item,job:job)}
+        let reordered=chapter("a",1,"A"),changed=chapter("b",0,"changed")
+        try store.replaceChapters(bookID:book.id,chapters:[changed,reordered])
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),["a"])
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:"a")?.text,"正文")
+        XCTAssertNil(try store.offlineJob(bookID:book.id))
+        XCTAssertThrowsError(try store.replaceChapters(bookID:book.id,chapters:[reordered,reordered]))
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),["a"])
+    }
     func testTOCInvalidatesJob()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

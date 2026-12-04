@@ -26,7 +26,25 @@ public struct ReadingBookmark:Codable,Equatable,Sendable,Identifiable {
         self.id=id;self.position=position;self.note=note;self.created=created
     }
 }
-public enum BookmarkChange:Sendable {case add(ReadingBookmark),remove(UUID),editNote(UUID,String)}
+public struct ReadingAnnotation:Codable,Equatable,Sendable,Identifiable {
+    public let id:UUID
+    public let position:ReadingPosition
+    public let length:Int
+    public let quote:String
+    public let note:String
+    public let created:Date
+    public init(id:UUID=UUID(),position:ReadingPosition,length:Int,quote:String,note:String="",created:Date=Date()){
+        self.id=id;self.position=position;self.length=length;self.quote=quote;self.note=note;self.created=created
+    }
+    public var valid:Bool{
+        position.valid && position.contentDigest != nil && length>0 && length<=524288-position.offset &&
+        quote.utf16.count==length && quote.utf8.count<=4096 && note.utf8.count<=2048
+    }
+}
+public enum BookmarkChange:Sendable {
+    case add(ReadingBookmark),remove(UUID),editNote(UUID,String)
+    case addAnnotation(ReadingAnnotation),removeAnnotation(UUID),editAnnotation(UUID,String)
+}
 public enum ReadingStateError:Error {case invalid,limit,conflict}
 extension LibraryRecord {
     public var readingPosition:ReadingPosition? {
@@ -38,6 +56,18 @@ extension LibraryRecord {
         guard let raw=fields["readerBookmarks"],let data=try? JSONEncoder().encode(raw),
               let values=try? JSONDecoder().decode([ReadingBookmark].self,from:data) else{return []}
         return values
+    }
+    public var readingAnnotations:[ReadingAnnotation] {
+        guard let raw=fields["readerAnnotations"],let data=try? JSONEncoder().encode(raw),
+              let values=try? JSONDecoder().decode([ReadingAnnotation].self,from:data) else{return []}
+        return values
+    }
+    public var validAnnotations:Bool{
+        guard let raw=fields["readerAnnotations"] else{return true}
+        guard let data=try? JSONEncoder().encode(raw),data.count<=2*1024*1024,
+              let values=try? JSONDecoder().decode([ReadingAnnotation].self,from:data),values.count<=200,
+              Set(values.map(\.id)).count==values.count else{return false}
+        return values.allSatisfy(\.valid)
     }
     public func updatingReading(position:ReadingPosition?=nil,bookmark:BookmarkChange?=nil)throws->LibraryRecord{
         var next=fields
@@ -52,6 +82,8 @@ extension LibraryRecord {
         }
         if let bookmark{
             var items=readingBookmarks
+            var annotations=readingAnnotations
+            var annotationChanged=false
             switch bookmark {
             case .add(let value):
                 guard value.position.valid,value.note.utf8.count<=2048 else{throw ReadingStateError.invalid}
@@ -62,9 +94,28 @@ extension LibraryRecord {
                 guard let index=items.firstIndex(where:{$0.id==id}) else{throw ReadingStateError.conflict}
                 let previous=items[index]
                 items[index]=ReadingBookmark(id:previous.id,position:previous.position,note:note,created:previous.created)
+            case .addAnnotation(let value):
+                guard validAnnotations,value.valid else{throw ReadingStateError.invalid}
+                guard !annotations.contains(where:{$0.id==value.id}) else{throw ReadingStateError.conflict}
+                annotations.append(value);annotationChanged=true
+            case .removeAnnotation(let id):
+                guard validAnnotations else{throw ReadingStateError.invalid}
+                annotations.removeAll{$0.id==id};annotationChanged=true
+            case .editAnnotation(let id,let note):
+                guard validAnnotations,note.utf8.count<=2048 else{throw ReadingStateError.invalid}
+                guard let index=annotations.firstIndex(where:{$0.id==id}) else{throw ReadingStateError.conflict}
+                let old=annotations[index]
+                annotations[index]=ReadingAnnotation(id:old.id,position:old.position,length:old.length,quote:old.quote,note:note,created:old.created)
+                annotationChanged=true
             }
-            guard items.count<=500 else{throw ReadingStateError.limit}
-            next["readerBookmarks"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(items))
+            if annotationChanged{
+                guard annotations.count<=200 else{throw ReadingStateError.limit}
+                next["readerAnnotations"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(annotations))
+                guard LibraryRecord(fields:next).validAnnotations else{throw ReadingStateError.limit}
+            }else{
+                guard items.count<=500 else{throw ReadingStateError.limit}
+                next["readerBookmarks"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(items))
+            }
         }
         return LibraryRecord(fields:next)
     }

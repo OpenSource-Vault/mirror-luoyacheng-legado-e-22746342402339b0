@@ -28,8 +28,8 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
         guard source.kind == .book,source.enabled,source.discoveryEnabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw SearchFailure.permission}
         guard usesScript(source) else{return try categories(source)}
-        guard allowScript,let raw=source.fields["exploreUrl"]?.string else{throw SearchFailure.permission}
         let permission=permission.grantingScript(allowScript)
+        guard permission.allowScript,let raw=source.fields["exploreUrl"]?.string else{throw SearchFailure.permission}
         let library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)
         let network:SourceScriptNetwork?
         if permission.allowScriptNetwork {
@@ -48,6 +48,7 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
     }
     private static func parse(_ raw:String,source:SourceDocument)throws->[ExploreCategory]{
         guard raw.utf8.count<=64*1024,!raw.lowercased().contains("@js:"),!raw.lowercased().contains("<js>") else { throw SearchFailure.unsupported }
+        let raw=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         var pairs:[(String,String)]=[]
         if raw.hasPrefix("[") {
             guard case .array(let items)=try JSONDecoder().decode(JSONValue.self,from:Data(raw.utf8)),items.count<=100 else { throw SearchFailure.limit }

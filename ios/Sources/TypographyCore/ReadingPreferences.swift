@@ -9,6 +9,37 @@ public enum ReaderFont:String,CaseIterable,Codable,Sendable {
     }
 }
 public enum ReaderTheme:String,CaseIterable,Codable,Sendable {case system,paper,sepia,green,dark,custom}
+public enum ReaderTapAction:String,CaseIterable,Codable,Sendable{
+    case none,previousPage,nextPage,previousChapter,nextChapter,settings,directory
+    public var title:String{
+        switch self{
+        case .none:return "无操作"
+        case .previousPage:return "上一页"
+        case .nextPage:return "下一页"
+        case .previousChapter:return "上一章"
+        case .nextChapter:return "下一章"
+        case .settings:return "阅读设置"
+        case .directory:return "目录与书签"
+        }
+    }
+}
+public struct ReaderInteraction:Codable,Equatable,Sendable{
+    public var interval:Double=15
+    public var crossChapter=false
+    public var zones:[ReaderTapAction]=[.previousPage,.none,.nextPage,.previousPage,.settings,.nextPage,.previousPage,.directory,.nextPage]
+    public init(){}
+    public var validated:Self{
+        var value=self
+        value.interval=interval.isFinite ? min(120,max(5,interval)):15
+        if zones.count != 9{value.zones=Self().zones}
+        return value
+    }
+    public func action(x:Double,y:Double,width:Double,height:Double)->ReaderTapAction{
+        guard x.isFinite,y.isFinite,width.isFinite,height.isFinite,width>0,height>0,x>=0,y>=0,x<=width,y<=height else{return .none}
+        let col=min(2,Int(x/width*3)),row=min(2,Int(y/height*3))
+        return validated.zones[row*3+col]
+    }
+}
 public struct ReadingPreferences:Codable,Equatable,Sendable {
     public var font:ReaderFont = .sans
     public var theme:ReaderTheme = .system
@@ -18,6 +49,12 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     public var margin:Double=16
     public var customBackground:String="F7F2E5"
     public var customForeground:String="38352E"
+    // Optional for decoding preferences persisted by earlier versions.
+    public var interaction:ReaderInteraction?
+    public var controls:ReaderInteraction{
+        get{(interaction ?? ReaderInteraction()).validated}
+        set{interaction=newValue.validated}
+    }
     public init(){}
     public var validated:ReadingPreferences {
         var value=self
@@ -26,6 +63,7 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         value.lineSpacing=clamp(lineSpacing,0...24,8)
         value.paragraphSpacing=clamp(paragraphSpacing,0...24,4)
         value.margin=clamp(margin,8...40,16)
+        if let interaction{value.interaction=interaction.validated}
         if Self.rgb(customBackground)==nil{value.customBackground="F7F2E5"}
         if Self.rgb(customForeground)==nil{value.customForeground="38352E"}
         return value

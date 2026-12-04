@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import TypographyCore
+
+struct ReaderInteractionSettings:View{
+    @Binding var value:ReaderInteraction
+    private let names=["左上","上方","右上","左侧","中央","右侧","左下","下方","右下"]
+    var body:some View{
+        VStack(alignment:.leading){
+            Text("自动翻页 · \(Int(value.interval)) 秒")
+            Slider(value:$value.interval,in:5...120,step:1)
+        }
+        Toggle("自动进入下一已保存章节",isOn:$value.crossChapter)
+        DisclosureGroup("九宫格点击动作"){
+            ForEach(0..<9,id:\.self){index in
+                Picker(names[index],selection:Binding(get:{value.validated.zones[index]},set:{action in
+                    var next=value.validated;next.zones[index]=action;value=next
+                })){
+                    ForEach(ReaderTapAction.allCases,id:\.self){Text($0.title).tag($0)}
+                }
+            }
+            Button("恢复默认手势"){value.zones=ReaderInteraction().zones}
+        }
+    }
+}
