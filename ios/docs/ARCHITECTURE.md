@@ -43,3 +43,7 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.9.1/0.9.2：RSSCore 标准 RSS2/Atom XML 有界解析、原版静态列表子集，复用匿名限流 transport；SigmaCore FeedArticle，StorageCore rss_articles 事务保存，源删除级联；纯文本订阅读器、分组、未读及收藏，无自动刷新与外部资源加载。
 0.9.3/0.9.4：StorageCore 固定八表逻辑备份、SHA256、关系校验、恢复CAS及本地安全副本；BackupCore WebDAV HTTPS HEAD/GET/PUT、条件创建、回读核验。无自动同步或原始SQLite导入。
 0.9.5/0.9.6：RootView 紧凑 TabView、宽屏 NavigationSplitView，统一原生外观与设置入口。DiagnosticsCore 固定事件代码有界会话日志、文本导出；StorageCore 事务统计永久记录大小，缓存独立清理。
+
+## A 阶段新基准与分层
+
+LegadoTeam/legado @ 330e606c4d57e08adc056ff8ab7a4132c784da9a 成为功能权威。Package.swift 现有 22 个库产品：SigmaCore, SourceCore, StorageCore, NetworkCore, RuleEngine, JavaScriptRuntime, JavaScriptBridge, JavaCompat, ScriptContextCore, ScriptNetworkCore, WebLoginCore, BookSearchCore, ContentCore, TypographyCore, LocalBookCore, OfflineCore, ComicCore, AudioCore, VideoCore, RSSCore, BackupCore, DiagnosticsCore；CSQLite 为系统 target。保留模块与依赖注入，不推倒重来。UI→业务→解析执行→数据/平台，禁止 UI 直接访问数据库或运行时。新增职责按实际需求独立模块（规则订阅、调度、字典、Web/MCP、同步、平台桥、导入、历史、主题），不重复原模块。Storage 版本迁移、事务、原字段保留、回滚；源级网络/脚本权限、Keychain、日志脱敏、资源配额。

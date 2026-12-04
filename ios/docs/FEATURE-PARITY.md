@@ -1,23 +1,35 @@
-# Android 基准功能对照 · RC.1
+# 全功能移植矩阵 · A 阶段
 
-以下是源码范围，不是实际书源/真机验收结果。
+上游 330e606c4d57e08adc056ff8ab7a4132c784da9a。以下 27 个功能组为源码/文档级初步审计，非真机通过。细项见 UPSTREAM-INVENTORY、UPSTREAM-CONTRACTS；B–E 按源码逐项展开，F 全量复核。
 
-| 原版领域 | iOS 对应 | 限制 |
-|---|---|---|
-| 书源 | SourceCore, StorageCore | 文件类型未完整执行 |
-| 搜索/发现/详情/目录 | BookSearchCore | 静态同源子集，复杂 JS、动态分类、目录分页有限 |
-| 规则/Java/JS | RuleEngine, JavaCompat, JavaScriptRuntime, JavaScriptBridge, ScriptContextCore, ScriptNetworkCore | 不自动执行任意导入脚本，无完整 Android 差分 |
-| 登录 | WebLoginCore | 手动同源 HTTPS，未自动联动抓取 |
-| 书架/进度 | StorageCore, SigmaCore | 无多设备合并 |
-| 小说正文及评论 | ContentCore, TypographyCore | 静态正文、原生分页、只读评论扩展；协议兼容有限 |
-| TXT/EPUB | LocalBookCore | 不保留原文件；无原版 CSS、行内图、固定版式、DRM |
-| 下载 | OfflineCore | 前台按章，目录替换可清除旧下载 |
-| 漫画 | ComicCore | 同源缩略图，动态解密、CDN、高清缩放、持久位置未完整实现 |
-| 音频/TTS | AudioCore | 8MiB 完整音频文件，系统语音；后台/锁屏待真机验证 |
-| 视频/弹幕 | VideoCore | 24MiB MP4/MOV，无HLS/直播；定时纯文本 |
-| RSS/Atom | RSSCore | 无后台刷新、动态脚本或原文二次抓取 |
-| 备份/同步 | BackupCore | 未加密96MiB，手动WebDAV，无增量合并、Keychain或设置 |
-| UI / iPad | SwiftUI, DiagnosticsCore | 旋转、VoiceOver、真机待验收 |
-| 字典、规则订阅、外部API、URL scheme | 未完成 | 后续专项移植 |
+| ID | 原版能力 | 源码相对 app 包 | iOS 模块 | 状态 | 验收 |
+|---|---|---|---|---|---|
+| B01 | 书源格式 JSON/JS、字段、分享口令、源锁、导入导出、分组 | data/entities/BookSource.kt; ui/book/source; ui/association | SourceCore / SourceManagerView | 部分 | 无损往返、各入口、授权 JS 源执行 |
+| B02 | CSS/XPath/JSONPath/Regex、组合、变量、URL 规则 | model/analyzeRule | RuleEngine | 部分 | 离线差分及错误行为 |
+| B03 | JS/Java 桥、共享 JS、mainJs、事件、自定义按钮 | help/JsExtensions.kt; data/entities/BaseSource.kt | JavaScriptRuntime / JavaScriptBridge / JavaCompat / ScriptContextCore / ScriptNetworkCore | 部分 | 逐签名、执行链、隔离及回滚 |
+| B04 | 网络、编码、代理、Cookie、登录 UI V2、验证码、WebView | help/http; data/entities/BaseSource.kt; ui/login | NetworkCore / WebLoginCore | 部分 | 授权域、登录复用及取消 |
+| B05 | 多源搜索、精确过滤、去重、换源、封面 | ui/book/search; ui/book/changesource; ui/book/changecover | BookSearchCore / BookSearchView | 部分 | 同输入搜索/换源结果一致 |
+| B06 | 发现动态分类、分页、详情、目录更新与分卷 | ui/main/explore; ui/book/explore; ui/book/info; ui/book/toc | BookSearchCore / ExploreView / BookDetailView | 部分 | 分类与目录差分 |
+| B07 | 书源检查、异常分类、编辑调试、批量管理 | service/CheckSourceService.kt; ui/book/source | SourceCore / SourceCheckView / RuleDebugView / ScriptDebugView | 部分 | 异常可复现，批量事务 |
+| B08 | 四栏导航、统一 UI、iPad 适配 | ui/main | ReaderApp / SourceManagerView | 部分 | 主要入口可达，真机布局 |
+| C01 | 书架分组、排序、显示、封面、更新 | ui/main/bookshelf; ui/book/group; ui/book/manage | StorageCore / ReaderApp | 部分 | 批量与排序 |
+| C02 | 正文/副文、批量正文、分页、净化、预加载 | data/entities/rule/ContentRule.kt; help/book | ContentCore / TypographyCore | 部分 | 正文和章节边界差分 |
+| C03 | 排版、翻页、九宫格手势、自动阅读、自定义菜单 | ui/book/read; help/ReaderMenuConfig.kt; help/TextSelectMenuConfig.kt | TypographyCore / ChapterReaderView | 部分 | 真机交互与排版 |
+| C04 | 书签、历史、全文搜索、高亮、笔记 | ui/book/bookmark; ui/book/searchContent; ui/highlight; data/entities/BookMemo.kt | SigmaCore / StorageCore | 部分/缺口 | 锚点、迁移、历史 |
+| C05 | TXT/EPUB、文件类源、目录规则、文件管理、导出 | ui/book/import; ui/file; service/ExportBookService.kt | LocalBookCore / OfflineCore | 部分 | 编码、样式、插图、原文件 |
+| C06 | 替换、字典、字体映射、选中文字 | ui/replace; ui/dict; model/analyzeRule/QueryTTF.java | ContentCore / JavaCompat | 部分/缺口 | 规则与字体差分 |
+| C07 | 下载、缓存、恢复、目录变更 | service/CacheBookService.kt; service/DownloadService.kt; ui/book/cache | OfflineCore / StorageCore | 部分 | 断点、取消、清理 |
+| D01 | 漫画、CDN、图像解码、缩放、横纵阅读 | ui/book/manga; help/glide | ComicCore / ComicReaderView | 部分 | 原图、位置、缩放 |
+| D02 | 听书、HTTP TTS、系统朗读、段落跟读、后台 | service/AudioPlayService.kt; service/HttpReadAloudService.kt | AudioCore / SpeechReaderView | 部分 | 流式播放、锁屏、引擎 |
+| D03 | 视频、浮窗、字幕、歌词、弹幕 | ui/video; help/gsyVideo | VideoCore / TimedTextPanel | 部分 | 授权流媒体及 PiP |
+| D04 | RSS/Atom、动态订阅、网页脚本、收藏、未读 | ui/rss; ui/main/rss; data/entities/RssSource.kt | RSSCore / FeedReaderView | 部分 | 分页、样式、原文 |
+| D05 | 规则订阅、多类型更新与冲突 | ui/rss/subscription; data/entities/RuleSub.kt | 待建 RuleSubscriptionCore | 缺口 | 版本、合并、恢复 |
+| D06 | 段评摘要、详情、回复、投票、删除 | data/entities/rule/ReviewRule.kt; api/controller/ReviewController.kt | ContentCore / ChapterReviewView | 部分 | 授权读写、显式确认 |
+| E01 | 定时任务、重启补跑、记录 | ui/autoTask; service/AutoTaskScheduler.kt | 待建 TaskSchedulerCore | 缺口 | 补跑、去重、系统限制 |
+| E02 | Web/MCP 服务、调试与浏览器编辑 | service/WebService.kt; service/McpService.kt; web/mcp/McpToolServer.kt | 待建 WebServerCore / MCPServerCore | 缺口 | 契约、认证、限流、脱敏 |
+| E03 | ReaderProvider、外部 API、URL Scheme、快捷指令、分享 | api/ReaderProvider.kt; api/ReaderProviderRoutes.kt; ui/association | 待建 PlatformBridgeCore | 缺口 | 系统等效及差异记录 |
+| E04 | 备份恢复、AES、LAN、旧版迁移、WebDAV、同步 | help/storage; help/AppWebDav.kt; data/AppDatabase.kt | BackupCore / StorageCore | 部分 | 事务、加密、实际 WebDAV |
+| E05 | 主题、底栏皮肤、自定义菜单、设置、诊断、更新、服务器 | ui/config; ui/about; help/BottomBarSkinManager.kt; constant/PreferKey.kt | AppearanceSettingsView / DiagnosticsCore | 部分 | 设置逐项有效 |
+| F01 | 全矩阵、真机、性能、安全、无障碍、GPL 发行 | 完整上游树 | 全部 | 未验收 | 无未批准差异、实际 IPA |
 
-0.9.2 CI 141项及模拟器构建通过；0.9.4 工作流失败、任务取消且日志不可用；0.9.6 进入 RC 时排队。RC.1 结果以实际 CI 和设备验收为准。
+状态：未核验 → 缺口/部分 → 实现待验收 → 自动化通过 → 真机通过。任何系统差异需记录原版行为、替代方案、残余限制与用户确认，不得未经确认关闭。每个功能 ID 关联原版源码、iOS 实现、测试和设备记录；文件索引不等于功能已实现。

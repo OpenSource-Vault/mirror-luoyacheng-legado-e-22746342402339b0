@@ -1,0 +1,3 @@
+# 原版基准
+
+功能权威 [LegadoTeam/legado @ 330e606c4d57e08adc056ff8ab7a4132c784da9a](https://github.com/LegadoTeam/legado/commit/330e606c4d57e08adc056ff8ab7a4132c784da9a)，固定快照，F 阶段复核新增差分。当前 iOS 基线 [15c6222ab9f405c6b1c60e79360c3d6fa9ebed87](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/15c6222ab9f405c6b1c60e79360c3d6fa9ebed87)；RC.1 CI #46 build/publish 成功，Release ios-v1.0.0-rc.1 实际存在（未签名 IPA 2,747,179 bytes，SHA256SUMS.txt 101 bytes）；未验证真机安装。Android main 和原有标签不改；历史 Legado-E 基准保留。上游非截断 Git 树 3298 项（含目录），iOS 树 2433 项。GPL-3.0，保留来源、许可及对应源码。见 UPSTREAM-INVENTORY 和 UPSTREAM-CONTRACTS。文件索引并不代表逐行语义审计；在责任阶段细化每项，禁止遗漏。

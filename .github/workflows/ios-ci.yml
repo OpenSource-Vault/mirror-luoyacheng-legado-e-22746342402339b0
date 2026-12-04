@@ -1,30 +1,41 @@
 name: iOS CI
+run-name: iOS stage ${{ inputs.stage }} · ${{ github.sha }}
 on:
-  push:
-    branches: [legado-E-iOS]
-    paths: ['ios/**', '.github/workflows/ios-ci.yml']
-  pull_request:
-    branches: [legado-E-iOS]
-    paths: ['ios/**', '.github/workflows/ios-ci.yml']
   workflow_dispatch:
     inputs:
-      publish_candidate:
-        description: Publish the verified RC.1 prerelease
+      stage:
+        description: Completed development stage to validate
+        type: choice
+        required: true
+        options: [A, B, C, D, E, F]
+      build_device:
+        description: Also compile unsigned ARM64 device app (required for F)
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 concurrency:
   group: ios-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/legado-E-iOS'
     runs-on: macos-15
     timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
     steps:
+      - name: Validate stage options
+        working-directory: .
+        env:
+          STAGE: ${{ inputs.stage }}
+          DEVICE: ${{ inputs.build_device }}
+        run: |
+          if [[ "$STAGE" == F && "$DEVICE" != true ]]; then
+            echo 'Stage F requires ARM64 device build.' >&2
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - name: Swift unit tests
         run: |
@@ -39,59 +50,15 @@ jobs:
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
       - name: Build unsigned ARM64 device app
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
+        if: inputs.build_device
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
-      - name: Package and verify device IPA
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
-        run: bash scripts/package-ipa.sh "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app"
-      - name: Upload verified candidate files
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: reader-ios-rc1
-          path: |
-            ios/dist/*.ipa
-            ios/dist/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
       - name: Retain CI logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-ci-logs
+          name: ios-ci-logs-${{ inputs.stage }}-${{ github.sha }}
           path: ios/*.log
           if-no-files-found: ignore
           retention-days: 7
-  publish:
-    needs: build
-    if: github.ref == 'refs/heads/legado-E-iOS' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_candidate))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: reader-ios-rc1
-          path: candidate
-      - name: Verify and publish immutable prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd candidate
-          sha256sum -c SHA256SUMS.txt
-          cd ..
-          tag=ios-v1.0.0-rc.1
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists; refusing to overwrite."
-            exit 1
-          fi
-          # Atomic ref creation refuses any existing tag, even if no release exists.
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
-          gh release create "$tag" --verify-tag --prerelease --title "阅读 iOS 1.0.0 RC.1" --notes-file ios/docs/RC1-RELEASE-NOTES.md candidate/*.ipa candidate/SHA256SUMS.txt
-

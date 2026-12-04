@@ -34,7 +34,7 @@ macOS 安装 Xcode 和 XcodeGen：
     ./scripts/generate-project.sh
     open Reader.xcodeproj
 
-CI 从相同提交执行测试、模拟器编译、设备 Release 编译、IPA 校验及 SHA256 校验；成功后才创建 prerelease。
+RC.1 已完成预发行；阶段 A 起改为手动阶段 CI（Swift 测试、模拟器及可选 ARM64），不自动发行。新版本独立执行发行门禁。
 
 ## 开发与许可
 
@@ -43,3 +43,7 @@ CI 从相同提交执行测试、模拟器编译、设备 Release 编译、IPA �
 开发分支 legado-E-iOS。原 Android [main](../../tree/main) 保留，基准提交 8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c。应用名称“阅读”，沿用原版图标。
 
 [GPL-3.0](LICENSE)，保留 Legado-E 及上游 Legado 贡献者归属；第三方许可证见 [ios/docs/licenses](ios/docs/licenses)。候选发行对应源码由相同 tag 提供。未声称上游官方背书。
+
+## 全功能移植 A–F
+
+目标以 LegadoTeam/legado 为完整功能权威，当前 A 阶段工程准备，下一步 B。详见 [开发规范](ios/docs/DEVELOPMENT-RULES.md)、[路线图](ios/docs/ROADMAP.md)、[上游基准](ios/docs/UPSTREAM-BASELINE.md)、[源码索引](ios/docs/UPSTREAM-INVENTORY.md)、[契约索引](ios/docs/UPSTREAM-CONTRACTS.md)、[功能矩阵](ios/docs/FEATURE-PARITY.md)、[UI规范](ios/docs/UI-DESIGN.md)、[测试计划](ios/docs/TEST-PLAN.md)、[兼容性](ios/docs/COMPATIBILITY.md)、[开发日志](ios/docs/DEVELOPMENT-LOG.md)。

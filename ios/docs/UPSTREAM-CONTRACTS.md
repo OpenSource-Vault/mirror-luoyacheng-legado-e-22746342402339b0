@@ -1,0 +1,679 @@
+# 数据与规则契约索引
+
+固定 330e606c4d57e08adc056ff8ab7a4132c784da9a。声明级审计；字段默认/注解/继承/序列化语义和每个 API 完整签名须在 B–E 补齐。
+
+## Room 113（26 个实体，另 BookSourcePart view）
+
+- DB-1 [app/src/main/java/io/legado/app/data/entities/Book.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/Book.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-2 [app/src/main/java/io/legado/app/data/entities/BookGroup.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookGroup.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-3 [app/src/main/java/io/legado/app/data/entities/BookSource.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookSource.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-4 [app/src/main/java/io/legado/app/data/entities/BookChapter.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookChapter.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-5 [app/src/main/java/io/legado/app/data/entities/ReplaceRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/ReplaceRule.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-6 [app/src/main/java/io/legado/app/data/entities/SearchBook.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/SearchBook.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-7 [app/src/main/java/io/legado/app/data/entities/SearchKeyword.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/SearchKeyword.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-8 [app/src/main/java/io/legado/app/data/entities/Cookie.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/Cookie.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-9 [app/src/main/java/io/legado/app/data/entities/RssSource.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RssSource.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-10 [app/src/main/java/io/legado/app/data/entities/Bookmark.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/Bookmark.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-11 [app/src/main/java/io/legado/app/data/entities/RssArticle.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RssArticle.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-12 [app/src/main/java/io/legado/app/data/entities/RssReadRecord.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RssReadRecord.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-13 [app/src/main/java/io/legado/app/data/entities/RssStar.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RssStar.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-14 [app/src/main/java/io/legado/app/data/entities/TxtTocRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/TxtTocRule.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-15 [app/src/main/java/io/legado/app/data/entities/ReadRecord.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/ReadRecord.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-16 [app/src/main/java/io/legado/app/data/entities/HttpTTS.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/HttpTTS.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-17 [app/src/main/java/io/legado/app/data/entities/Cache.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/Cache.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-18 [app/src/main/java/io/legado/app/data/entities/RuleSub.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RuleSub.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-19 [app/src/main/java/io/legado/app/data/entities/DictRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/DictRule.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-20 [app/src/main/java/io/legado/app/data/entities/KeyboardAssist.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/KeyboardAssist.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-21 [app/src/main/java/io/legado/app/data/entities/Server.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/Server.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-22 [app/src/main/java/io/legado/app/data/entities/AutoTaskRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/AutoTaskRule.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-23 [app/src/main/java/io/legado/app/data/entities/BookHighlight.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookHighlight.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-24 [app/src/main/java/io/legado/app/data/entities/HighlightRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/HighlightRule.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-25 [app/src/main/java/io/legado/app/data/entities/BookSourceCheckState.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookSourceCheckState.kt) — 待字段映射、主键、关系、事务与迁移验收
+- DB-26 [app/src/main/java/io/legado/app/data/entities/BookMemo.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookMemo.kt) — 待字段映射、主键、关系、事务与迁移验收
+
+## iOS 当前 SQLite 表
+
+sources, rss_articles, metadata, library_books, library_chapters, offline_jobs, offline_chapters, local_book_assets, local_chapter_text, script_variables（源码 CREATE TABLE 审计）。不能直接沿用 Android schema 编号；迁移要保留原字段、冲突处理、回滚。
+
+## BookSource（33）/ RssSource（46）字段提取
+
+### [app/src/main/java/io/legado/app/data/entities/BookSource.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/BookSource.kt)
+- BookSource-1 `bookSourceUrl: String` — 待行为验收
+- BookSource-2 `bookSourceName: String` — 待行为验收
+- BookSource-3 `bookSourceGroup: String?` — 待行为验收
+- BookSource-4 `bookSourceType: Int` — 待行为验收
+- BookSource-5 `bookUrlPattern: String?` — 待行为验收
+- BookSource-6 `customOrder: Int` — 待行为验收
+- BookSource-7 `enabled: Boolean` — 待行为验收
+- BookSource-8 `enabledExplore: Boolean` — 待行为验收
+- BookSource-9 `jsLib: String?` — 待行为验收
+- BookSource-10 `enabledCookieJar: Boolean?` — 待行为验收
+- BookSource-11 `concurrentRate: String?` — 待行为验收
+- BookSource-12 `header: String?` — 待行为验收
+- BookSource-13 `loginUrl: String?` — 待行为验收
+- BookSource-14 `loginUi: String?` — 待行为验收
+- BookSource-15 `loginCheckJs: String?` — 待行为验收
+- BookSource-16 `coverDecodeJs: String?` — 待行为验收
+- BookSource-17 `bookSourceComment: String?` — 待行为验收
+- BookSource-18 `variableComment: String?` — 待行为验收
+- BookSource-19 `lastUpdateTime: Long` — 待行为验收
+- BookSource-20 `respondTime: Long` — 待行为验收
+- BookSource-21 `weight: Int` — 待行为验收
+- BookSource-22 `exploreUrl: String?` — 待行为验收
+- BookSource-23 `exploreScreen: String?` — 待行为验收
+- BookSource-24 `ruleExplore: ExploreRule?` — 待行为验收
+- BookSource-25 `searchUrl: String?` — 待行为验收
+- BookSource-26 `ruleSearch: SearchRule?` — 待行为验收
+- BookSource-27 `ruleBookInfo: BookInfoRule?` — 待行为验收
+- BookSource-28 `ruleToc: TocRule?` — 待行为验收
+- BookSource-29 `ruleContent: ContentRule?` — 待行为验收
+- BookSource-30 `ruleReview: ReviewRule?` — 待行为验收
+- BookSource-31 `mainJs: String?` — 待行为验收
+- BookSource-32 `eventListener: Boolean` — 待行为验收
+- BookSource-33 `customButton: Boolean` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/RssSource.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/RssSource.kt)
+- RssSource-1 `sourceUrl: String` — 待行为验收
+- RssSource-2 `sourceName: String` — 待行为验收
+- RssSource-3 `sourceIcon: String` — 待行为验收
+- RssSource-4 `sourceGroup: String?` — 待行为验收
+- RssSource-5 `sourceComment: String?` — 待行为验收
+- RssSource-6 `enabled: Boolean` — 待行为验收
+- RssSource-7 `enableReadRecord: Boolean` — 待行为验收
+- RssSource-8 `variableComment: String?` — 待行为验收
+- RssSource-9 `jsLib: String?` — 待行为验收
+- RssSource-10 `enabledCookieJar: Boolean?` — 待行为验收
+- RssSource-11 `concurrentRate: String?` — 待行为验收
+- RssSource-12 `header: String?` — 待行为验收
+- RssSource-13 `loginUrl: String?` — 待行为验收
+- RssSource-14 `loginUi: String?` — 待行为验收
+- RssSource-15 `loginCheckJs: String?` — 待行为验收
+- RssSource-16 `coverDecodeJs: String?` — 待行为验收
+- RssSource-17 `sortUrl: String?` — 待行为验收
+- RssSource-18 `singleUrl: Boolean` — 待行为验收
+- RssSource-19 `articleStyle: Int` — 待行为验收
+- RssSource-20 `ruleArticles: String?` — 待行为验收
+- RssSource-21 `ruleNextPage: String?` — 待行为验收
+- RssSource-22 `ruleTitle: String?` — 待行为验收
+- RssSource-23 `rulePubDate: String?` — 待行为验收
+- RssSource-24 `ruleDescription: String?` — 待行为验收
+- RssSource-25 `ruleImage: String?` — 待行为验收
+- RssSource-26 `ruleLink: String?` — 待行为验收
+- RssSource-27 `ruleContent: String?` — 待行为验收
+- RssSource-28 `nextContentUrl: String?` — 待行为验收
+- RssSource-29 `contentWhitelist: String?` — 待行为验收
+- RssSource-30 `contentBlacklist: String?` — 待行为验收
+- RssSource-31 `shouldOverrideUrlLoading: String?` — 待行为验收
+- RssSource-32 `style: String?` — 待行为验收
+- RssSource-33 `enableJs: Boolean` — 待行为验收
+- RssSource-34 `loadWithBaseUrl: Boolean` — 待行为验收
+- RssSource-35 `injectJs: String?` — 待行为验收
+- RssSource-36 `preloadJs: String?` — 待行为验收
+- RssSource-37 `startHtml: String?` — 待行为验收
+- RssSource-38 `startStyle: String?` — 待行为验收
+- RssSource-39 `startJs: String?` — 待行为验收
+- RssSource-40 `showWebLog: Boolean` — 待行为验收
+- RssSource-41 `lastUpdateTime: Long` — 待行为验收
+- RssSource-42 `customOrder: Int` — 待行为验收
+- RssSource-43 `type: Int` — 待行为验收
+- RssSource-44 `preload: Boolean` — 待行为验收
+- RssSource-45 `cacheFirst: Boolean` — 待行为验收
+- RssSource-46 `searchUrl: String?` — 待行为验收
+
+## 嵌套规则字段（已核对原版声明）
+
+### [app/src/main/java/io/legado/app/data/entities/rule/BookInfoRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/BookInfoRule.kt)
+- BookInfoRule-1 `init` — 待行为验收
+- BookInfoRule-2 `name` — 待行为验收
+- BookInfoRule-3 `author` — 待行为验收
+- BookInfoRule-4 `intro` — 待行为验收
+- BookInfoRule-5 `kind` — 待行为验收
+- BookInfoRule-6 `lastChapter` — 待行为验收
+- BookInfoRule-7 `updateTime` — 待行为验收
+- BookInfoRule-8 `coverUrl` — 待行为验收
+- BookInfoRule-9 `tocUrl` — 待行为验收
+- BookInfoRule-10 `wordCount` — 待行为验收
+- BookInfoRule-11 `canReName` — 待行为验收
+- BookInfoRule-12 `downloadUrls` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/ContentRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/ContentRule.kt)
+- ContentRule-1 `content` — 待行为验收
+- ContentRule-2 `subContent` — 待行为验收
+- ContentRule-3 `title` — 待行为验收
+- ContentRule-4 `nextContentUrl` — 待行为验收
+- ContentRule-5 `webJs` — 待行为验收
+- ContentRule-6 `sourceRegex` — 待行为验收
+- ContentRule-7 `replaceRegex` — 待行为验收
+- ContentRule-8 `imageStyle` — 待行为验收
+- ContentRule-9 `imageDecode` — 待行为验收
+- ContentRule-10 `payAction` — 待行为验收
+- ContentRule-11 `callBackJs` — 待行为验收
+- ContentRule-12 `contentBatch` — 待行为验收
+- ContentRule-13 `maxBatchSize` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/TocRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/TocRule.kt)
+- TocRule-1 `preUpdateJs` — 待行为验收
+- TocRule-2 `chapterList` — 待行为验收
+- TocRule-3 `chapterName` — 待行为验收
+- TocRule-4 `chapterUrl` — 待行为验收
+- TocRule-5 `formatJs` — 待行为验收
+- TocRule-6 `isVolume` — 待行为验收
+- TocRule-7 `isVip` — 待行为验收
+- TocRule-8 `isPay` — 待行为验收
+- TocRule-9 `updateTime` — 待行为验收
+- TocRule-10 `nextTocUrl` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/ReviewRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/ReviewRule.kt)
+- ReviewRule-1 `reviewUrl` — 待行为验收
+- ReviewRule-2 `avatarRule` — 待行为验收
+- ReviewRule-3 `contentRule` — 待行为验收
+- ReviewRule-4 `postTimeRule` — 待行为验收
+- ReviewRule-5 `reviewQuoteUrl` — 待行为验收
+- ReviewRule-6 `voteUpUrl` — 待行为验收
+- ReviewRule-7 `voteDownUrl` — 待行为验收
+- ReviewRule-8 `postReviewUrl` — 待行为验收
+- ReviewRule-9 `postQuoteUrl` — 待行为验收
+- ReviewRule-10 `deleteUrl` — 待行为验收
+- ReviewRule-11 `enabled` — 待行为验收
+- ReviewRule-12 `reviewSummaryUrl` — 待行为验收
+- ReviewRule-13 `summaryListRule` — 待行为验收
+- ReviewRule-14 `summaryParagraphIndexRule` — 待行为验收
+- ReviewRule-15 `summaryParagraphDataRule` — 待行为验收
+- ReviewRule-16 `summaryCountRule` — 待行为验收
+- ReviewRule-17 `reviewDetailUrl` — 待行为验收
+- ReviewRule-18 `reviewDetailNextPageUrl` — 待行为验收
+- ReviewRule-19 `detailListRule` — 待行为验收
+- ReviewRule-20 `detailIdRule` — 待行为验收
+- ReviewRule-21 `detailAvatarRule` — 待行为验收
+- ReviewRule-22 `detailNameRule` — 待行为验收
+- ReviewRule-23 `detailBadgeRule` — 待行为验收
+- ReviewRule-24 `detailContentRule` — 待行为验收
+- ReviewRule-25 `replyListRule` — 待行为验收
+- ReviewRule-26 `replyIdRule` — 待行为验收
+- ReviewRule-27 `replyAvatarRule` — 待行为验收
+- ReviewRule-28 `replyNameRule` — 待行为验收
+- ReviewRule-29 `replyBadgeRule` — 待行为验收
+- ReviewRule-30 `replyContentRule` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/SearchRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/SearchRule.kt)
+- SearchRule-1 `checkKeyWord` — 待行为验收
+- SearchRule-2 `bookList` — 待行为验收
+- SearchRule-3 `name` — 待行为验收
+- SearchRule-4 `author` — 待行为验收
+- SearchRule-5 `intro` — 待行为验收
+- SearchRule-6 `kind` — 待行为验收
+- SearchRule-7 `lastChapter` — 待行为验收
+- SearchRule-8 `updateTime` — 待行为验收
+- SearchRule-9 `bookUrl` — 待行为验收
+- SearchRule-10 `coverUrl` — 待行为验收
+- SearchRule-11 `wordCount` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/ExploreRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/ExploreRule.kt)
+- ExploreRule-1 `bookList` — 待行为验收
+- ExploreRule-2 `name` — 待行为验收
+- ExploreRule-3 `author` — 待行为验收
+- ExploreRule-4 `intro` — 待行为验收
+- ExploreRule-5 `kind` — 待行为验收
+- ExploreRule-6 `lastChapter` — 待行为验收
+- ExploreRule-7 `updateTime` — 待行为验收
+- ExploreRule-8 `bookUrl` — 待行为验收
+- ExploreRule-9 `coverUrl` — 待行为验收
+- ExploreRule-10 `wordCount` — 待行为验收
+
+### [app/src/main/java/io/legado/app/data/entities/rule/BookListRule.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/data/entities/rule/BookListRule.kt)
+- BookListRule-1 `bookList` — 待行为验收
+- BookListRule-2 `name` — 待行为验收
+- BookListRule-3 `author` — 待行为验收
+- BookListRule-4 `intro` — 待行为验收
+- BookListRule-5 `kind` — 待行为验收
+- BookListRule-6 `lastChapter` — 待行为验收
+- BookListRule-7 `updateTime` — 待行为验收
+- BookListRule-8 `bookUrl` — 待行为验收
+- BookListRule-9 `coverUrl` — 待行为验收
+- BookListRule-10 `wordCount` — 待行为验收
+
+## JS 扩展（122 个声明首行，包括重载和内部辅助方法）
+
+- JS-1 [L98](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L98) `internal fun parseJsRequestHeaders(headers: Any?): Map<String, String> {` — 待完整签名与行为测试
+- JS-2 [L127](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L127) `fun getSource(): BaseSource?` — 待完整签名与行为测试
+- JS-3 [L128](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L128) `fun getTag(): String?` — 待完整签名与行为测试
+- JS-4 [L129](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L129) `fun getSourceNavigationContext(): CoroutineContext = EmptyCoroutineContext` — 待完整签名与行为测试
+- JS-5 [L135](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L135) `fun getBatchContext(): BatchContentContext? = null` — 待完整签名与行为测试
+- JS-6 [L149](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L149) `fun cacheContent(chapter: Any?, content: String): Boolean {` — 待完整签名与行为测试
+- JS-7 [L157](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L157) `fun refreshBookInfo() {` — 待完整签名与行为测试
+- JS-8 [L161](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L161) `fun refreshBookToc() {` — 待完整签名与行为测试
+- JS-9 [L165](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L165) `fun refreshContent() {` — 待完整签名与行为测试
+- JS-10 [L176](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L176) `fun ajax(url: Any): String? {` — 待完整签名与行为测试
+- JS-11 [L180](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L180) `fun ajax(url: Any, callTimeout: Long?): String? {` — 待完整签名与行为测试
+- JS-12 [L200](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L200) `fun ajaxAll(urlList: Array<String>): Array<StrResponse> {` — 待完整签名与行为测试
+- JS-13 [L203](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L203) `fun ajaxAll(urlList: Array<String>, skipRateLimit: Boolean): Array<StrResponse> {` — 待完整签名与行为测试
+- JS-14 [L219](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L219) `fun ajaxTestAll(urlList: Array<String>, timeout: Int): Array<StrResponse> {` — 待完整签名与行为测试
+- JS-15 [L222](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L222) `fun ajaxTestAll(urlList: Array<String>, timeout: Int, skipRateLimit: Boolean): Array<StrResponse> {` — 待完整签名与行为测试
+- JS-16 [L240](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L240) `fun connect(urlStr: String): StrResponse {` — 待完整签名与行为测试
+- JS-17 [L256](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L256) `fun connect(urlStr: String, header: String?): StrResponse {` — 待完整签名与行为测试
+- JS-18 [L260](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L260) `fun connect(urlStr: String, header: String?, callTimeout: Long?): StrResponse {` — 待完整签名与行为测试
+- JS-19 [L279](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L279) `fun webView(html: String?, url: String?, js: String?): String? {` — 待完整签名与行为测试
+- JS-20 [L291](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L291) `fun webView(html: String?, url: String?, js: String?, cacheFirst: Boolean): String? {` — 待完整签名与行为测试
+- JS-21 [L307](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L307) `fun webViewGetSource(html: String?, url: String?, js: String?, sourceRegex: String): String? {` — 待完整签名与行为测试
+- JS-22 [L310](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L310) `fun webViewGetSource(html: String?, url: String?, js: String?, sourceRegex: String, cacheFirst: Boolean): String? {` — 待完整签名与行为测试
+- JS-23 [L317](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L317) `fun webViewGetSource(` — 待完整签名与行为测试
+- JS-24 [L342](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L342) `fun webViewGetOverrideUrl(html: String?, url: String?, js: String?, overrideUrlRegex: String): String? {` — 待完整签名与行为测试
+- JS-25 [L345](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L345) `fun webViewGetOverrideUrl(html: String?, url: String?, js: String?, overrideUrlRegex: String, cacheFirst: Boolean): String? {` — 待完整签名与行为测试
+- JS-26 [L352](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L352) `fun webViewGetOverrideUrl(` — 待完整签名与行为测试
+- JS-27 [L378](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L378) `fun openVideoPlayer(url: String, title: String) {` — 待完整签名与行为测试
+- JS-28 [L389](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L389) `fun openVideoPlayer(url: String, title: String, isFloat: Boolean) {` — 待完整签名与行为测试
+- JS-29 [L399](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L399) `fun startBrowser(url: String, title: String) {` — 待完整签名与行为测试
+- JS-30 [L403](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L403) `fun startBrowser(url: String, title: String, html: String?) {` — 待完整签名与行为测试
+- JS-31 [L412](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L412) `fun startBrowserAwait(url: String, title: String): StrResponse {` — 待完整签名与行为测试
+- JS-32 [L416](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L416) `fun startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean): StrResponse {` — 待完整签名与行为测试
+- JS-33 [L420](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L420) `fun startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean, html: String?): StrResponse {` — 待完整签名与行为测试
+- JS-34 [L442](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L442) `fun getVerificationCode(imageUrl: String): String {` — 待完整签名与行为测试
+- JS-35 [L455](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L455) `fun importScript(path: String): String {` — 待完整签名与行为测试
+- JS-36 [L470](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L470) `fun cacheFile(urlStr: String): String {` — 待完整签名与行为测试
+- JS-37 [L479](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L479) `fun cacheFile(urlStr: String, saveTime: Int): String {` — 待完整签名与行为测试
+- JS-38 [L499](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L499) `fun getCookie(tag: String): String {` — 待完整签名与行为测试
+- JS-39 [L504](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L504) `fun getCookie(tag: String, key: String?): String {` — 待完整签名与行为测试
+- JS-40 [L518](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L518) `fun downloadFile(url: String): String {` — 待完整签名与行为测试
+- JS-41 [L554](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L554) `fun downloadFile(content: String, url: String): String {` — 待完整签名与行为测试
+- JS-42 [L575](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L575) `fun get(urlStr: String, headers: Any?): Connection.Response {` — 待完整签名与行为测试
+- JS-43 [L579](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L579) `fun get(urlStr: String, headers: Any?, timeout: Int?): Connection.Response {` — 待完整签名与行为测试
+- JS-44 [L602](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L602) `fun head(urlStr: String, headers: Any?): Connection.Response {` — 待完整签名与行为测试
+- JS-45 [L606](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L606) `fun head(urlStr: String, headers: Any?, timeout: Int?): Connection.Response {` — 待完整签名与行为测试
+- JS-46 [L629](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L629) `fun post(urlStr: String, body: String, headers: Any?): Connection.Response {` — 待完整签名与行为测试
+- JS-47 [L633](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L633) `fun post(urlStr: String, body: String, headers: Any?, timeout: Int?): Connection.Response {` — 待完整签名与行为测试
+- JS-48 [L655](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L655) `fun strToBytes(str: String): ByteArray {` — 待完整签名与行为测试
+- JS-49 [L659](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L659) `fun strToBytes(str: String, charset: String): ByteArray {` — 待完整签名与行为测试
+- JS-50 [L664](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L664) `fun bytesToStr(bytes: ByteArray): String {` — 待完整签名与行为测试
+- JS-51 [L668](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L668) `fun bytesToStr(bytes: ByteArray, charset: String): String {` — 待完整签名与行为测试
+- JS-52 [L676](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L676) `fun base64Decode(str: String?): String {` — 待完整签名与行为测试
+- JS-53 [L681](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L681) `fun base64Decode(str: String?, charset: String): String {` — 待完整签名与行为测试
+- JS-54 [L686](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L686) `fun base64Decode(str: String, flags: Int): String {` — 待完整签名与行为测试
+- JS-55 [L690](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L690) `fun base64DecodeToByteArray(str: String?): ByteArray? {` — 待完整签名与行为测试
+- JS-56 [L697](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L697) `fun base64DecodeToByteArray(str: String?, flags: Int): ByteArray? {` — 待完整签名与行为测试
+- JS-57 [L705](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L705) `fun base64Encode(str: String): String? {` — 待完整签名与行为测试
+- JS-58 [L710](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L710) `fun base64Encode(str: String, flags: Int): String? {` — 待完整签名与行为测试
+- JS-59 [L715](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L715) `fun hexDecodeToByteArray(hex: String): ByteArray? {` — 待完整签名与行为测试
+- JS-60 [L721](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L721) `fun hexDecodeToString(hex: String): String? {` — 待完整签名与行为测试
+- JS-61 [L727](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L727) `fun hexEncodeToString(utf8: String): String? {` — 待完整签名与行为测试
+- JS-62 [L735](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L735) `fun timeFormatUTC(time: Long, format: String, sh: Int): String? {` — 待完整签名与行为测试
+- JS-63 [L747](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L747) `fun timeFormat(time: Long): String {` — 待完整签名与行为测试
+- JS-64 [L752](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L752) `fun encodeURI(str: String): String {` — 待完整签名与行为测试
+- JS-65 [L761](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L761) `fun encodeURI(str: String, enc: String): String {` — 待完整签名与行为测试
+- JS-66 [L770](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L770) `fun htmlFormat(str: String): String {` — 待完整签名与行为测试
+- JS-67 [L775](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L775) `fun htmlFormat(str: String, redirectUrl: String): String {` — 待完整签名与行为测试
+- JS-68 [L781](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L781) `fun t2s(text: String): String {` — 待完整签名与行为测试
+- JS-69 [L786](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L786) `fun s2t(text: String): String {` — 待完整签名与行为测试
+- JS-70 [L791](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L791) `fun getWebViewUA(): String {` — 待完整签名与行为测试
+- JS-71 [L802](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L802) `fun getFile(path: String): File {` — 待完整签名与行为测试
+- JS-72 [L817](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L817) `fun readFile(path: String): ByteArray? {` — 待完整签名与行为测试
+- JS-73 [L826](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L826) `fun readTxtFile(path: String): String {` — 待完整签名与行为测试
+- JS-74 [L836](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L836) `fun readTxtFile(path: String, charsetName: String): String {` — 待完整签名与行为测试
+- JS-75 [L848](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L848) `fun deleteFile(path: String): Boolean {` — 待完整签名与行为测试
+- JS-76 [L859](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L859) `fun unzipFile(zipPath: String): String {` — 待完整签名与行为测试
+- JS-77 [L869](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L869) `fun un7zFile(zipPath: String): String {` — 待完整签名与行为测试
+- JS-78 [L879](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L879) `fun unrarFile(zipPath: String): String {` — 待完整签名与行为测试
+- JS-79 [L889](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L889) `fun unArchiveFile(zipPath: String): String {` — 待完整签名与行为测试
+- JS-80 [L903](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L903) `fun getTxtInFolder(path: String): String {` — 待完整签名与行为测试
+- JS-81 [L928](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L928) `fun getZipStringContent(url: String, path: String): String {` — 待完整签名与行为测试
+- JS-82 [L935](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L935) `fun getZipStringContent(url: String, path: String, charsetName: String): String {` — 待完整签名与行为测试
+- JS-83 [L947](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L947) `fun getRarStringContent(url: String, path: String): String {` — 待完整签名与行为测试
+- JS-84 [L954](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L954) `fun getRarStringContent(url: String, path: String, charsetName: String): String {` — 待完整签名与行为测试
+- JS-85 [L966](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L966) `fun get7zStringContent(url: String, path: String): String {` — 待完整签名与行为测试
+- JS-86 [L973](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L973) `fun get7zStringContent(url: String, path: String, charsetName: String): String {` — 待完整签名与行为测试
+- JS-87 [L984](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L984) `fun getZipByteArrayContent(url: String, path: String): ByteArray? {` — 待完整签名与行为测试
+- JS-88 [L1012](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1012) `fun getRarByteArrayContent(url: String, path: String): ByteArray? {` — 待完整签名与行为测试
+- JS-89 [L1030](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1030) `fun get7zByteArrayContent(url: String, path: String): ByteArray? {` — 待完整签名与行为测试
+- JS-90 [L1052](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1052) `fun queryBase64TTF(data: String?): QueryTTF? {` — 待完整签名与行为测试
+- JS-91 [L1063](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1063) `fun queryTTF(data: Any?, useCache: Boolean): QueryTTF? {` — 待完整签名与行为测试
+- JS-92 [L1107](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1107) `fun queryTTF(data: Any?): QueryTTF? {` — 待完整签名与行为测试
+- JS-93 [L1117](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1117) `fun replaceFont(` — 待完整签名与行为测试
+- JS-94 [L1154](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1154) `fun replaceFont(` — 待完整签名与行为测试
+- JS-95 [L1167](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1167) `fun toNumChapter(s: String?): String? {` — 待完整签名与行为测试
+- JS-96 [L1178](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1178) `fun toURL(urlStr: String): JsURL {` — 待完整签名与行为测试
+- JS-97 [L1182](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1182) `fun toURL(url: String, baseUrl: String? = null): JsURL {` — 待完整签名与行为测试
+- JS-98 [L1189](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1189) `fun toast(msg: Any?) {` — 待完整签名与行为测试
+- JS-99 [L1197](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1197) `fun longToast(msg: Any?) {` — 待完整签名与行为测试
+- JS-100 [L1205](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1205) `fun log(msg: Any?): Any? {` — 待完整签名与行为测试
+- JS-101 [L1217](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1217) `fun logType(any: Any?) {` — 待完整签名与行为测试
+- JS-102 [L1229](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1229) `fun randomUUID(): String {` — 待完整签名与行为测试
+- JS-103 [L1234](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1234) `fun androidId(): String {` — 待完整签名与行为测试
+- JS-104 [L1239](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1239) `fun openUrl(url: String) {` — 待完整签名与行为测试
+- JS-105 [L1248](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1248) `fun openUrl(url: String, mimeType: String? = null) {` — 待完整签名与行为测试
+- JS-106 [L1268](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1268) `fun showBrowser(url: String) = showBrowser(url, null, null, null)` — 待完整签名与行为测试
+- JS-107 [L1270](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1270) `fun showBrowser(url: String, html: String?) = showBrowser(url, html, null, null)` — 待完整签名与行为测试
+- JS-108 [L1272](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1272) `fun showBrowser(url: String, html: String?, preloadJs: String?) =` — 待完整签名与行为测试
+- JS-109 [L1275](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1275) `fun showBrowser(` — 待完整签名与行为测试
+- JS-110 [L1299](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1299) `private fun canOpenSourceUi(): Boolean {` — 待完整签名与行为测试
+- JS-111 [L1305](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1305) `fun singleFlight(` — 待完整签名与行为测试
+- JS-112 [L1316](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1316) `private fun functionThisObj(action: Function): Scriptable {` — 待完整签名与行为测试
+- JS-113 [L1322](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1322) `fun singleFlight(` — 待完整签名与行为测试
+- JS-114 [L1327](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1327) `fun lock(` — 待完整签名与行为测试
+- JS-115 [L1338](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1338) `fun lock(` — 待完整签名与行为测试
+- JS-116 [L1343](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1343) `fun tick(name: String): Int {` — 待完整签名与行为测试
+- JS-117 [L1347](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1347) `private fun sourceConcurrencyKey(name: String): String {` — 待完整签名与行为测试
+- JS-118 [L1360](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1360) `fun getReadBookConfig(): String {` — 待完整签名与行为测试
+- JS-119 [L1364](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1364) `fun getReadBookConfigMap(): Map<String, Any> {` — 待完整签名与行为测试
+- JS-120 [L1372](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1372) `fun getThemeMode(): String {` — 待完整签名与行为测试
+- JS-121 [L1380](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1380) `fun getThemeConfig(): String {` — 待完整签名与行为测试
+- JS-122 [L1385](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/help/JsExtensions.kt#L1385) `fun getThemeConfigMap(): Map<String, Any?> {` — 待完整签名与行为测试
+
+## PreferKey（298 个常量）
+
+- PREF-1 `paragraphReadMode` — 待设置 XML/调用点交叉核对
+- PREF-2 `paragraphReadControls` — 待设置 XML/调用点交叉核对
+- PREF-3 `paragraphReadProgress` — 待设置 XML/调用点交叉核对
+- PREF-4 `myMoreItems` — 待设置 XML/调用点交叉核对
+- PREF-5 `language` — 待设置 XML/调用点交叉核对
+- PREF-6 `fontScale` — 待设置 XML/调用点交叉核对
+- PREF-7 `themeMode` — 待设置 XML/调用点交叉核对
+- PREF-8 `userAgent` — 待设置 XML/调用点交叉核对
+- PREF-9 `customHosts` — 待设置 XML/调用点交叉核对
+- PREF-10 `videoSetting` — 待设置 XML/调用点交叉核对
+- PREF-11 `editTheme` — 待设置 XML/调用点交叉核对
+- PREF-12 `editThemeDark` — 待设置 XML/调用点交叉核对
+- PREF-13 `editTemeAuto` — 待设置 XML/调用点交叉核对
+- PREF-14 `showUnread` — 待设置 XML/调用点交叉核对
+- PREF-15 `showSourceCheckStatus` — 待设置 XML/调用点交叉核对
+- PREF-16 `showSourceBookshelfCount` — 待设置 XML/调用点交叉核对
+- PREF-17 `blockSourceNavigation` — 待设置 XML/调用点交叉核对
+- PREF-18 `showBookshelfReadProgress` — 待设置 XML/调用点交叉核对
+- PREF-19 `bookshelfReadProgressMode` — 待设置 XML/调用点交叉核对
+- PREF-20 `showBookshelfRecentReading` — 待设置 XML/调用点交叉核对
+- PREF-21 `showBookshelfStats` — 待设置 XML/调用点交叉核对
+- PREF-22 `showBooknameLayout` — 待设置 XML/调用点交叉核对
+- PREF-23 `bookshelfMargin` — 待设置 XML/调用点交叉核对
+- PREF-24 `bookGroupStyle` — 待设置 XML/调用点交叉核对
+- PREF-25 `useDefaultCover` — 待设置 XML/调用点交叉核对
+- PREF-26 `loadCoverOnlyWifi` — 待设置 XML/调用点交叉核对
+- PREF-27 `coverShowName` — 待设置 XML/调用点交叉核对
+- PREF-28 `coverShowAuthor` — 待设置 XML/调用点交叉核对
+- PREF-29 `coverShowNameN` — 待设置 XML/调用点交叉核对
+- PREF-30 `coverShowAuthorN` — 待设置 XML/调用点交叉核对
+- PREF-31 `coverHorizontal` — 待设置 XML/调用点交叉核对
+- PREF-32 `coverTitleAdaptive` — 待设置 XML/调用点交叉核对
+- PREF-33 `coverKeepPunctuation` — 待设置 XML/调用点交叉核对
+- PREF-34 `coverFont` — 待设置 XML/调用点交叉核对
+- PREF-35 `coverCustomFontSize` — 待设置 XML/调用点交叉核对
+- PREF-36 `coverTitleLargeSize` — 待设置 XML/调用点交叉核对
+- PREF-37 `coverTitleSmallSize` — 待设置 XML/调用点交叉核对
+- PREF-38 `coverAuthorLargeSize` — 待设置 XML/调用点交叉核对
+- PREF-39 `coverAuthorSmallSize` — 待设置 XML/调用点交叉核对
+- PREF-40 `remoteServerId` — 待设置 XML/调用点交叉核对
+- PREF-41 `hideStatusBar` — 待设置 XML/调用点交叉核对
+- PREF-42 `clickActionTL` — 待设置 XML/调用点交叉核对
+- PREF-43 `clickActionTC` — 待设置 XML/调用点交叉核对
+- PREF-44 `clickActionTR` — 待设置 XML/调用点交叉核对
+- PREF-45 `clickActionML` — 待设置 XML/调用点交叉核对
+- PREF-46 `clickActionMC` — 待设置 XML/调用点交叉核对
+- PREF-47 `clickActionMR` — 待设置 XML/调用点交叉核对
+- PREF-48 `clickActionBL` — 待设置 XML/调用点交叉核对
+- PREF-49 `clickActionBC` — 待设置 XML/调用点交叉核对
+- PREF-50 `clickActionBR` — 待设置 XML/调用点交叉核对
+- PREF-51 `hideNavigationBar` — 待设置 XML/调用点交叉核对
+- PREF-52 `precisionSearch` — 待设置 XML/调用点交叉核对
+- PREF-53 `searchResultFilter` — 待设置 XML/调用点交叉核对
+- PREF-54 `readAloudStart` — 待设置 XML/调用点交叉核对
+- PREF-55 `readAloudByPage` — 待设置 XML/调用点交叉核对
+- PREF-56 `readAloudFollowManualPage` — 待设置 XML/调用点交叉核对
+- PREF-57 `readAloudControlsRealtime` — 待设置 XML/调用点交叉核对
+- PREF-58 `readAloudControlsPause` — 待设置 XML/调用点交叉核对
+- PREF-59 `readAloudControlsPosition` — 待设置 XML/调用点交叉核对
+- PREF-60 `readAloudControlsAutoHide` — 待设置 XML/调用点交叉核对
+- PREF-61 `readAloudControlsDrag` — 待设置 XML/调用点交叉核对
+- PREF-62 `readAloudControlsDock` — 待设置 XML/调用点交叉核对
+- PREF-63 `readAloudControlsSize` — 待设置 XML/调用点交叉核对
+- PREF-64 `readAloudControlsWidth` — 待设置 XML/调用点交叉核对
+- PREF-65 `readAloudControlsOpacity` — 待设置 XML/调用点交叉核对
+- PREF-66 `readAloudControlsThreshold` — 待设置 XML/调用点交叉核对
+- PREF-67 `readAloudControlsX` — 待设置 XML/调用点交叉核对
+- PREF-68 `readAloudControlsY` — 待设置 XML/调用点交叉核对
+- PREF-69 `ttsEngine` — 待设置 XML/调用点交叉核对
+- PREF-70 `ttsFollowSys` — 待设置 XML/调用点交叉核对
+- PREF-71 `ttsSpeechRate` — 待设置 XML/调用点交叉核对
+- PREF-72 `prevKeys` — 待设置 XML/调用点交叉核对
+- PREF-73 `nextKeys` — 待设置 XML/调用点交叉核对
+- PREF-74 `showDiscovery` — 待设置 XML/调用点交叉核对
+- PREF-75 `showDiscoveryFastScroller` — 待设置 XML/调用点交叉核对
+- PREF-76 `showExploreCategories` — 待设置 XML/调用点交叉核对
+- PREF-77 `enableReview` — 待设置 XML/调用点交叉核对
+- PREF-78 `showRss` — 待设置 XML/调用点交叉核对
+- PREF-79 `bookshelfLayout` — 待设置 XML/调用点交叉核对
+- PREF-80 `bookshelfSort` — 待设置 XML/调用点交叉核对
+- PREF-81 `bookExportFileName` — 待设置 XML/调用点交叉核对
+- PREF-82 `bookImportFileName` — 待设置 XML/调用点交叉核对
+- PREF-83 `episodeExportFileName` — 待设置 XML/调用点交叉核对
+- PREF-84 `recordLog` — 待设置 XML/调用点交叉核对
+- PREF-85 `recordHttpLog` — 待设置 XML/调用点交叉核对
+- PREF-86 `processText` — 待设置 XML/调用点交叉核对
+- PREF-87 `cleanCache` — 待设置 XML/调用点交叉核对
+- PREF-88 `saveTabPosition` — 待设置 XML/调用点交叉核对
+- PREF-89 `fontFolder` — 待设置 XML/调用点交叉核对
+- PREF-90 `backupPath` — 待设置 XML/调用点交叉核对
+- PREF-91 `backupContent` — 待设置 XML/调用点交叉核对
+- PREF-92 `restoreIgnore` — 待设置 XML/调用点交叉核对
+- PREF-93 `threadCount` — 待设置 XML/调用点交叉核对
+- PREF-94 `webPort` — 待设置 XML/调用点交叉核对
+- PREF-95 `jsSourceApiTokenRequired` — 待设置 XML/调用点交叉核对
+- PREF-96 `jsSourceApiToken` — 待设置 XML/调用点交叉核对
+- PREF-97 `keepLight` — 待设置 XML/调用点交叉核对
+- PREF-98 `webService` — 待设置 XML/调用点交叉核对
+- PREF-99 `mcpService` — 待设置 XML/调用点交叉核对
+- PREF-100 `autoTaskService` — 待设置 XML/调用点交叉核对
+- PREF-101 `mcpPort` — 待设置 XML/调用点交叉核对
+- PREF-102 `webDavUrl` — 待设置 XML/调用点交叉核对
+- PREF-103 `webDavAccount` — 待设置 XML/调用点交叉核对
+- PREF-104 `webDavPassword` — 待设置 XML/调用点交叉核对
+- PREF-105 `webDavDir` — 待设置 XML/调用点交叉核对
+- PREF-106 `enableCustomExport` — 待设置 XML/调用点交叉核对
+- PREF-107 `exportToWebDav` — 待设置 XML/调用点交叉核对
+- PREF-108 `exportNoChapterName` — 待设置 XML/调用点交叉核对
+- PREF-109 `exportType` — 待设置 XML/调用点交叉核对
+- PREF-110 `exportPictureFile` — 待设置 XML/调用点交叉核对
+- PREF-111 `changeSourceCheckAuthor` — 待设置 XML/调用点交叉核对
+- PREF-112 `changeSourceLoadToc` — 待设置 XML/调用点交叉核对
+- PREF-113 `changeSourceLoadInfo` — 待设置 XML/调用点交叉核对
+- PREF-114 `changeSourceLoadWordCount` — 待设置 XML/调用点交叉核对
+- PREF-115 `changeSourceSortRespondTime` — 待设置 XML/调用点交叉核对
+- PREF-116 `changeSourceWordCountFilterMode` — 待设置 XML/调用点交叉核对
+- PREF-117 `changeSourceWordCountFilterMin` — 待设置 XML/调用点交叉核对
+- PREF-118 `changeSourceWordCountFilterMax` — 待设置 XML/调用点交叉核对
+- PREF-119 `chineseConverterType` — 待设置 XML/调用点交叉核对
+- PREF-120 `launcherIcon` — 待设置 XML/调用点交叉核对
+- PREF-121 `textSelectAble` — 待设置 XML/调用点交叉核对
+- PREF-122 `longPressSelectParagraph` — 待设置 XML/调用点交叉核对
+- PREF-123 `twoFingerReplacePreview` — 待设置 XML/调用点交叉核对
+- PREF-124 `shareLayout` — 待设置 XML/调用点交叉核对
+- PREF-125 `comicStyleSelect` — 待设置 XML/调用点交叉核对
+- PREF-126 `readStyleSelect` — 待设置 XML/调用点交叉核对
+- PREF-127 `systemTypefaces` — 待设置 XML/调用点交叉核对
+- PREF-128 `readBodyToLh` — 待设置 XML/调用点交叉核对
+- PREF-129 `textFullJustify` — 待设置 XML/调用点交叉核对
+- PREF-130 `textBottomJustify` — 待设置 XML/调用点交叉核对
+- PREF-131 `hangingPunctuation` — 待设置 XML/调用点交叉核对
+- PREF-132 `punctuationCompress` — 待设置 XML/调用点交叉核对
+- PREF-133 `adaptSpecialStyle` — 待设置 XML/调用点交叉核对
+- PREF-134 `autoReadSpeed` — 待设置 XML/调用点交叉核对
+- PREF-135 `barElevation` — 待设置 XML/调用点交叉核对
+- PREF-136 `transparentStatusBar` — 待设置 XML/调用点交叉核对
+- PREF-137 `immNavigationBar` — 待设置 XML/调用点交叉核对
+- PREF-138 `defaultCover` — 待设置 XML/调用点交叉核对
+- PREF-139 `defaultCoverDark` — 待设置 XML/调用点交叉核对
+- PREF-140 `readRecordCover` — 待设置 XML/调用点交叉核对
+- PREF-141 `readRecordCoverDark` — 待设置 XML/调用点交叉核对
+- PREF-142 `replaceEnableDefault` — 待设置 XML/调用点交叉核对
+- PREF-143 `manualReplaceRule` — 待设置 XML/调用点交叉核对
+- PREF-144 `showBrightnessView` — 待设置 XML/调用点交叉核对
+- PREF-145 `autoClearExpired` — 待设置 XML/调用点交叉核对
+- PREF-146 `autoChangeSource` — 待设置 XML/调用点交叉核对
+- PREF-147 `importKeepName` — 待设置 XML/调用点交叉核对
+- PREF-148 `importKeepGroup` — 待设置 XML/调用点交叉核对
+- PREF-149 `screenOrientation` — 待设置 XML/调用点交叉核对
+- PREF-150 `syncBookProgress` — 待设置 XML/调用点交叉核对
+- PREF-151 `syncBookProgressPlus` — 待设置 XML/调用点交叉核对
+- PREF-152 `cronet` — 待设置 XML/调用点交叉核对
+- PREF-153 `antiAlias` — 待设置 XML/调用点交叉核对
+- PREF-154 `bitmapCacheSize` — 待设置 XML/调用点交叉核对
+- PREF-155 `imageRetainNum` — 待设置 XML/调用点交叉核对
+- PREF-156 `preDownloadNum` — 待设置 XML/调用点交叉核对
+- PREF-157 `mangaPreDownloadNum` — 待设置 XML/调用点交叉核对
+- PREF-158 `mangaAutoPageSpeed` — 待设置 XML/调用点交叉核对
+- PREF-159 `mangaFooterConfig` — 待设置 XML/调用点交叉核对
+- PREF-160 `disableClickScroll` — 待设置 XML/调用点交叉核对
+- PREF-161 `enableMangaHorizontalScroll` — 待设置 XML/调用点交叉核对
+- PREF-162 `mangaRightToLeft` — 待设置 XML/调用点交叉核对
+- PREF-163 `hideMangaTitle` — 待设置 XML/调用点交叉核对
+- PREF-164 `mangaColorFilter` — 待设置 XML/调用点交叉核对
+- PREF-165 `enableMangaEInk` — 待设置 XML/调用点交叉核对
+- PREF-166 `mangaEInkThreshold` — 待设置 XML/调用点交叉核对
+- PREF-167 `disableHorizontalPageSnap` — 待设置 XML/调用点交叉核对
+- PREF-168 `enableMangaGray` — 待设置 XML/调用点交叉核对
+- PREF-169 `autoRefresh` — 待设置 XML/调用点交叉核对
+- PREF-170 `onlyUpdateRead` — 待设置 XML/调用点交叉核对
+- PREF-171 `defaultToRead` — 待设置 XML/调用点交叉核对
+- PREF-172 `exportCharset` — 待设置 XML/调用点交叉核对
+- PREF-173 `exportUseReplace` — 待设置 XML/调用点交叉核对
+- PREF-174 `useZhLayout` — 待设置 XML/调用点交叉核对
+- PREF-175 `brightness` — 待设置 XML/调用点交叉核对
+- PREF-176 `nightBrightness` — 待设置 XML/调用点交叉核对
+- PREF-177 `expandTextMenu` — 待设置 XML/调用点交叉核对
+- PREF-178 `textSelectMenuConfig` — 待设置 XML/调用点交叉核对
+- PREF-179 `readerMenuConfig` — 待设置 XML/调用点交叉核对
+- PREF-180 `doublePageHorizontal` — 待设置 XML/调用点交叉核对
+- PREF-181 `readUrlOpenInBrowser` — 待设置 XML/调用点交叉核对
+- PREF-182 `defaultBookTreeUri` — 待设置 XML/调用点交叉核对
+- PREF-183 `checkSource` — 待设置 XML/调用点交叉核对
+- PREF-184 `uploadRule` — 待设置 XML/调用点交叉核对
+- PREF-185 `tocUiUseReplace` — 待设置 XML/调用点交叉核对
+- PREF-186 `tocCountWords` — 待设置 XML/调用点交叉核对
+- PREF-187 `enableReadRecord` — 待设置 XML/调用点交叉核对
+- PREF-188 `enableRssReadRecord` — 待设置 XML/调用点交叉核对
+- PREF-189 `bookMetadataSync` — 待设置 XML/调用点交叉核对
+- PREF-190 `localBookImportSort` — 待设置 XML/调用点交叉核对
+- PREF-191 `customWelcome` — 待设置 XML/调用点交叉核对
+- PREF-192 `welcomeShowTime` — 待设置 XML/调用点交叉核对
+- PREF-193 `welcomeImage` — 待设置 XML/调用点交叉核对
+- PREF-194 `welcomeImageDark` — 待设置 XML/调用点交叉核对
+- PREF-195 `welcomeShowText` — 待设置 XML/调用点交叉核对
+- PREF-196 `welcomeShowTextDark` — 待设置 XML/调用点交叉核对
+- PREF-197 `welcomeShowIcon` — 待设置 XML/调用点交叉核对
+- PREF-198 `welcomeShowIconDark` — 待设置 XML/调用点交叉核对
+- PREF-199 `pageTouchSlop` — 待设置 XML/调用点交叉核对
+- PREF-200 `pageTouchClick` — 待设置 XML/调用点交叉核对
+- PREF-201 `pullToToggleBookmark` — 待设置 XML/调用点交叉核对
+- PREF-202 `pullBookmarkDistance` — 待设置 XML/调用点交叉核对
+- PREF-203 `showAddToShelfAlert` — 待设置 XML/调用点交叉核对
+- PREF-204 `ignoreAudioFocus` — 待设置 XML/调用点交叉核对
+- PREF-205 `parallelExportBook` — 待设置 XML/调用点交叉核对
+- PREF-206 `progressBarBehavior` — 待设置 XML/调用点交叉核对
+- PREF-207 `sourceEditMaxLine` — 待设置 XML/调用点交叉核对
+- PREF-208 `ttsTimer` — 待设置 XML/调用点交叉核对
+- PREF-209 `sleepTimerPreferChapter` — 待设置 XML/调用点交叉核对
+- PREF-210 `lastSleepTimer` — 待设置 XML/调用点交叉核对
+- PREF-211 `lastSleepChapter` — 待设置 XML/调用点交叉核对
+- PREF-212 `noAnimScrollPage` — 待设置 XML/调用点交叉核对
+- PREF-213 `webDavDeviceName` — 待设置 XML/调用点交叉核对
+- PREF-214 `webDavBookAutoRestore` — 待设置 XML/调用点交叉核对
+- PREF-215 `webDavBackupKeepCount` — 待设置 XML/调用点交叉核对
+- PREF-216 `webDavBookAutoUpload` — 待设置 XML/调用点交叉核对
+- PREF-217 `webServiceWakeLock` — 待设置 XML/调用点交叉核对
+- PREF-218 `audioPlayWakeLock` — 待设置 XML/调用点交叉核对
+- PREF-219 `readAloudWakeLock` — 待设置 XML/调用点交叉核对
+- PREF-220 `showLastUpdateTime` — 待设置 XML/调用点交叉核对
+- PREF-221 `showSearchReadRecord` — 待设置 XML/调用点交叉核对
+- PREF-222 `contentSearchScope` — 待设置 XML/调用点交叉核对
+- PREF-223 `contentSearchReplace` — 待设置 XML/调用点交叉核对
+- PREF-224 `contentSearchRegex` — 待设置 XML/调用点交叉核对
+- PREF-225 `showWaitUpCount` — 待设置 XML/调用点交叉核对
+- PREF-226 `clearWebViewData` — 待设置 XML/调用点交叉核对
+- PREF-227 `onlyLatestBackup` — 待设置 XML/调用点交叉核对
+- PREF-228 `brightnessVwPos` — 待设置 XML/调用点交叉核对
+- PREF-229 `shrinkDatabase` — 待设置 XML/调用点交叉核对
+- PREF-230 `batchChangeSourceDelay` — 待设置 XML/调用点交叉核对
+- PREF-231 `openBookInfoByClickTitle` — 待设置 XML/调用点交叉核对
+- PREF-232 `defaultHomePage` — 待设置 XML/调用点交叉核对
+- PREF-233 `showBookshelfFastScroller` — 待设置 XML/调用点交叉核对
+- PREF-234 `importKeepEnable` — 待设置 XML/调用点交叉核对
+- PREF-235 `importShowComment` — 待设置 XML/调用点交叉核对
+- PREF-236 `importRememberGroup` — 待设置 XML/调用点交叉核对
+- PREF-237 `importLastGroup` — 待设置 XML/调用点交叉核对
+- PREF-238 `importLastGroupAdd` — 待设置 XML/调用点交叉核对
+- PREF-239 `importReplaceSource` — 待设置 XML/调用点交叉核对
+- PREF-240 `clickImgWay` — 待设置 XML/调用点交叉核对
+- PREF-241 `highlightActionTrigger` — 待设置 XML/调用点交叉核对
+- PREF-242 `keyPageOnLongPress` — 待设置 XML/调用点交叉核对
+- PREF-243 `volumeKeyPage` — 待设置 XML/调用点交叉核对
+- PREF-244 `volumeKeyPageOnPlay` — 待设置 XML/调用点交叉核对
+- PREF-245 `mouseWheelPage` — 待设置 XML/调用点交叉核对
+- PREF-246 `mouseWheelScrollSpeed` — 待设置 XML/调用点交叉核对
+- PREF-247 `recordHeapDump` — 待设置 XML/调用点交叉核对
+- PREF-248 `optimizeRender` — 待设置 XML/调用点交叉核对
+- PREF-249 `updateToVariant` — 待设置 XML/调用点交叉核对
+- PREF-250 `streamReadAloudAudio` — 待设置 XML/调用点交叉核对
+- PREF-251 `audioSkipOpenCredits` — 待设置 XML/调用点交叉核对
+- PREF-252 `audioSkipCloseCredits` — 待设置 XML/调用点交叉核对
+- PREF-253 `audioCacheTreeUri` — 待设置 XML/调用点交叉核对
+- PREF-254 `pauseReadAloudWhilePhoneCalls` — 待设置 XML/调用点交叉核对
+- PREF-255 `readAloudByMediaButton` — 待设置 XML/调用点交叉核对
+- PREF-256 `showMangaUi` — 待设置 XML/调用点交叉核对
+- PREF-257 `disableMangaScale` — 待设置 XML/调用点交叉核对
+- PREF-258 `mangaLongClickSaveImage` — 待设置 XML/调用点交叉核对
+- PREF-259 `disableMangaPageAnim` — 待设置 XML/调用点交叉核对
+- PREF-260 `paddingDisplayCutouts` — 待设置 XML/调用点交叉核对
+- PREF-261 `autoCheckNewBackup` — 待设置 XML/调用点交叉核对
+- PREF-262 `autoBackup` — 待设置 XML/调用点交叉核对
+- PREF-263 `autoBackupWebDav` — 待设置 XML/调用点交叉核对
+- PREF-264 `autoBackupIntervalDays` — 待设置 XML/调用点交叉核对
+- PREF-265 `liveUpdateNotifications` — 待设置 XML/调用点交叉核对
+- PREF-266 `dThemeName` — 待设置 XML/调用点交叉核对
+- PREF-267 `dNThemeName` — 待设置 XML/调用点交叉核对
+- PREF-268 `cPrimary` — 待设置 XML/调用点交叉核对
+- PREF-269 `cAccent` — 待设置 XML/调用点交叉核对
+- PREF-270 `cBackground` — 待设置 XML/调用点交叉核对
+- PREF-271 `cBBackground` — 待设置 XML/调用点交叉核对
+- PREF-272 `bgImage` — 待设置 XML/调用点交叉核对
+- PREF-273 `bgImageBlurring` — 待设置 XML/调用点交叉核对
+- PREF-274 `tNavBar` — 待设置 XML/调用点交叉核对
+- PREF-275 `cNPrimary` — 待设置 XML/调用点交叉核对
+- PREF-276 `cNAccent` — 待设置 XML/调用点交叉核对
+- PREF-277 `cNBackground` — 待设置 XML/调用点交叉核对
+- PREF-278 `cNBBackground` — 待设置 XML/调用点交叉核对
+- PREF-279 `bgImageN` — 待设置 XML/调用点交叉核对
+- PREF-280 `bgImageNBlurring` — 待设置 XML/调用点交叉核对
+- PREF-281 `tNavBarN` — 待设置 XML/调用点交叉核对
+- PREF-282 `wallpaperColorFollow` — 待设置 XML/调用点交叉核对
+- PREF-283 `wallpaperColorAutoUpdate` — 待设置 XML/调用点交叉核对
+- PREF-284 `disablePredictiveBack` — 待设置 XML/调用点交叉核对
+- PREF-285 `showReadTitleAddition` — 待设置 XML/调用点交叉核对
+- PREF-286 `showReadTitleChapterNameOnly` — 待设置 XML/调用点交叉核对
+- PREF-287 `readBarStyleFollowPage` — 待设置 XML/调用点交叉核对
+- PREF-288 `readPaddingLargeControls` — 待设置 XML/调用点交叉核对
+- PREF-289 `showBookMemo` — 待设置 XML/调用点交叉核对
+- PREF-290 `wallpaperColorBackup` — 待设置 XML/调用点交叉核对
+- PREF-291 `contentSelectSpeakMod` — 待设置 XML/调用点交叉核对
+- PREF-292 `highlightLastStyle` — 待设置 XML/调用点交叉核对
+- PREF-293 `editFontScale` — 待设置 XML/调用点交叉核对
+- PREF-294 `editNonPrintable` — 待设置 XML/调用点交叉核对
+- PREF-295 `editAutoWrap` — 待设置 XML/调用点交叉核对
+- PREF-296 `editAutoComplete` — 待设置 XML/调用点交叉核对
+- PREF-297 `showBoardLine` — 待设置 XML/调用点交叉核对
+- PREF-298 `bottomBarSkin` — 待设置 XML/调用点交叉核对
+
+## MCP 已核对工具名称
+
+[app/src/main/java/io/legado/app/web/mcp/McpToolServer.kt](https://github.com/LegadoTeam/legado/blob/330e606c4d57e08adc056ff8ab7a4132c784da9a/app/src/main/java/io/legado/app/web/mcp/McpToolServer.kt)；以下已读取到的工具，完整签名和后续声明需 E 阶段复核。
+
+- MCP-1 `save_source`
+- MCP-2 `debug_source`
+- MCP-3 `list_sources`
+- MCP-4 `get_source`
+- MCP-5 `delete_sources`
+- MCP-6 `get_http_logs`
+- MCP-7 `get_http_log`
+- MCP-8 `set_http_log_recording`
+- MCP-9 `get_cookies`
+- MCP-10 `set_cookie`
+- MCP-11 `clear_cookies`
+- MCP-12 `eval_js`
+- MCP-13 `check_source`
+
+其他：BaseSource 登录 UI V2、登录头/信息、共享作用域、变量；ReaderProviderRoutes 外部接口；ExploreKind/FlexChildStyle/RowUi 声明待逐项核验。所有差异应登记，禁止把成功导入视为运行兼容。
