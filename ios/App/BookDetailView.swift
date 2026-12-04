@@ -137,11 +137,12 @@ import LocalBookCore
     @State private var error=""
     var body:some View {
         List {
-            if books.isEmpty{Text(error.isEmpty ? "书架为空":error).foregroundStyle(.secondary)}
+            if !error.isEmpty{Text(error).foregroundStyle(.red)}
+            if books.isEmpty{Text("书架为空").foregroundStyle(.secondary)}
             Section{
                 Picker("分组",selection:$group){Text("全部").tag(Optional<String>.none);Text("未分组").tag(Optional(""));ForEach(Array(Set(books.map(\.shelfGroup).filter{!$0.isEmpty})).sorted(),id:\.self){Text($0).tag(Optional($0))}}
                 Picker("排序",selection:$sort){Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author);Text("最近阅读").tag(ShelfSort.recent)}
-                if !jobs.isEmpty{Text("离线任务：\(jobs.count) 本（进入目录管理）").font(.caption)}
+                if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){List{ForEach(jobs,id:\.id){job in if let book=books.first(where:{$0.id==job.bookID}){NavigationLink(book.title){SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}}}.navigationTitle("下载任务")}}
                 if selecting{Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)}
             }
             ForEach(visible){book in

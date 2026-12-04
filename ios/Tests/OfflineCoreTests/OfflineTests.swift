@@ -34,8 +34,11 @@ final class OfflineTests:XCTestCase{
         let runner=OfflineDownloader(repository:repo,transport:fixture,cache:cache)
         try await runner.run(job:job,book:book,chapters:chapters,source:source){_ in}
         XCTAssertEqual(try store.offlineURLs(bookID:book.id),[chapters[0].url])
+        let renewed=OfflineJob(bookID:book.id,origin:source.url,urls:job.urls)
+        try store.setOfflineJob(renewed)
+        XCTAssertThrowsError(try store.saveOffline(OfflineChapter(title:"x",text:"x"),chapter:chapters[1],job:job))
         await fixture.allow()
-        try await runner.run(job:job,book:book,chapters:chapters,source:source){_ in}
+        try await runner.run(job:renewed,book:book,chapters:chapters,source:source){_ in}
         let paths=await fixture.history()
         XCTAssertEqual(paths,["/one","/two","/two"])
         XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set(job.urls))

@@ -68,6 +68,7 @@ import OfflineCore
     private func run(){
         guard work==nil,let source else{return}
         let replace=newTask,first=start,last=end
+        if replace {guard first>=1,last>=first,last<=chapters.count,last-first<1000 else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}
             do{
@@ -76,7 +77,14 @@ import OfflineCore
                     let urls=chapters[(first-1)..<last].filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true)}.map(\.url)
                     current=OfflineJob(bookID:book.id,origin:source.url,urls:urls)
                     try await repository.setOfflineJob(current);job=current
-                }else{guard let job else{return};current=job}
+                }else{
+                    guard let job else{return}
+                    // Renew the job token on explicit resume; an old view cannot
+                    // commit results after a new run supersedes it.
+                    current=OfflineJob(bookID:job.bookID,origin:job.origin,urls:job.urls)
+                    try await repository.setOfflineJob(current)
+                    self.job=current
+                }
                 let runner=OfflineDownloader(repository:repository,transport:transport,cache:cache)
                 try await runner.run(job:current,book:book,chapters:chapters,source:source){progress in
                     await MainActor.run{message=progress.failed>0 ? "本次遇到失败，已停止；可重试":"已完成 \(progress.completed)/\(progress.total)"}
