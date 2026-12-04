@@ -23,6 +23,12 @@ final class TXTTests:XCTestCase{
         XCTAssertEqual(sections.map(\.title),["第 1 节","第一章 开始","第二章 继续","番外：结尾"])
         XCTAssertEqual(sections.map(\.text).joined(),raw.replacingOccurrences(of:"\r\n",with:"\n"))
     }
+    func testBlankPreface()throws{
+        let raw="\n\n第一章 开始\n正文\n\n"
+        let sections=try TXTImporter.sections(raw)
+        XCTAssertEqual(sections.map(\.title),["第一章 开始"])
+        XCTAssertEqual(sections.map(\.text).joined(),raw)
+    }
     func testFixedSplitGraphemes()throws{
         let raw=String(repeating:"中文👨‍👩‍👧‍👦e\u{301}",count:500)
         let sections=try TXTImporter.sections(raw,mode:.fixed,chunkBytes:1024)
@@ -48,6 +54,8 @@ final class TXTTests:XCTestCase{
         let updated=try reopened.updateReading(expected:value.book,position:position,bookmark:nil)
         do{try await TXTImporter.save(value,repository:repository);XCTFail("expected duplicate rejection")}catch{}
         XCTAssertEqual(try reopened.book(id:value.book.id),updated)
+        XCTAssertThrowsError(try reopened.replaceChapters(bookID:value.book.id,chapters:[]))
+        XCTAssertEqual(try reopened.localChapterText(bookID:value.book.id,url:value.chapters[0].url),"第一章\n正文\n")
         try reopened.removeBook(id:value.book.id)
         XCTAssertNil(try reopened.localChapterText(bookID:value.book.id,url:value.chapters[0].url))
     }

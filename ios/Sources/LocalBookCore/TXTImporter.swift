@@ -100,7 +100,8 @@ public enum TXTImporter{
             if mode == .automatic,line.utf8.count<=512{
                 let trimmed=line.trimmingCharacters(in:.whitespacesAndNewlines)
                 if !trimmed.isEmpty,regex.firstMatch(in:trimmed,range:NSRange(trimmed.startIndex...,in:trimmed)) != nil{
-                    try flush();title=String(trimmed.prefix(200));continuation=0
+                    if !pending.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {try flush()}
+                    title=String(trimmed.prefix(200));continuation=0
                 }
             }
             // Prefer chapter/line boundaries; split long lines without bisecting
@@ -116,10 +117,28 @@ public enum TXTImporter{
             start=end
         }
         try flush()
-        // Keep whitespace-only spans attached to a neighbor where possible;
-        // otherwise reject pathological inputs instead of losing original text.
-        guard result.allSatisfy({!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) else{throw TXTError.empty}
-        return result
+        // Whitespace-only tails are preserved by joining a neighboring span.
+        // Refuse pathological whitespace spans that cannot fit the hard limit.
+        var merged:[TXTSection]=[]
+        var prefix=""
+        for item in result {
+            if item.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                if prefix.isEmpty,let last=merged.last,last.text.utf8.count+item.text.utf8.count<=maxChapterBytes {
+                    merged.removeLast();merged.append(TXTSection(title:last.title,text:last.text+item.text))
+                }else{
+                    guard prefix.utf8.count+item.text.utf8.count<=maxChapterBytes else{throw TXTError.limit}
+                    prefix+=item.text
+                }
+            }else{
+                guard prefix.utf8.count+item.text.utf8.count<=maxChapterBytes else{throw TXTError.limit}
+                merged.append(TXTSection(title:item.title,text:prefix+item.text));prefix=""
+            }
+        }
+        if !prefix.isEmpty {
+            guard let last=merged.popLast(),last.text.utf8.count+prefix.utf8.count<=maxChapterBytes else{throw TXTError.limit}
+            merged.append(TXTSection(title:last.title,text:last.text+prefix))
+        }
+        return merged
     }
     public static func prepare(data:Data,title:String,author:String="",encoding:TXTEncoding = .automatic,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024)throws->TXTImport{
         let (text,detected)=try TXTEncoding.decode(data,as:encoding)

@@ -332,7 +332,8 @@ extension SQLiteSourceStore {
         }
     }
     public func replaceChapters(bookID: String, chapters: [ChapterRecord]) throws {
-        guard validKey(bookID), chapters.allSatisfy({ $0.bookURL == bookID && validKey($0.url) && $0.index >= 0 }),
+        // The online TOC refresh must never cascade-delete imported local text.
+        guard !bookID.hasPrefix("reader-local://"),validKey(bookID), chapters.allSatisfy({ $0.bookURL == bookID && validKey($0.url) && $0.index >= 0 }),
               Set(chapters.map(\.url)).count == chapters.count, Set(chapters.map(\.index)).count == chapters.count else {
             throw StorageError("Invalid or duplicate chapter identity")
         }
