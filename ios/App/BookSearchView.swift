@@ -42,7 +42,7 @@ import SigmaCore
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
-            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("批量书源检测"){SourceCheckView(records:records,transport:transport)} } }
+            if switchFrom==nil { Section { NavigationLink("批量书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索") {
                 if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)

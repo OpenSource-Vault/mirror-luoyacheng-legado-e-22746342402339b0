@@ -11,6 +11,7 @@ import NetworkCore
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var photo:PhotosPickerItem?
+    @State private var camera=false
     @State private var codes:[String]=[]
     @State private var preview:[SourceDocument]=[]
     @State private var address:String?
@@ -21,7 +22,8 @@ import NetworkCore
         NavigationStack{
             Form{
                 PhotosPicker(selection:$photo,matching:.images){Label("从相册选择二维码",systemImage:"qrcode.viewfinder")}.disabled(saving)
-                Text("只识别相册中的普通 JSON 或 HTTPS 地址；不自动联网或执行脚本。").font(.caption)
+                Button("实时扫描二维码",systemImage:"camera"){camera=true}.disabled(saving)
+                Text("支持相册与实时扫描普通 JSON 或 HTTPS 地址；不自动联网或执行脚本。").font(.caption)
                 ForEach(Array(codes.enumerated()),id:\.offset){item in
                     Button{select(item.element)}label:{Text(String(item.element.prefix(100))).lineLimit(2)}
                 }
@@ -39,6 +41,7 @@ import NetworkCore
                 }
             }.navigationTitle("二维码导入")
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
+                .sheet(isPresented:$camera){LiveSourceScanner{value in camera=false;codes=[value];select(value)}}
                 .task(id:photo){await scan()}
                 .alert("二维码导入",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving)

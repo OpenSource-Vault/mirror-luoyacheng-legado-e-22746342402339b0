@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SigmaCore
+import SourceCore
+import JavaScriptRuntime
+
+public enum LoginFormError:Error {case invalid,unsupported,limit}
+public struct LoginFormRow:Decodable,Equatable,Sendable{
+    public let name:String
+    public let type:String?
+    public let key:String?
+    public let action:String?
+    public let hint:String?
+    public let value:String?
+    public let options:[String]?
+    public let countdown:Int?
+    public var kind:String{type ?? "text"}
+}
+public struct LoginFormCommand:Sendable{
+    public let state:[String:JSONValue]?
+    public let errors:[String:String]
+    public let close:Bool
+    public let requestsLogin:Bool
+}
+public enum LoginFormContract{
+    private struct Render:Decodable{let rows:[LoginFormRow]}
+    public static func isV2(_ source:SourceDocument)->Bool{
+        guard let raw=source.fields["loginUi"]?.string,raw.utf8.count<=64*1024,
+              let value=try? JSONDecoder().decode(JSONValue.self,from:Data(raw.utf8)),case .object(let fields)=value else{return false}
+        return fields["version"]?.int==2
+    }
+    private static func data(_ value:JSONValue)throws->Data{
+        let data:Data
+        if let text=value.string{data=Data(text.utf8)}else{data=try JSONEncoder().encode(value)}
+        guard data.count<=128*1024 else{throw LoginFormError.limit}
+        return data
+    }
+    public static func rows(_ value:JSONValue,v2:Bool)throws->[LoginFormRow]{
+        let raw=try data(value),decoder=JSONDecoder()
+        let rows=v2 ? try decoder.decode(Render.self,from:raw).rows : try decoder.decode([LoginFormRow].self,from:raw)
+        guard !rows.isEmpty,rows.count<=64 else{throw LoginFormError.limit}
+        var keys=Set<String>(),actions=Set<String>()
+        for row in rows{
+            func valid(_ value:String?)->Bool{
+                guard let value else{return false}
+                return !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && value.utf8.count<=256 && !value.contains("\0")
+            }
+            guard valid(row.name),row.countdown.map({(0...3600).contains($0)}) ?? true,
+                  (row.hint?.utf8.count ?? 0)<=2048,(row.value?.utf8.count ?? 0)<=4096 else{throw LoginFormError.invalid}
+            switch row.kind{
+            case "text","password","select","toggle":
+                let key=row.key ?? (v2 ? nil:row.name)
+                guard valid(key),let key,keys.insert(key).inserted else{throw LoginFormError.invalid}
+                if row.kind=="select"{
+                    guard let options=row.options,!options.isEmpty,options.count<=64,options.allSatisfy({$0.utf8.count<=512}),Set(options).count==options.count else{throw LoginFormError.invalid}
+                }
+                if row.kind=="toggle"{
+                    guard row.value==nil || row.value=="true" || row.value=="false" else{throw LoginFormError.invalid}
+                    if let action=row.action{guard valid(action),actions.insert(action).inserted else{throw LoginFormError.invalid}}
+                }
+            case "button":
+                guard let action=row.action,valid(action),actions.insert(action).inserted else{throw LoginFormError.invalid}
+            case "label":break
+            default:throw LoginFormError.unsupported
+            }
+        }
+        return rows
+    }
+    public static func command(_ value:JSONValue)throws->LoginFormCommand{
+        if value == .null || value == .string(""){return LoginFormCommand(state:nil,errors:[:],close:false,requestsLogin:false)}
+        let decoded=try JSONDecoder().decode(JSONValue.self,from:data(value))
+        guard case .object(let fields)=decoded else{throw LoginFormError.invalid}
+        func object(_ key:String)throws->[String:JSONValue]?{
+            guard let value=fields[key],value != .null else{return nil}
+            guard case .object(let object)=value else{throw LoginFormError.invalid}
+            return object
+        }
+        let state=try object("state"),login=try object("login"),rawErrors=try object("error") ?? [:]
+        var errors:[String:String]=[:]
+        for (key,value) in rawErrors{guard let text=value.string,text.utf8.count<=2048 else{throw LoginFormError.invalid};errors[key]=text}
+        var close=false
+        if let value=fields["close"],value != .null{guard case .bool(let flag)=value else{throw LoginFormError.invalid};close=flag}
+        // Deliberately do not return the login object to the offline preview.
+        return LoginFormCommand(state:state,errors:errors,close:close,requestsLogin:login != nil)
+    }
+    private static func library(_ source:SourceDocument)throws->String{
+        // Independent mainJs login and remote libraries need separate host contracts.
+        guard (source.fields["mainJs"]?.string ?? "").isEmpty,(source.fields["jsLib"]?.string ?? "").isEmpty,
+              let raw=source.fields["loginUrl"]?.string else{throw LoginFormError.unsupported}
+        let text=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=text.lowercased()
+        let script:String
+        if lower.hasPrefix("@js:"){script=String(text.dropFirst(4))}
+        else if lower.hasPrefix("<js>"),lower.hasSuffix("</js>"){script=String(text.dropFirst(4).dropLast(5))}
+        else{script=text}
+        guard !script.isEmpty,script.utf8.count<=128*1024,!script.contains("\0") else{throw LoginFormError.limit}
+        return script
+    }
+    public static func render(_ source:SourceDocument,state:[String:JSONValue]=[:])async throws->[LoginFormRow]{
+        guard let raw=source.fields["loginUi"]?.string else{throw LoginFormError.invalid}
+        if !isV2(source){return try rows(.string(raw),v2:false)}
+        let script=try library(source)
+        let result=try await ScriptRuntime().evaluate("loginUi(result)",bindings:["result":.object(state),"book":.null,"chapter":.null],library:script)
+        return try rows(result,v2:true)
+    }
+    /// Offline contract preview only: no host utilities, cookies or networking.
+    public static func previewAction(_ source:SourceDocument,action:String,state:[String:JSONValue],form:[String:String])async throws->LoginFormCommand{
+        guard isV2(source),!action.isEmpty,action.utf8.count<=256,form.count<=64,form.values.allSatisfy({$0.utf8.count<=4096}) else{throw LoginFormError.invalid}
+        let script=try library(source)
+        let input:JSONValue = .object(["action":.string(action),"state":.object(state),"form":.object(form.mapValues{.string($0)})])
+        let value=try await ScriptRuntime().evaluate("loginAction(result.action,result.state,result.form)",bindings:["result":input,"book":.null,"chapter":.null],library:script)
+        return try command(value)
+    }
+}

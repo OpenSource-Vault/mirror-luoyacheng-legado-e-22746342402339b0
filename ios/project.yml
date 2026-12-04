@@ -58,6 +58,7 @@ targets:
       path: ReaderInfo.plist
       properties:
         ReaderReleaseChannel: rc.1
+        NSCameraUsageDescription: 用于扫描用户选择的书源二维码，不保存摄像头画面。
         UIBackgroundModes:
           - audio
     settings:

@@ -79,7 +79,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
         case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache)
-        case .discover:BookSearchView(records:sources,repository:repository,transport:searchTransport)
+        case .discover:ExploreView(records:sources,transport:searchTransport,repository:repository)
         case .feeds:FeedReaderView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
         case .profile:profile
         }

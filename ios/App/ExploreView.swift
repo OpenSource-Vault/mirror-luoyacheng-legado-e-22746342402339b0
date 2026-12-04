@@ -8,7 +8,7 @@ import BookSearchCore
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
-    private var eligible:[SourceDocument]{records.filter{$0.kind == .book && $0.enabled && $0.discoveryEnabled}}
+    private var eligible:[SourceDocument]{records.filter{$0.kind == .book && $0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
     @State private var selectedID=""
     @State private var dynamic:[ExploreCategory]=[]
     @State private var work:Task<Void,Never>?
@@ -29,6 +29,7 @@ import BookSearchCore
                 }
                 if !message.isEmpty{Text(message).font(.caption)}
             }
+            if eligible.isEmpty{Section{ContentUnavailableView("暂无发现书源",systemImage:"safari",description:Text("请在我的 → 书源管理中导入并启用支持发现的书源。"))}}
             if let source=selected{
                 let categories=ExploreCategory.usesScript(source) ? dynamic : ((try? ExploreCategory.categories(source)) ?? [])
                 Section(source.name){
@@ -39,9 +40,12 @@ import BookSearchCore
                 }
             }
         }.navigationTitle("发现")
+            .toolbar{
+                ToolbarItem(placement:.primaryAction){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{Label("搜索书籍",systemImage:"magnifyingglass")}}
+            }
             .onAppear{if selectedID.isEmpty{selectedID=eligible.first?.id ?? ""}}
             .onChange(of:selectedID){_,_ in dynamic=[];message=""}
-            .onChange(of:records){_,_ in work?.cancel();dynamic=[]}
+            .onChange(of:records){_,_ in work?.cancel();dynamic=[];if selected==nil{selectedID=eligible.first?.id ?? ""}}
             .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){Button("允许离线计算"){prepare()}}
             .onDisappear{work?.cancel()}
     }

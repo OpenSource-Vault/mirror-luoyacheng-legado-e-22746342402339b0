@@ -163,7 +163,7 @@ struct SourceJSONFile:FileDocument {
                     Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
                     if kind == .book{Button("导入 JS 书源",systemImage:"doc.text"){scriptImport=true}}
                     Button("网络导入",systemImage:"globe"){networkImport=true}
-                    Button("相册二维码导入",systemImage:"qrcode"){qrImport=true}
+                    Button("二维码导入",systemImage:"qrcode"){qrImport=true}
                     Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
                     Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
                 } label:{Image(systemName:"ellipsis.circle")}
@@ -287,6 +287,7 @@ struct SourceJSONFile:FileDocument {
                     Section("高级") {
                         Button("分组字段编辑"){fieldEditing=true}
                         Button("编辑完整 JSON"){editing=true}
+                        if !(source.fields["loginUi"]?.string ?? "").isEmpty { NavigationLink("登录表单兼容预览"){SourceLoginFormView(source:source)} }
                         if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
                         Text("启用仅表示本地管理状态，不会自动访问网站或执行脚本。").font(.footnote)
                     }
