@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import LocalBookCore
+import SigmaCore
 import StorageCore
 
 @MainActor struct EPUBImportView:View{

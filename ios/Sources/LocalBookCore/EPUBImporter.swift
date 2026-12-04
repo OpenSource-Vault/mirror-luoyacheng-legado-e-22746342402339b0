@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+#if canImport(FoundationXML)
 import FoundationXML
+#endif
 import CoreGraphics
 import ImageIO
 import CryptoKit
@@ -69,7 +71,11 @@ private final class EPUBArchive{
         for entry in archive {
             try Task.checkCancellation()
             count+=1;guard count<=8192 else{throw EPUBError.limit}
-            if entry.type == .directory{continue}
+            if entry.type == .directory{
+                let path=entry.path.hasSuffix("/") ? String(entry.path.dropLast()):entry.path
+                guard Self.valid(path) else{throw EPUBError.path}
+                continue
+            }
             guard entry.type == .file,Self.valid(entry.path),entries[entry.path]==nil else{throw EPUBError.path}
             guard entry.uncompressedSize<=16*1024*1024,entry.uncompressedSize<=64*1024*1024-total else{throw EPUBError.limit}
             total+=entry.uncompressedSize;entries[entry.path]=entry
@@ -127,7 +133,7 @@ public enum EPUBImporter{
               let image=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1400] as CFDictionary)
         else{throw EPUBError.unsupported}
         let output=NSMutableData()
-        guard let dest=CGImageDestinationCreateWithData(output,"public.jpeg" as CFString,1,nil) else{throw EPUBError.unsupported}
+        guard let dest=CGImageDestinationCreateWithData(output as CFMutableData,"public.jpeg" as CFString,1,nil) else{throw EPUBError.unsupported}
         CGImageDestinationAddImage(dest,image,[kCGImageDestinationLossyCompressionQuality:0.82] as CFDictionary)
         guard CGImageDestinationFinalize(dest),output.length<=1024*1024 else{throw EPUBError.limit}
         return output as Data
@@ -140,9 +146,10 @@ public enum EPUBImporter{
         let opf=try XMLTree.parse(zip.read(package,limit:2*1024*1024))
         guard opf.name=="package",let version=opf.attrs["version"],version.hasPrefix("2.") || version.hasPrefix("3."),
               let metadata=opf.all("metadata").first,let manifest=opf.all("manifest").first,let spine=opf.all("spine").first else{throw EPUBError.unsupported}
-        var items:[String:Item]=[:]
+        if metadata.all("meta").contains(where:{$0.attrs["property"]=="rendition:layout" && $0.text=="pre-paginated"}) || spine.children.contains(where:{($0.attrs["properties"] ?? "").contains("rendition:layout-pre-paginated")}) {throw EPUBError.unsupported}
+        var items:[String:Item]=[:],seenIDs=Set<String>()
         for item in manifest.children where item.name=="item"{
-            guard let id=item.attrs["id"],let href=item.attrs["href"],let type=item.attrs["media-type"],items[id]==nil else{throw EPUBError.invalid}
+            guard let id=item.attrs["id"],let href=item.attrs["href"],let type=item.attrs["media-type"],seenIDs.insert(id).inserted else{throw EPUBError.invalid}
             // Remote assets are never retrieved. Non-local manifest items are ignored.
             if let path=try? EPUBArchive.resolve(href,relativeTo:package){items[id]=Item(path:path,type:type,properties:item.attrs["properties"] ?? "")}
         }
@@ -154,6 +161,7 @@ public enum EPUBImporter{
         var labels:[String:String]=[:]
         if let nav=items.values.first(where:{$0.properties.split(separator:" ").contains("nav")}),
            let bytes=try? zip.read(nav.path,limit:512*1024),let raw=String(data:bytes,encoding:.utf8),
+           !raw.uppercased().contains("<!ENTITY"),!raw.uppercased().contains(" SYSTEM "),!raw.uppercased().contains(" PUBLIC "),
            let doc=try? Kanna.HTML(html:raw,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING])){
             for a in doc.css("nav a"){
                 if let href=a["href"],let path=try? EPUBArchive.resolve(href,relativeTo:nav.path),let title=a.text,!title.isEmpty,labels[path]==nil{labels[path]=String(title.prefix(200))}
@@ -188,14 +196,14 @@ public enum EPUBImporter{
         for item in ordered{
             try Task.checkCancellation()
             let raw=try zip.read(item.path,limit:512*1024)
-            guard let html=String(data:raw,encoding:.utf8),!html.contains("\0") else{throw EPUBError.unsupported}
+            guard let html=String(data:raw,encoding:.utf8),!html.contains("\0"),!html.uppercased().contains("<!ENTITY") else{throw EPUBError.unsupported}
             let doc=try Kanna.HTML(html:html,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
             let heading=doc.css("h1,h2,h3,title").first?.text
             let label=String((labels[item.path] ?? heading ?? "第 \(chapters.count+1) 章").prefix(200))
             var images:[String]=[]
             for image in doc.css("img"){
-                if let src=image["src"],let path=try? EPUBArchive.resolve(src,relativeTo:item.path),let key=asset(path){
-                    if !images.contains(key){images.append(key)}
+                if let src=image["src"],let path=try? EPUBArchive.resolve(src,relativeTo:item.path){
+                    if let key=asset(path),!images.contains(key){images.append(key)}
                 }else{skipped+=1}
             }
             var text=try PlainChapterText.fromHTML(html)

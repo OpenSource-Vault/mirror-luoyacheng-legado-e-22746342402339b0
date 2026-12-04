@@ -29,7 +29,7 @@ final class EPUBTests:XCTestCase{
             "OPS/toc.ncx":Data(#"<ncx><navMap><navPoint><navLabel><text>目录名称</text></navLabel><content src="Text/a.xhtml"/></navPoint></navMap></ncx>"#.utf8),
             "OPS/Text/a.xhtml":Data(#"<html><body><p>正文</p><script>BAD</script><img src="../Images/cover.png"/></body></html>"#.utf8)
         ]
-        f["OPS/Images/cover.png"]=Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jvVEAAAAASUVORK5CYII=")!
+        f["OPS/Images/cover.png"]=Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGNssDnBgA0wYRUdtBIAMucBlJBOBUcAAAAASUVORK5CYII=")!
         return f
     }
     func testEPUB3AndImages()throws{
@@ -53,6 +53,17 @@ final class EPUBTests:XCTestCase{
         XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
         f=files();f["META-INF/container.xml"]=Data("<!DOCTYPE x [<!ENTITY y 'x'>]><container/>".utf8)
         XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
+    }
+    func testFixedLayoutAndExternalImages()throws{
+        var f=files()
+        let raw=String(decoding:f["OPS/book.opf"]!,as:UTF8.self).replacingOccurrences(of:"</metadata>",with:"<meta property='rendition:layout'>pre-paginated</meta></metadata>")
+        f["OPS/book.opf"]=Data(raw.utf8)
+        XCTAssertThrowsError(try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file"))
+        f=files()
+        f["OPS/Text/a.xhtml"]=Data(#"<html><body><p>正文</p><img src="https://example.test/image.png"/></body></html>"#.utf8)
+        let value=try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file")
+        XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
+        XCTAssertEqual(value.skippedImages,1)
     }
     func testPersistenceAndCascade()async throws{
         let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")

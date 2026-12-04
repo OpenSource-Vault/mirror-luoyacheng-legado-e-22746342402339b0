@@ -5,3 +5,5 @@ LocalBookCore：16 MiB 文件，解码32 MiB；BOM优先、UTF8/GB18030/Big5顺�
 收尾：普通空白前言并入首章；空白分节尽可能保留到相邻章节，无法满足硬上限时拒绝导入。在线 replaceChapters 拒绝本地书标识，避免级联删除永久正文。新增空白前言测试及目录刷新保护断言，累计115项待 CI。
 ## 0.7.3/0.7.4
 新增 EPUB 2/3 无加密、UTF-8 流式文本导入，32MiB压缩/64MiB声明解压总量、8192条目、单HTML512KiB、CRC及包内相对路径校验，拒绝符号链接、XML DTD/实体声明及 encryption.xml。按 OPF spine 顺序，EPUB3 nav/EPUB2 NCX 文件级目录标签（不支持同文件多锚点分章），读取书名/作者及常见封面。JPEG/PNG/GIF/WebP manifest 图片经 ImageIO 缩略化（1400px、每张1MiB、最多128张/16MiB），不执行书内 JS、不请求外部资源；部分图片可跳过并提示，不支持 SVG/原图/行内排版/复杂表格/原版CSS/脚注/固定版式。书籍、目录、文本和图片原子保存，无网络；复用阅读进度、书签、净化。新增4项测试，累计119项待 CI。未保存原始 EPUB 字节，不能还原原文件；真机与真实 EPUB 仍待验收。
+
+0.7.2 0624a5f [CI 47334197949](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47334197949)：115/115、0 failures、XcodeGen 及完整模拟器构建通过。0.7.4 收尾：明确拒绝 OPF fixed-layout 标记，检查目录路径和重复 manifest ID，外链图片计数不重复；增加 fixed-layout/外链图片测试，累计120项待 CI。ZIPFoundation 使用 MIT 许可证，保留许可文本。
