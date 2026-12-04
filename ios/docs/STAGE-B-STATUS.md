@@ -21,3 +21,6 @@
 
 
 第三批：显式登录授权接入搜索、发现、详情、目录、正文、检测；RootView 共用既有 LoginRegistry；空会话拒绝、同源检查、与退出/保存操作串行；登录正文不复用/写入匿名缓存。现有登录客户端 256KiB 上限仍保留。内联 jsLib 接入三种脚本入口，保留独立 fresh runtime，拒绝远程 URL/map 和 mainJs，不声称上游共享 scope 完整兼容。新增相应测试，未执行。后续独立 mainJs 函数派发、远程库、脚本网络接口、动态登录、规则语义及完整 UI 仍待完成。
+
+
+第四批：独立 MainSourceEngine，支持小说 JS 配置离线提取、保留 mainJs/默认停用、手动 .js 文件或粘贴预览导入；search/explore/getBookInfo/getChapters/getContent 接入搜索、发现、详情目录、正文及检测。独立授权的匿名同源 ScriptNetworkCore 接入，最多6次请求/函数、15秒脚本预算，拒绝登录会话混用，POST 仅在已有授权入口可用；HEAD 当前页面 transport 不支持。现仅小说、普通 URL 分类/章节、基本返回字段，未完整兼容变量写回、远程 jsLib、动态独立分类、登录/事件/批量/段评及媒体/file 源。测试已新增，未执行。B 仍未达到验收，不触发 CI。

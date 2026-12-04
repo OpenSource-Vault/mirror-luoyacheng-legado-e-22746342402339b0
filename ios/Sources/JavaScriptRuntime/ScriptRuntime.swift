@@ -61,7 +61,7 @@ public actor ScriptRuntime {
         running=true
         defer { running=false }
         let bindingData=try JSONEncoder().encode(bindings)
-        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo"]
+        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url"]
         guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
         let task=Task.detached(priority:.userInitiated) {

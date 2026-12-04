@@ -22,6 +22,7 @@ public struct BookDetailPlan:Sendable {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
         request=try StaticPageRequest.validate(SourceRequest(url:hit.bookURL),source:source,permission:permission)
+        if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;return}
         func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
             guard case .object(let fields)=source.fields[key] else { throw SearchFailure.unsupported }
             for key in unsupported where !(fields[key]?.string ?? "").isEmpty { throw SearchFailure.unsupported }
@@ -45,6 +46,7 @@ public struct BookDetailPlan:Sendable {
         return value
     }
     public func parseInfo(_ response:SourceResponse)throws->LibraryRecord {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=RuleEngine()
         func field(_ key:String,_ fallback:String)throws->String {
             guard let rule=info[key] else {return fallback}
@@ -70,6 +72,7 @@ public struct BookDetailPlan:Sendable {
         return LibraryRecord(fields:fields)
     }
     public func parseInfoOnline(_ response:SourceResponse)async throws->LibraryRecord {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=OnlineRuleSession(source:source,permission:permission)
         func field(_ key:String,_ fallback:String)async throws->String {
             guard let rule=info[key] else {return fallback}
@@ -99,6 +102,7 @@ public struct BookDetailPlan:Sendable {
         return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
     }
     public func parseTOC(_ response:SourceResponse,book:LibraryRecord)throws->[ChapterRecord] {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=RuleEngine()
         var list=toc["chapterList"]!,reverse=false
         if list.hasPrefix("-"){reverse=true;list.removeFirst()}else if list.hasPrefix("+"){list.removeFirst()}
@@ -124,6 +128,7 @@ public struct BookDetailPlan:Sendable {
         return output
     }
     public func parseTOCOnline(_ response:SourceResponse,book:LibraryRecord)async throws->[ChapterRecord] {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=OnlineRuleSession(source:source,permission:permission)
         var list=toc["chapterList"]!,reverse=false
         if list.hasPrefix("-"){reverse=true;list.removeFirst()}else if list.hasPrefix("+"){list.removeFirst()}
@@ -163,6 +168,7 @@ public struct BookDetailPlan:Sendable {
         return Self.canonical(url)
     }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
+        if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
         let response=try await transport.fetchPage(request,source:source,permission:permission)
         let book=try await parseInfoOnline(response)
         let tocRequest=try tocRequest(book)

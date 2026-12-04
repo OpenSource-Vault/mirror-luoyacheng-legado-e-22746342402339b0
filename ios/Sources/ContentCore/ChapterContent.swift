@@ -20,7 +20,8 @@ public struct ChapterContentPlan:Sendable {
     public let chapter:ChapterRecord
     public let cacheKey:String
     private let content:String
-    private let bookFields:[String:JSONValue]
+    let bookFields:[String:JSONValue]
+    let nextChapterURL:String?
     private let title:String?
     private let subContent:String?
     private let nextRule:String?
@@ -29,8 +30,11 @@ public struct ChapterContentPlan:Sendable {
         guard source.kind == .book,source.enabled,source.bookType == .text,
               book.isTextBook,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
-              let url=URL(string:chapter.url),case .object(let rules)=source.fields["ruleContent"],
-              let content=rules["content"]?.string,!content.isEmpty else{throw SearchFailure.unsupported}
+              let url=URL(string:chapter.url) else{throw SearchFailure.unsupported}
+        let isMain=MainSourceEngine.isMain(source)
+        let rules:[String:JSONValue]
+        if isMain{guard permission.allowScript else{throw SearchFailure.permission};rules=["content":.string("text")]}else{guard case .object(let fields)=source.fields["ruleContent"] else{throw SearchFailure.unsupported};rules=fields}
+        guard let content=rules["content"]?.string,!content.isEmpty else{throw SearchFailure.unsupported}
         for field in ["webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs"] {
             if let value=rules[field],value != .null,value != .string("") {throw SearchFailure.unsupported}
         }
@@ -40,6 +44,7 @@ public struct ChapterContentPlan:Sendable {
             try OnlineRuleSession.validate(raw,list:false,permission:permission);return raw
         }
         self.source=source;self.chapter=chapter;self.permission=permission;self.content=content;self.bookFields=book.fields
+        nextChapterURL=knownChapters?.first(where:{$0.bookURL==book.id && $0.index==chapter.index+1})?.url
         title=try optional("title");subContent=try optional("subContent")
         nextRule=try optional("nextContentUrl")
         if nextRule != nil {
@@ -51,7 +56,9 @@ public struct ChapterContentPlan:Sendable {
         // Include the complete definition and book/chapter identity to avoid stale
         // reuse after source edits or switches. No raw credentials in filenames.
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
-        let data=try encoder.encode([JSONValue.string("content-v2"),.object(source.fields),.string(book.id),.object(chapter.fields),.array(boundaries.map(\.absoluteString).sorted().map{.string($0)})])
+        var identity:[JSONValue]=[.string("content-v2"),.object(source.fields),.string(book.id),.object(chapter.fields),.array(boundaries.map(\.absoluteString).sorted().map{.string($0)})]
+        if isMain{identity.append(.string("main-v1"));identity.append(nextChapterURL.map{.string($0)} ?? .null)}
+        let data=try encoder.encode(identity)
         cacheKey=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
     }
     static func canonical(_ url:URL)->URL{
@@ -86,6 +93,7 @@ public struct ChapterContentPlan:Sendable {
         return boundaries.contains(next) ? nil:next
     }
     public func parse(_ response:SourceResponse)throws->ChapterContent {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
         guard input.utf8.count<=512*1024 else{throw SearchFailure.limit}
@@ -111,6 +119,7 @@ public struct ChapterContentPlan:Sendable {
         return ChapterContent(title:String((resolvedTitle.isEmpty ? chapter.title:resolvedTitle).prefix(1024)),text:text)
     }
     public func parseOnline(_ response:SourceResponse)async throws->ChapterContent {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
         guard input.utf8.count<=512*1024 else{throw SearchFailure.limit}
@@ -172,6 +181,14 @@ public struct ChapterLoader:Sendable {
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
         if !plan.permission.allowLogin,!refresh,let value=try await cache.read(plan.cacheKey){return value}
+        if MainSourceEngine.isMain(plan.source){
+            let text=try await MainSourceEngine.content(source:plan.source,book:plan.bookFields,chapter:plan.chapter,nextChapterURL:plan.nextChapterURL,permission:plan.permission,transport:transport)
+            let result=ChapterContent(title:plan.chapter.title,text:PlainChapterText.normalize(text))
+            try Task.checkCancellation()
+            guard !result.text.isEmpty else{throw SearchFailure.invalidResponse}
+            if !plan.permission.allowLogin{try await cache.write(result,key:plan.cacheKey)}
+            return result
+        }
         var request=plan.request,visited=Set<URL>(),parts:[String]=[],title=""
         var total=0
         for _ in 0..<8 {

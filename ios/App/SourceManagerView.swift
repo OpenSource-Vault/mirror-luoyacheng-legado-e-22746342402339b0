@@ -42,6 +42,7 @@ struct SourceJSONFile:FileDocument {
     @State private var textImport=false
     @State private var networkImport=false
     @State private var qrImport=false
+    @State private var scriptImport=false
     @State private var collapsed=Set<String>()
     private var discoveryCount:Int { kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").isEmpty}.count }
     private var kindRecords:[SourceDocument] { records.filter{$0.kind==kind} }
@@ -139,6 +140,7 @@ struct SourceJSONFile:FileDocument {
                     Button("导入文件（保留已有）",systemImage:"square.and.arrow.down"){importMode = .keepExisting;importing=true}
                     Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
                     Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
+                    if kind == .book{Button("导入 JS 书源",systemImage:"doc.text"){scriptImport=true}}
                     Button("网络导入",systemImage:"globe"){networkImport=true}
                     Button("相册二维码导入",systemImage:"qrcode"){qrImport=true}
                     Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
@@ -152,6 +154,7 @@ struct SourceJSONFile:FileDocument {
             SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
         }
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in

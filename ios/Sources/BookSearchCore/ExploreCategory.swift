@@ -58,8 +58,10 @@ public struct ExploreCategory:Identifiable,Equatable,Sendable {
         return pairs.compactMap { title,rule in
             let title=title.trimmingCharacters(in:.whitespacesAndNewlines),rule=rule.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !title.isEmpty,title.utf8.count<=256,!rule.isEmpty,rule.utf8.count<=8192,
-                  let base=URL(string:source.url),let origin=HTTPSOrigin(base),
-                  let request=try? StaticRequestRule.compile(rule,key:"",page:1,baseURL:base),origin.allows(request.url) else { return nil }
+                  let base=URL(string:source.url),let origin=HTTPSOrigin(base) else { return nil }
+            // Function-style JS discovery receives a category token as data;
+            // only the separately authorized network bridge may make requests.
+            if !MainSourceEngine.isMain(source){guard let request=try? StaticRequestRule.compile(rule,key:"",page:1,baseURL:base),origin.allows(request.url) else{return nil}}
             let category=ExploreCategory(title:title,rule:rule)
             return seen.insert(category.id).inserted ? category:nil
         }

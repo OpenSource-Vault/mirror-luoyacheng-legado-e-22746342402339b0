@@ -24,6 +24,48 @@ final class StageBTests:XCTestCase{
     func permission(_ source:SourceDocument)throws->SearchPermission{
         SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
     }
+    func testMainSourceInspectionAndDispatch()async throws{
+        let script="""
+        const config={bookSourceUrl:'https://books.example.test',bookSourceName:'JS fixture'};
+        function search(key,page){return [{name:key,bookUrl:'/book'}]}
+        function getBookInfo(book){return {name:book.name+' detail',tocUrl:'/toc'}}
+        function getChapters(book){return [{title:'一',url:'/one'},{title:'二',url:'/two',isPay:true}]}
+        function getContent(chapter,book,nextChapterUrl){return chapter.title+' '+nextChapterUrl}
+        """
+        let imported=try await MainSourceEngine.inspect(script)
+        XCTAssertFalse(imported.enabled)
+        XCTAssertEqual(imported.fields["mainJs"],.string(script))
+        let source=try imported.updating(SourceMetadataPatch(enabled:true))
+        let grant=try permission(source),fixture=TOCFixture(pages:[:])
+        do{_ = try await MainSourceEngine.search(source:source,keyword:"书",permission:grant);XCTFail("no permission")}catch{}
+        let approved=grant.grantingScript(true)
+        let hits=try await MainSourceEngine.search(source:source,keyword:"书",permission:approved,transport:fixture)
+        let hit=try XCTUnwrap(hits.first)
+        let detail=try await BookDetailPlan(source:source,hit:hit,permission:approved).load(using:fixture)
+        XCTAssertEqual(detail.book.title,"书 detail")
+        XCTAssertEqual(detail.chapters.map(\.title),["一","二"])
+        let result=try await MainSourceEngine.content(source:source,book:detail.book.fields,chapter:detail.chapters[0],nextChapterURL:detail.chapters[1].url,permission:approved,transport:fixture)
+        XCTAssertEqual(result,"一 https://books.example.test/two")
+        do{_ = try await MainSourceEngine.content(source:source,book:detail.book.fields,chapter:detail.chapters[1],nextChapterURL:nil,permission:approved,transport:fixture);XCTFail("paid flag")}catch{}
+    }
+    func testMainSourceNetworkPermission()async throws{
+        let script="""
+        const config={bookSourceUrl:'https://books.example.test',bookSourceName:'network fixture'};
+        function search(key,page){return JSON.parse(java.ajax('/search'))}
+        function getChapters(book){return []}
+        function getContent(chapter,book,nextChapterUrl){return ''}
+        """
+        let imported=try await MainSourceEngine.inspect(script)
+        let source=try imported.updating(SourceMetadataPatch(enabled:true))
+        let grant=try permission(source)
+        let fixture=TOCFixture(pages:["/search":#"[{"name":"书","bookUrl":"/book"}]"#])
+        do{_ = try await MainSourceEngine.search(source:source,keyword:"x",permission:grant.grantingScript(true),transport:fixture);XCTFail("no network grant")}catch{}
+        let approved=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let hits=try await MainSourceEngine.search(source:source,keyword:"x",permission:approved,transport:fixture)
+        XCTAssertEqual(hits.map(\.name),["书"])
+        let conflict=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
+        do{_ = try await MainSourceEngine.search(source:source,keyword:"x",permission:conflict,transport:fixture);XCTFail("credential isolation")}catch{}
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

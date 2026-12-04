@@ -25,6 +25,7 @@ import LocalBookCore
     @State private var coverConfirm=false
     @State private var saved=false
     @State private var allowLogin=false
+    @State private var allowScriptNetwork=false
     var body:some View {
         List {
             Section("书籍信息") {
@@ -36,6 +37,7 @@ import LocalBookCore
                 if detail != nil,detail?.book.fields["coverUrl"]?.string != nil,cover==nil {Button("加载同源封面"){coverConfirm=true}.disabled(work != nil)}
             }
             Section {
+                if MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 if work != nil {Button("取消",role:.cancel){work?.cancel()}}
                 else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
@@ -57,14 +59,14 @@ import LocalBookCore
                 }
             }
         }.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许离线 JS 并加载"){load(allowScript:true)}}
+        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许 JS 并加载"){load(allowScript:true)}}
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel()}
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin)
+        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork)
     }
     private func load(allowScript:Bool=false){
         work=Task { @MainActor in

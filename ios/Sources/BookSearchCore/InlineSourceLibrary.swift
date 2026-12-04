@@ -6,8 +6,8 @@ import SigmaCore
 /// Implements the inline branch of upstream SharedJsScope. No remote imports,
 /// shared mutable global scope, or implicit execution at import time.
 public enum InlineSourceLibrary {
-    public static func resolve(_ source:SourceDocument)throws->String{
-        if let main=source.fields["mainJs"],main != .null,main != .string(""){
+    public static func resolve(_ source:SourceDocument,allowMain:Bool=false)throws->String{
+        if !allowMain,let main=source.fields["mainJs"],main != .null,main != .string(""){
             guard let text=main.string,text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw SearchFailure.unsupported}
         }
         guard let raw=source.fields["jsLib"],raw != .null else{return ""}

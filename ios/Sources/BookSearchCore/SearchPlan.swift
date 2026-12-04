@@ -24,11 +24,12 @@ public struct SearchPermission:Sendable {
     public let allowPOST:Bool
     public let allowScript:Bool
     public let allowLogin:Bool
-    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false) {
-        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin
+    public let allowScriptNetwork:Bool
+    public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false,allowScriptNetwork:Bool=false) {
+        self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin;self.allowScriptNetwork=allowScriptNetwork
     }
     public func grantingScript(_ enabled:Bool)->SearchPermission {
-        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin)
+        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork)
     }
     public func allows(_ request:SourceRequest)->Bool {
         origin.allows(request.url) && (request.method == .get || (allowPOST && request.method == .post))
@@ -114,6 +115,7 @@ public struct SearchPlan:Sendable {
     /// Explicit opt-in for whole-script search URL rules. No JS network, files,
     /// credentials or persistent variables; result passes existing request checks.
     public static func prepare(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,allowScript:Bool=false)async throws->SearchPlan {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let permission=permission.grantingScript(allowScript)
         guard let raw=source.fields["searchUrl"]?.string else {throw SearchFailure.unsupported}
         let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
@@ -137,6 +139,7 @@ public struct SearchPlan:Sendable {
         return try SearchPlan(source:source,keyword:"",page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:categories)
     }
     private init(source:SourceDocument,keyword:String,page:Int,permission:SearchPermission,category:ExploreCategory?,resolvedSearch:String?,approvedCategories:[ExploreCategory]?)throws {
+        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard source.kind == .book,source.enabled,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video) else { throw SearchFailure.disabled }
         guard (category != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty),keyword.utf8.count<=512,(1...100).contains(page),
               let base=URL(string:source.url),let origin=HTTPSOrigin(base),

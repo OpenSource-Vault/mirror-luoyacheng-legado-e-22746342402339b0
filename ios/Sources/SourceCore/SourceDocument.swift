@@ -9,6 +9,7 @@ public enum SourceImportError: Error, Equatable { case expectedObjectOrArray, in
 public struct SourceDocument: Identifiable, Equatable, Sendable {
     public let kind: SourceKind
     public let fields: [String: JSONValue]
+    public init(kind:SourceKind,fields:[String:JSONValue]){self.kind=kind;self.fields=fields}
     public var url: String { fields[kind == .book ? "bookSourceUrl" : "sourceUrl"]?.string ?? "" }
     public var name: String { fields[kind == .book ? "bookSourceName" : "sourceName"]?.string ?? url }
     public var id: String { kind.rawValue + ":" + url }

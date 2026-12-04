@@ -81,10 +81,15 @@ public struct SearchCoordinator:Sendable {
                     try Task.checkCancellation()
                     do {
                         guard let permission=permissions[source.id] else {throw SearchFailure.permission}
-                        let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript)
-                        let response=try await transport.fetch(plan)
+                        let hits:[SearchHit]
+                        if MainSourceEngine.isMain(source){
+                            hits=try await MainSourceEngine.search(source:source,keyword:keyword,page:page,permission:permission.grantingScript(allowScript),transport:transport as? any BookPageTransport)
+                        }else{
+                            let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript)
+                            hits=try await plan.parseOnline(await transport.fetch(plan))
+                        }
                         try Task.checkCancellation()
-                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:try await plan.parseOnline(response),error:nil)
+                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:hits,error:nil)
                     }catch is CancellationError{throw CancellationError()}
                     catch{
                         try Task.checkCancellation()

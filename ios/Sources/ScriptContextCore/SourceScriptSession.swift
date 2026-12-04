@@ -17,8 +17,9 @@ public struct SourceScriptContext: Sendable {
     public let nextChapterURL:String?
     public let rssArticle:[String:JSONValue]?
     public let fromBookInfo:Bool
-    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false) {
-        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo
+    public let url:String?
+    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil) {
+        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url
     }
     public var bindings:[String:JSONValue] {
         // Expose a conservative set of metadata; never source login credentials,
@@ -33,7 +34,7 @@ public struct SourceScriptContext: Sendable {
                 "baseUrl":baseURL.map{.string($0.absoluteString)} ?? .null,"src":src,
                 "title":chapter?["title"] ?? .null,"nextChapterUrl":nextChapterURL.map{.string($0)} ?? .null,
                 "rssArticle":rssArticle.map{filtered($0,["title","link","origin","description"])} ?? .null,
-                "fromBookInfo":.bool(fromBookInfo)]
+                "fromBookInfo":.bool(fromBookInfo),"url":url.map{.string($0)} ?? .null]
     }
 }
 public struct ScriptVariables: Codable, Equatable, Sendable {

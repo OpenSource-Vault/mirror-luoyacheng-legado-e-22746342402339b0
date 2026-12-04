@@ -44,6 +44,7 @@ import CryptoKit
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
     @State private var allowLogin=false
+    @State private var allowScriptNetwork=false
     @State private var refresh=false
     @State private var message=""
     @State private var pages:[PageSpan]=[]
@@ -96,6 +97,7 @@ import CryptoKit
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            if let source,MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
             if let source,!(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
             Button("语音朗读",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil || work != nil)
             Button("正文净化",systemImage:"text.badge.checkmark"){cleanupSheet=true}.disabled(work != nil)
@@ -123,8 +125,8 @@ import CryptoKit
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
             Button("加载静态规则"){loadNetwork()}
-            Button("允许离线 JS 并加载"){loadNetwork(allowScript:true)}
-        }message:{Text("仅访问已授权同源、不访问受限章节；JS 按钮允许离线脚本字段，不开放网络桥或文件。")}
+            Button("允许 JS 并加载"){loadNetwork(allowScript:true)}
+        }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
         .task{
             guard !initialized else{return};initialized=true
             preferences=ReadingPreferences.decode(preferenceData)
@@ -157,7 +159,7 @@ import CryptoKit
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin),knownChapters:chapters)
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in

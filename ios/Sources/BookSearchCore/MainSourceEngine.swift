@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SigmaCore
+import SourceCore
+import NetworkCore
+import ScriptContextCore
+import ScriptNetworkCore
+import JavaScriptRuntime
+
+/// The imported program is run only after user authorization, in a fresh
+/// bounded runtime. Network is independently authorized and always anonymous.
+private struct MainSourceTransport:ScriptHTTPTransport {
+    let source:SourceDocument
+    let permission:SearchPermission
+    let transport:any BookPageTransport
+    func send(_ request:SourceRequest)async throws->SourceResponse{
+        let grant=SearchPermission(sourceID:permission.sourceID,origin:permission.origin,allowPOST:permission.allowPOST)
+        return try await transport.fetchPage(request,source:source,permission:grant)
+    }
+}
+public enum MainSourceEngine {
+    public static func isMain(_ source:SourceDocument)->Bool{
+        !(source.fields["mainJs"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+    /// Explicit, offline config inspection. No host utilities or network.
+    public static func inspect(_ script:String)async throws->SourceDocument{
+        guard !script.isEmpty,script.utf8.count<=128*1024,!script.contains("\0") else{throw SearchFailure.limit}
+        let value=try await ScriptRuntime().evaluate("""
+        (() => {
+          const c = typeof config !== 'undefined' ? config : (typeof source !== 'undefined' ? source : null);
+          if (!c || typeof c !== 'object' || Array.isArray(c)) throw Error('Missing config');
+          if (typeof search !== 'function' || typeof getChapters !== 'function' || typeof getContent !== 'function') throw Error('Missing required functions');
+          if (c.exploreUrl && typeof explore !== 'function') throw Error('Missing explore');
+          return c;
+        })()
+        """,library:script)
+        guard case .object(var fields)=value,let name=fields["bookSourceName"]?.string,!name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              let raw=fields["bookSourceUrl"]?.string,let url=URL(string:raw),HTTPSOrigin(url) != nil else{throw SearchFailure.invalidResponse}
+        guard fields["bookSourceType"] == nil || fields["bookSourceType"] == .integer(0) else{throw SearchFailure.unsupported}
+        for key in ["ruleSearch","ruleExplore","ruleBookInfo","ruleToc","ruleContent","ruleReview"]{fields.removeValue(forKey:key)}
+        if case .array=fields["exploreUrl"]{fields["exploreUrl"] = .string(String(decoding:try JSONEncoder().encode(fields["exploreUrl"]!),as:UTF8.self))}
+        fields["mainJs"] = .string(script)
+        fields["enabled"] = .bool(false)
+        return SourceDocument(kind:.book,fields:fields)
+    }
+    private static func execute(_ expression:String,source:SourceDocument,permission:SearchPermission,context:SourceScriptContext,transport:(any BookPageTransport)?)async throws->JSONValue{
+        guard permission.allowScript,source.kind == .book,source.bookType == .text,source.enabled,source.id==permission.sourceID,
+              let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
+              let script=source.fields["mainJs"]?.string,isMain(source) else{throw SearchFailure.permission}
+        let library=try InlineSourceLibrary.resolve(source,allowMain:true)+"\n;\n"+script
+        let network:SourceScriptNetwork?
+        if permission.allowScriptNetwork{
+            guard let transport,!permission.allowLogin else{throw SearchFailure.permission}
+            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:permission.allowPOST,maxRequests:6),transport:MainSourceTransport(source:source,permission:permission,transport:transport),baseURL:context.baseURL ?? base)
+        }else{network=nil}
+        // Legacy scripts may declare source as their config. The host bindings
+        // are metadata only; no cookie/cache platform objects are injected.
+        return try await SourceScriptSession(sourceID:source.id).evaluate(expression,context:context,library:library,limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
+    }
+    private static func normalized(_ value:JSONValue)throws->JSONValue{
+        if let text=value.string,let parsed=try? JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)){return parsed}
+        return value
+    }
+    private static func address(_ raw:String?,base:URL,permission:SearchPermission)->URL?{
+        guard let raw,!raw.isEmpty,raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{return nil}
+        return url
+    }
+    public static func search(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil,transport:(any BookPageTransport)?=nil)async throws->[SearchHit]{
+        guard let base=URL(string:source.url),(1...100).contains(page),keyword.utf8.count<=512 else{throw SearchFailure.limit}
+        if let category{
+            guard source.discoveryEnabled,try ExploreCategory.categories(source).contains(category) else{throw SearchFailure.permission}
+        }else{guard !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw SearchFailure.invalidResponse}}
+        let context=SourceScriptContext(key:keyword,page:page,source:source.fields,baseURL:base,url:category?.rule)
+        let value=try await execute(category == nil ? "search(key,page)":"explore(url,page)",source:source,permission:permission,context:context,transport:transport)
+        guard case .array(let rows)=try normalized(value),rows.count<=200 else{throw SearchFailure.invalidResponse}
+        var result:[SearchHit]=[],seen=Set<String>()
+        for row in rows{
+            guard case .object(let fields)=row,let name=fields["name"]?.string,!name.isEmpty,let url=address(fields["bookUrl"]?.string,base:base,permission:permission) else{continue}
+            func field(_ key:String)->String{String((fields[key]?.string ?? "").prefix(4096))}
+            let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:String(name.prefix(512)),author:field("author"),bookURL:url,coverURL:address(fields["coverUrl"]?.string,base:base,permission:permission),intro:field("intro"),kind:field("kind"),lastChapter:field("latestChapterTitle"),wordCount:field("wordCount"))
+            if seen.insert(hit.id).inserted{result.append(hit)}
+        }
+        return result
+    }
+    public static func detail(source:SourceDocument,hit:SearchHit,permission:SearchPermission,transport:any BookPageTransport)async throws->BookDetail{
+        guard hit.sourceID==source.id,permission.origin.allows(hit.bookURL) else{throw SearchFailure.permission}
+        var fields:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"tocUrl":.string(hit.bookURL.absoluteString),"origin":.string(source.url),"originName":.string(source.name),"name":.string(hit.name),"author":.string(hit.author),"intro":.string(hit.intro),"kind":.string(hit.kind),"latestChapterTitle":.string(hit.lastChapter),"wordCount":.string(hit.wordCount)]
+        if let cover=hit.coverURL{fields["coverUrl"] = .string(cover.absoluteString)}
+        let info=try await execute("typeof getBookInfo === 'function' ? getBookInfo(book) : null",source:source,permission:permission,context:SourceScriptContext(book:fields,source:source.fields,baseURL:hit.bookURL),transport:transport)
+        if info != .null{
+            guard case .object(let values)=try normalized(info) else{throw SearchFailure.invalidResponse}
+            for key in ["name","author","intro","kind","latestChapterTitle","wordCount"]{
+                if let value=values[key]?.string{fields[key] = .string(String(value.prefix(4096)))}
+            }
+            for key in ["tocUrl","coverUrl"]{
+                if let raw=values[key]?.string,!raw.isEmpty{
+                    guard let url=address(raw,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission}
+                    fields[key] = .string(url.absoluteString)
+                }
+            }
+        }
+        guard let tocURL=address(fields["tocUrl"]?.string,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission}
+        let value=try await execute("getChapters(book)",source:source,permission:permission,context:SourceScriptContext(book:fields,source:source.fields,baseURL:tocURL),transport:transport)
+        guard case .array(let rows)=try normalized(value),rows.count<=5000 else{throw SearchFailure.invalidResponse}
+        var chapters:[ChapterRecord]=[],seen=Set<String>()
+        for row in rows{
+            guard case .object(let v)=row,let title=v["title"]?.string,!title.isEmpty,let url=address(v["url"]?.string,base:tocURL,permission:permission),seen.insert(url.absoluteString).inserted else{continue}
+            func flag(_ key:String)->JSONValue{.bool(v[key] == .bool(true) || v[key] == .integer(1) || v[key] == .string("true"))}
+            chapters.append(ChapterRecord(fields:["title":.string(String(title.prefix(1024))),"url":.string(url.absoluteString),"bookUrl":.string(hit.bookURL.absoluteString),"index":.integer(Int64(chapters.count)),"isVolume":flag("isVolume"),"isVip":flag("isVip"),"isPay":flag("isPay")]))
+        }
+        guard !chapters.isEmpty else{throw SearchFailure.invalidResponse}
+        fields["totalChapterNum"] = .integer(Int64(chapters.count))
+        return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
+    }
+    public static func content(source:SourceDocument,book:[String:JSONValue],chapter:ChapterRecord,nextChapterURL:String?,permission:SearchPermission,transport:any BookPageTransport)async throws->String{
+        guard chapter.fields["isPay"] != .bool(true),chapter.fields["isVip"] != .bool(true),let raw=book["bookUrl"]?.string,raw==chapter.bookURL,book["origin"]?.string==source.url,
+              let url=URL(string:chapter.url),permission.origin.allows(url) else{throw SearchFailure.permission}
+        let result=try await execute("getContent(chapter,book,nextChapterUrl)",source:source,permission:permission,context:SourceScriptContext(book:book,chapter:chapter.fields,source:source.fields,baseURL:url,nextChapterURL:nextChapterURL),transport:transport)
+        guard let text=result.string,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        return text
+    }
+}

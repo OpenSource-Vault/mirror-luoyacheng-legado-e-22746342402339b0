@@ -14,7 +14,7 @@ public struct SourceChecker:Sendable {
     public init(transport:any BookSearchTransport & BookPageTransport){self.transport=transport}
     public func check(source:SourceDocument,keyword:String,permission:SearchPermission,includeDetail:Bool,allowScript:Bool=false)async throws->SourceCheckResult {
         let hits:[SearchHit]
-        do{let plan=try await SearchPlan.prepare(source:source,keyword:keyword,permission:permission,allowScript:allowScript);hits=try await plan.parseOnline(await transport.fetch(plan))}
+        do{if MainSourceEngine.isMain(source){hits=try await MainSourceEngine.search(source:source,keyword:keyword,permission:permission.grantingScript(allowScript),transport:transport)}else{let plan=try await SearchPlan.prepare(source:source,keyword:keyword,permission:permission,allowScript:allowScript);hits=try await plan.parseOnline(await transport.fetch(plan))}}
         catch is CancellationError{throw CancellationError()}
         catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchFailed,count:0,chapters:0)}
         try Task.checkCancellation()

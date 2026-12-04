@@ -71,11 +71,13 @@ import BookSearchCore
     @State private var confirm=false
     @State private var allowPOST=false
     @State private var allowLogin=false
+    @State private var allowScriptNetwork=false
     @State private var message=""
     var body:some View {
         List{
             Section{
                 Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
+                if MainSourceEngine.isMain(source){Toggle("允许独立 JS 源访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil);Text("独立 JS 源需要执行脚本；网络默认关闭，不使用登录 Cookie。").font(.caption)}
                 if !(source.fields["loginUrl"]?.string ?? "").isEmpty{Toggle("使用此来源的手动登录会话",isOn:$allowLogin).disabled(work != nil)}
                 Stepper("页码 \(page)",value:$page,in:1...100).disabled(work != nil)
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
@@ -88,19 +90,23 @@ import BookSearchCore
                 }
             }
         }.navigationTitle(category.title)
-        .confirmationDialog("访问此可信书源分类？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
+        .confirmationDialog("访问此可信书源分类？",isPresented:$confirm,titleVisibility:.visible){Button(MainSourceEngine.isMain(source) ? "允许 JS 并加载":"加载"){load()}}
         .onDisappear{work?.cancel()}
     }
     private func load(){
-        let current=page,post=allowPOST,login=allowLogin
+        let current=page,post=allowPOST,login=allowLogin,network=allowScriptNetwork
         work=Task{@MainActor in
             defer{work=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login)
-                let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
-                let response=try await transport.fetch(plan)
-                hits=try await plan.parseOnline(response);message="第 \(current) 页 · \(hits.count) 条结果"
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login,allowScriptNetwork:network)
+                if MainSourceEngine.isMain(source){
+                    hits=try await MainSourceEngine.search(source:source,keyword:"",page:current,permission:permission.grantingScript(true),category:category,transport:transport)
+                }else{
+                    let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
+                    hits=try await plan.parseOnline(await transport.fetch(plan))
+                }
+                message="第 \(current) 页 · \(hits.count) 条结果"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
     }
