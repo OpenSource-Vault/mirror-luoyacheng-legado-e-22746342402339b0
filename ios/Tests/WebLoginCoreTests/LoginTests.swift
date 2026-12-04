@@ -75,6 +75,13 @@ final class LoginTests:XCTestCase {
         do { _=try await client.perform(SourceRequest(url:URL(string:"https://other.test")!));XCTFail("expected denial") }
         catch NetworkError.invalidURL {}
     }
+    func testImportedRatePolicy() throws {
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","loginUrl":"/login","concurrentRate":"1/1500"}"#.utf8))[0]
+        let value=try LoginPolicy(source:source)
+        XCTAssertEqual(value.rate?.count,1)
+        XCTAssertEqual(value.rate?.milliseconds,1500)
+        XCTAssertEqual(try policy().rate?.count,2)
+    }
     @MainActor func testContentRuleCompilation() async throws {
         let p=try policy(),identifier="reader-test-"+UUID().uuidString
         let json=try p.contentRules()

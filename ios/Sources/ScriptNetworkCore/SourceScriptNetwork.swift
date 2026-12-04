@@ -13,22 +13,15 @@ public enum ScriptNetworkError:Error { case denied,quota,invalid,timeout }
 /// Host grants exact HTTPS origins, never a wildcard. No grants by default.
 /// This is not a DNS/IP firewall; the host must grant only trusted public origins.
 public struct ScriptNetworkPolicy: Sendable {
-    private let origins:Set<String>
+    private let origins:Set<HTTPSOrigin>
     public let allowPOST:Bool
     public let maxRequests:Int
     public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6) {
-        origins=Set(approvedOrigins.compactMap(Self.origin))
+        origins=Set(approvedOrigins.compactMap{HTTPSOrigin($0)})
         self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests))
     }
-    private static func origin(_ url:URL)->String? {
-        guard url.scheme?.lowercased()=="https",let host=url.host?.lowercased(),
-              host.contains("."),!host.hasSuffix("."),!host.hasSuffix(".local"),!host.hasSuffix(".localhost"),
-              !host.contains(":"),!host.split(separator:".").allSatisfy({ $0.allSatisfy(\.isNumber) }),
-              url.user==nil,url.password==nil else { return nil }
-        return "\(host):\(url.port ?? 443)"
-    }
     public func allows(_ request:SourceRequest)->Bool {
-        guard let origin=Self.origin(request.url),origins.contains(origin) else { return false }
+        guard let origin=HTTPSOrigin(request.url),origins.contains(origin) else { return false }
         return request.method != .post || allowPOST
     }
 }

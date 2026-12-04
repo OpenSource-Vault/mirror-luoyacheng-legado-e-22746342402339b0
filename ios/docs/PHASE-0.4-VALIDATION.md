@@ -25,3 +25,5 @@
 
 ## 0.4.5/0.4.6 初始实现
 WebLoginCore：严格同源 HTTPS 手动登录、独立 nonPersistent WKWebView、导航/下载/弹窗限制、内容规则、固定隔离世界 HTML 提取、Cookie 显式同步至源绑定 HTTP 客户端及可选 Keychain。新增 7 项测试，累计 63 项待 CI。Keychain 真机、真实网站、实际内容拦截和网页运行尚未验收；不声称 WebKit 是网络防火墙。默认不执行来源脚本，java.webView/getCookie、跨域登录、JS 共享作用域、完整 Android 差分尚未完成。来源必须由用户确认可信；无 DNS/IP 防火墙，不支持不可信网站。Cookie 仅允许 exact host/secure，持久化只保存未过期非会话 Cookie；本地清除不代表服务端注销。脚本变量与网络客户端还未接自动书源流程。
+
+补充安全收尾：脚本网络及登录统一 HTTPSOrigin（默认 443、精确 DNS 主机，不支持非默认端口），登录客户端按源 concurrentRate 或默认 2/1000；关闭 WebView 保留拦截规则并尝试载入空白页，不声称立即终止 WebKit 进程。渲染 HTML 提取独立模块及实际离线 WebKit DOM 动态内容测试、限流来源解析、统一来源策略三项新增用例，累计 66 项。首轮 63 项 Swift 测试步骤已通过，模拟器编译需实际完整 CI 验证。

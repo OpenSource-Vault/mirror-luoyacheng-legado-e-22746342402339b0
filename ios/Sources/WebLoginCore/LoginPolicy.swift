@@ -21,10 +21,11 @@ public struct LoginPolicy:Sendable {
     public let sourceID:String
     public let origin:HTTPSOrigin
     public let loginURL:URL
-    public init(sourceID:String,sourceURL:URL,loginURL:URL)throws {
+    public let rate:RatePolicy?
+    public init(sourceID:String,sourceURL:URL,loginURL:URL,rate:RatePolicy?=nil)throws {
         guard !sourceID.isEmpty,sourceID.utf8.count<=8192,!sourceID.contains("\0"),
               let origin=HTTPSOrigin(sourceURL),origin.allows(loginURL) else { throw WebLoginError.denied }
-        self.sourceID=sourceID;self.origin=origin;self.loginURL=loginURL
+        self.sourceID=sourceID;self.origin=origin;self.loginURL=loginURL;self.rate=rate ?? RatePolicy(rule:"2/1000")
     }
     public init(source:SourceDocument)throws {
         guard let base=URL(string:source.url),let raw=source.fields["loginUrl"]?.string,
@@ -32,7 +33,7 @@ public struct LoginPolicy:Sendable {
               !raw.lowercased().contains("@js:"),!raw.lowercased().contains("<js>"),
               !raw.contains(","),!raw.contains(where:{$0.isWhitespace || $0.isNewline || $0=="\0"}),
               let url=URL(string:raw,relativeTo:base)?.absoluteURL else { throw WebLoginError.invalidURL }
-        try self.init(sourceID:source.id,sourceURL:base,loginURL:url)
+        try self.init(sourceID:source.id,sourceURL:base,loginURL:url,rate:RatePolicy(rule:source.fields["concurrentRate"]?.string))
     }
     public var vaultID:String { "web-login:\(sourceID.utf8.count):\(sourceID):\(origin.host)" }
     /// Top-level and frame navigations must remain on the approved origin.

@@ -39,8 +39,10 @@ import NetworkCore
                     else { continuation.resume(throwing:error ?? WebLoginError.ruleCompilation) }
                 }
             }
-            try Task.checkCancellation()
-            guard !closed else { throw WebLoginError.closed }
+            if closed || Task.isCancelled {
+                WKContentRuleListStore.default().removeContentRuleList(forIdentifier:ruleID) { _ in }
+                throw WebLoginError.closed
+            }
             webView.configuration.userContentController.add(compiled)
             let cookies=try await registry.cookies(for:policy)
             for cookie in cookies {
@@ -59,12 +61,8 @@ import NetworkCore
         let current=generation
         guard !closed,ready,!webView.isLoading,policy.permits(webView.url,hasTargetFrame:true) else { throw WebLoginError.notReady }
         // Fixed bundled expression in isolated content world. No caller-provided JS.
-        let value=try await webView.evaluateJavaScript("""
-        (() => { const html=document.documentElement?.outerHTML ?? "";
-          return html.length <= 524288 ? html : null; })()
-        """,in:nil,contentWorld:.defaultClient)
+        let html=try await RenderedHTMLExtractor.extract(from:webView)
         guard !closed,ready,current==generation,policy.permits(webView.url,hasTargetFrame:true) else { throw WebLoginError.notReady }
-        guard let html=value as? String,html.utf8.count<=512*1024 else { throw WebLoginError.limit }
         return html
     }
     public func saveLogin(persist:Bool) async throws {
@@ -81,13 +79,19 @@ import NetworkCore
         guard !closed else { return }
         closed=true;generation+=1;ready=false;loading=false
         webView.stopLoading()
-        webView.navigationDelegate=nil;webView.uiDelegate=nil
-        webView.configuration.userContentController.removeAllContentRuleLists()
+        // Keep delegates and content rules attached until the view is released.
+        // Replace the page with a blank document, instead of removing restrictions
+        // while its script could still run.
+        webView.loadHTMLString("",baseURL:nil)
         WKContentRuleListStore.default().removeContentRuleList(forIdentifier:ruleID) { _ in }
         status="会话已关闭"
     }
     public func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
-        guard !closed,policy.permits(navigationAction.request.url,hasTargetFrame:navigationAction.targetFrame != nil),
+        if closed {
+            decisionHandler(navigationAction.targetFrame?.isMainFrame==true && navigationAction.request.url?.absoluteString=="about:blank" ? .allow : .cancel)
+            return
+        }
+        guard policy.permits(navigationAction.request.url,hasTargetFrame:navigationAction.targetFrame != nil),
               !navigationAction.shouldPerformDownload else {
             status="已阻止未授权的导航或下载";decisionHandler(.cancel);return
         }
@@ -95,12 +99,16 @@ import NetworkCore
         decisionHandler(.allow)
     }
     public func webView(_ webView:WKWebView,decidePolicyFor navigationResponse:WKNavigationResponse,decisionHandler:@escaping (WKNavigationResponsePolicy)->Void) {
-        decisionHandler(!closed && policy.permits(navigationResponse.response.url,hasTargetFrame:true) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+        if closed {
+            decisionHandler(navigationResponse.isForMainFrame && navigationResponse.response.url?.absoluteString=="about:blank" ? .allow : .cancel)
+            return
+        }
+        decisionHandler(policy.permits(navigationResponse.response.url,hasTargetFrame:true) && navigationResponse.canShowMIMEType ? .allow : .cancel)
     }
-    public func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) { generation+=1;ready=false;loading=true;status="网页加载中" }
-    public func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { loading=false;ready = !closed && policy.permits(webView.url,hasTargetFrame:true);status=ready ? "网页已加载，请确认网站状态" : "网页来源不受支持" }
-    public func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { ready=false;loading=false;status="网页加载失败" }
+    public func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) { guard !closed else { return };generation+=1;ready=false;loading=true;status="网页加载中" }
+    public func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { guard !closed else { return };loading=false;ready = !closed && policy.permits(webView.url,hasTargetFrame:true);status=ready ? "网页已加载，请确认网站状态" : "网页来源不受支持" }
+    public func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { guard !closed else { return };ready=false;loading=false;status="网页加载失败" }
     public func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { ready=false;loading=false;status="网页加载失败或导航被阻止" }
-    public func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { generation+=1;ready=false;loading=false;status="网页进程已结束，请重新打开" }
+    public func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { guard !closed else { return };generation+=1;ready=false;loading=false;status="网页进程已结束，请重新打开" }
     public func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? { nil }
 }

@@ -36,7 +36,7 @@ import WebLoginCore
                 }
             }
         }.navigationTitle("书源登录").navigationBarTitleDisplayMode(.inline)
-        .onDisappear { session?.close() }
+        .onDisappear { session?.close();session=nil;approved=false }
         .alert("书源登录",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})) { Button("确定"){error=nil} } message:{Text(error ?? "")}
     }
 }

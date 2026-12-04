@@ -9,12 +9,12 @@ public actor LoginRegistry {
     private var clients:[String:SourceHTTPClient]=[:]
     private var busy:Set<String>=[]
     public init(vault:any CookieVault) { self.vault=vault }
-    public func client(for policy:LoginPolicy,rate:RatePolicy?=nil) async throws->SourceHTTPClient {
+    public func client(for policy:LoginPolicy) async throws->SourceHTTPClient {
         let id=policy.vaultID
         guard !busy.contains(id) else { throw WebLoginError.notReady }
         if let client=clients[id] { return client }
         busy.insert(id);defer{busy.remove(id)}
-        let client=SourceHTTPClient(rate:rate,cookiesEnabled:true,maxConcurrent:2,maxBytes:256*1024,loginOrigin:policy.origin)
+        let client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:2,maxBytes:256*1024,loginOrigin:policy.origin)
         if let data=try vault.load(sourceID:id) {
             guard data.count<=256*1024 else { throw WebLoginError.cookieQuota }
             try await client.replaceLoginCookies(policy.validatedCookies(CookieSnapshot.decode(data)))

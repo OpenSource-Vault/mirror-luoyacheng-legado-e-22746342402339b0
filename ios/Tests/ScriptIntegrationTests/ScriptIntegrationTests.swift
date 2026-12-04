@@ -35,6 +35,15 @@ final class ScriptIntegrationTests:XCTestCase {
         let isolated=try await other.evaluate("java.get('x')",context:context)
         XCTAssertEqual(after,.string("chapter"));XCTAssertEqual(isolated,.string(""))
     }
+    func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
+        for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {
+            let url=try XCTUnwrap(URL(string:raw))
+            let policy=ScriptNetworkPolicy(approvedOrigins:[url])
+            XCTAssertFalse(policy.allows(SourceRequest(url:url)),raw)
+        }
+        let policy=ScriptNetworkPolicy(approvedOrigins:[base])
+        XCTAssertTrue(policy.allows(SourceRequest(url:URL(string:"https://example.test:443/a")!)))
+    }
     func testNetworkDefaultDisabled() async throws {
         let fixture=Fixture()
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(),transport:fixture,baseURL:base)

@@ -17,3 +17,5 @@
 安全决策：保留 TLS 正常校验，不模仿原版 unsafeSSL；拒绝跨域及非 HTTPS 登录、宽泛域 Cookie、脚本读取登录 Cookie、任意文件/进程访问。网络域名授权不防 DNS rebinding，真实不可信书源默认关闭。网页本身的 JS 与内容规则不是系统级隔离；不允许来源自动打开登录页。
 
 参考：Android AnalyzeRule.kt、AnalyzeUrl.kt、JsExtensions.kt、BaseSource.kt；Apple WKWebView、WKHTTPCookieStore、WKWebsiteDataStore、WKContentWorld；WebKit Content Blockers。
+
+收尾加固：统一 HTTPSOrigin、拒绝非默认 HTTPS 端口（保守兼容选择）、默认登录限流、关闭时保留 WebKit 拦截、提取器独立并添加本地动态 DOM 测试。网页内容规则并非进程级安全边界，且不保证所有网络路径被覆盖。仍需可信源授权与真实设备实测。
