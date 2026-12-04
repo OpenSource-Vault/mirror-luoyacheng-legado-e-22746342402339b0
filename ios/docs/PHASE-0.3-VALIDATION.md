@@ -1,0 +1,14 @@
+# 0.3.0 规则引擎初始实现与门禁
+
+基准：Android main @ 8b87c5a；核对 AnalyzeRule.kt、AnalyzeByJSoup.kt、AnalyzeByXPath.kt、AnalyzeByJSonPath.kt、AnalyzeByRegex.kt、RuleAnalyzer.kt、AnalyzeUrl.kt。原版 %% 交错以第一组非空结果长度为准；|| 选择第一组非空；&& 合并。此阶段只支持受限离线求值，不能宣称完整书源兼容。
+
+- CSS 基础选择器、text/html/outerHtml/属性和基础 class/id/tag 链式规则。
+- XPath 1.0 libxml2；与原版 JXDocument 扩展不同。
+- JSONPath 根、字段、数组索引、负索引、通配符、简单括号键；递归、过滤、切片、联合及复杂转义待补。
+- Regex 匹配与 ## 替换；原版分组对象、首次匹配替换、多级正则待补，NSRegularExpression 无可保证的硬超时，不接在线自动执行。
+- 单一组合操作符 &&、||、%%；混合优先级与组合跨模式、节点类型保存待补。
+- 仅 {{key}} / {{page}} 静态 URL 替换，原版 POST/编码选项、JS 动态 URL 待补。
+- 固定 HTML/JSON 测试为合成输入，不是 Android/iOS 实际差分；后续运行 Android 基准形成 golden fixtures。
+- XML 禁止 DTD 与外部网络；输入上限 2 MiB，规则 8 KiB，结果 10000；解析内部资源与执行时间仍需要加固。
+- 依赖 Kanna 6.0.0 MIT，使用 SwiftPM 精确版本。核实许可并附第三方声明。
+- [ ] 全量 CI；[ ] iOS 编译及调试页真机；[ ] 原版差分；[ ] 完整兼容清单；[ ] 0.2 剩余真实登录/Keychain/重定向与真机验证。未全部完成不得进入 0.4。

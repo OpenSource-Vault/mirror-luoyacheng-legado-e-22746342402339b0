@@ -5,7 +5,7 @@
 | 5 种书源类型及字段 | data/entities/BookSource.kt | JSON 导入及 SQLite 保存，未执行 |
 | 订阅规则 | data/entities/RssSource.kt; model/rss | JSON 导入及 SQLite 保存，未执行 |
 | 书源搜索/发现/详情/目录/正文 | model/webBook | 待移植 |
-| 组合规则、JS、动态 URL | model/analyzeRule; help/JsExtensions | 待移植 |
+| 组合规则、JS、动态 URL | model/analyzeRule; help/JsExtensions | 初始离线 CSS/XPath/JSONPath/Regex 与组合规则、静态 URL；JS 待移植，差分待验收 |
 | 书架/分组/书签/记录 | data/entities; ui/book | Book/Chapter SQLite 保存、读取、目录事务与级联删除；UI、分组与书签待移植 |
 | 本地 TXT/EPUB、替换、字典 | model/localBook; ui/replace; ui/dict | 待移植 |
 | 阅读/排版/仿真/滚动/段评 | model/ReadBook.kt; data/entities/rule/ReviewRule.kt | 待移植；原版未实现项另标 |

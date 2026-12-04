@@ -16,6 +16,8 @@ targets:
         product: SourceCore
       - package: ReaderCorePackages
         product: StorageCore
+      - package: ReaderCorePackages
+        product: RuleEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.opensourcevault.legado.reader
@@ -25,8 +27,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: 0.2.1
-        CURRENT_PROJECT_VERSION: 3
+        MARKETING_VERSION: 0.3.0
+        CURRENT_PROJECT_VERSION: 4
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
