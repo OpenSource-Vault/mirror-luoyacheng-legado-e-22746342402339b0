@@ -59,10 +59,10 @@ import SigmaCore
                 }.disabled(work != nil)
                 Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
-                Toggle("允许 JS 计算搜索地址",isOn:$allowScript).disabled(work != nil)
+                Toggle("允许离线 JS 搜索规则",isOn:$allowScript).disabled(work != nil)
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
-                Text("仅访问你明确选择的同源 HTTPS 网站；不使用登录 Cookie，不自动请求封面。JS 开关仅允许离线计算搜索地址，不开放脚本网络或文件权限；列表字段仍为静态规则。").font(.caption).foregroundStyle(.secondary)
+                Text("仅访问你明确选择的同源 HTTPS 网站；不使用登录 Cookie，不自动请求封面。JS 开关允许离线计算搜索地址及整段脚本字段，不开放脚本网络、文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
             }
             if total>0 {
                 Section("搜索进度") {

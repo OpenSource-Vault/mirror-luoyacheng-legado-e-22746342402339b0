@@ -120,8 +120,9 @@ import CryptoKit
         }.navigationTitle("目录与书签").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}}}
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
-            Button("加载"){loadNetwork()}
-        }message:{Text("仅使用已支持的同源静态规则，不访问付费章节，不执行脚本。")}
+            Button("加载静态规则"){loadNetwork()}
+            Button("允许离线 JS 并加载"){loadNetwork(allowScript:true)}
+        }message:{Text("仅访问已授权同源、不访问受限章节；JS 按钮允许离线脚本字段，不开放网络桥或文件。")}
         .task{
             guard !initialized else{return};initialized=true
             preferences=ReadingPreferences.decode(preferenceData)
@@ -152,9 +153,9 @@ import CryptoKit
         .onChange(of:scheme){_,_ in rebuild()}
         .onDisappear{work?.cancel()}
     }
-    private func plan()throws->ChapterContentPlan{
+    private func plan(allowScript:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),knownChapters:chapters)
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
@@ -167,7 +168,7 @@ import CryptoKit
                 }else if let chapter,let saved=try await repository.offlineChapter(bookID:book.id,url:chapter.url){
                     cached=ChapterContent(title:saved.title,text:saved.text)
                 }else if source != nil{
-                    let plan=try plan()
+                    let plan=try plan(allowScript:true)
                     cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
                 }else{cached=nil}
                 try Task.checkCancellation()
@@ -177,12 +178,12 @@ import CryptoKit
             }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
         }
     }
-    private func loadNetwork(){
+    private func loadNetwork(allowScript:Bool=false){
         let force=refresh
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(),refresh:force)
+                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript),refresh:force)
                 try Task.checkCancellation()
                 originalContent=loaded
                 message="";applyCleanup()

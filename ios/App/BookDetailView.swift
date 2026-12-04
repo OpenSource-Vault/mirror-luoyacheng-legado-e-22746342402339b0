@@ -55,20 +55,20 @@ import LocalBookCore
                 }
             }
         }.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载"){load()}}
+        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许离线 JS 并加载"){load(allowScript:true)}}
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel()}
     }
-    private func permission()throws->SearchPermission {
+    private func permission(allowScript:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:source.id,origin:origin)
+        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript)
     }
-    private func load(){
+    private func load(allowScript:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
             do {
-                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission())
+                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript))
                 let loaded=try await plan.load(using:transport)
                 detail=loaded;cover=nil;switchIndex=nil
                 if let old=switchFrom {

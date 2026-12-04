@@ -78,7 +78,7 @@ public struct SearchCoordinator:Sendable {
                         let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript)
                         let response=try await transport.fetch(plan)
                         try Task.checkCancellation()
-                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:try plan.parse(response),error:nil)
+                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:try await plan.parseOnline(response),error:nil)
                     }catch is CancellationError{throw CancellationError()}
                     catch{
                         try Task.checkCancellation()

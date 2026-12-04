@@ -20,6 +20,7 @@ public struct ChapterContentPlan:Sendable {
     public let chapter:ChapterRecord
     public let cacheKey:String
     private let content:String
+    private let bookFields:[String:JSONValue]
     private let title:String?
     private let subContent:String?
     private let nextRule:String?
@@ -33,12 +34,12 @@ public struct ChapterContentPlan:Sendable {
         for field in ["webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs"] {
             if let value=rules[field],value != .null,value != .string("") {throw SearchFailure.unsupported}
         }
-        try OnlineSelector.validate(content,list:false)
+        try OnlineRuleSession.validate(content,list:false,permission:permission)
         func optional(_ key:String)throws->String?{
             guard let raw=rules[key]?.string,!raw.isEmpty else{return nil}
-            try OnlineSelector.validate(raw,list:false);return raw
+            try OnlineRuleSession.validate(raw,list:false,permission:permission);return raw
         }
-        self.source=source;self.chapter=chapter;self.permission=permission;self.content=content
+        self.source=source;self.chapter=chapter;self.permission=permission;self.content=content;self.bookFields=book.fields
         title=try optional("title");subContent=try optional("subContent")
         nextRule=try optional("nextContentUrl")
         if nextRule != nil {
@@ -72,6 +73,18 @@ public struct ChapterContentPlan:Sendable {
         let next=Self.canonical(url)
         return boundaries.contains(next) ? nil:next
     }
+    public func nextPageOnline(_ response:SourceResponse)async throws->URL?{
+        guard let nextRule else{return nil}
+        guard permission.origin.allows(response.url),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let raw=try response.text()
+        guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
+        let links=try await OnlineRuleSession(source:source,permission:permission).strings(nextRule,in:raw,baseURL:response.url,book:bookFields,chapter:chapter.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        guard links.count<=1 else{throw SearchFailure.unsupported}
+        guard let link=links.first else{return nil}
+        guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+        let next=Self.canonical(url)
+        return boundaries.contains(next) ? nil:next
+    }
     public func parse(_ response:SourceResponse)throws->ChapterContent {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
@@ -95,6 +108,32 @@ public struct ChapterContentPlan:Sendable {
         }
         guard !text.isEmpty,text.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let resolvedTitle=try title.map{try extract($0)} ?? chapter.title
+        return ChapterContent(title:String((resolvedTitle.isEmpty ? chapter.title:resolvedTitle).prefix(1024)),text:text)
+    }
+    public func parseOnline(_ response:SourceResponse)async throws->ChapterContent {
+        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let input=try response.text()
+        guard input.utf8.count<=512*1024 else{throw SearchFailure.limit}
+        let engine=OnlineRuleSession(source:source,permission:permission)
+        func extract(_ rule:String)async throws->String {
+            try Task.checkCancellation()
+            let result=try await engine.strings(rule,in:input,baseURL:response.url,book:bookFields,chapter:chapter.fields).joined(separator:"\n\n")
+            guard result.utf8.count<=512*1024 else{throw SearchFailure.limit}
+            // Only explicit HTML field output is treated as markup. Plain JSON
+            // and text field results remain literal text.
+            if rule.lowercased().hasSuffix("@html") || rule.lowercased().hasSuffix("@outerhtml") {
+                return try PlainChapterText.fromHTML(result)
+            }
+            return PlainChapterText.normalize(result)
+        }
+        var text=try await extract(content)
+        if let subContent{
+            let extra=try await extract(subContent)
+            if !extra.isEmpty{text += "\n\n"+extra}
+        }
+        guard !text.isEmpty,text.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let resolvedTitle:String
+        if let title{resolvedTitle=try await extract(title)}else{resolvedTitle=chapter.title}
         return ChapterContent(title:String((resolvedTitle.isEmpty ? chapter.title:resolvedTitle).prefix(1024)),text:text)
     }
 }
@@ -143,13 +182,13 @@ public struct ChapterLoader:Sendable {
             guard !plan.isOtherChapter(response.url) else{throw SearchFailure.invalidResponse}
             let actual=ChapterContentPlan.canonical(response.url)
             if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
-            let value=try plan.parse(response)
+            let value=try await plan.parseOnline(response)
             if parts.isEmpty{title=value.title}
             guard !parts.contains(value.text) else{throw SearchFailure.invalidResponse}
             total+=value.text.utf8.count+2
             guard total<=512*1024 else{throw SearchFailure.limit}
             parts.append(value.text)
-            guard let next=try plan.nextPage(response) else{
+            guard let next=try await plan.nextPageOnline(response) else{
                 let result=ChapterContent(title:title,text:parts.joined(separator:"\n\n"))
                 try Task.checkCancellation()
                 try await cache.write(result,key:plan.cacheKey)

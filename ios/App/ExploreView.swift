@@ -98,7 +98,7 @@ import BookSearchCore
                 let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post)
                 let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:allowScript)
                 let response=try await transport.fetch(plan)
-                hits=try plan.parse(response);message="第 \(current) 页 · \(hits.count) 条结果"
+                hits=try await plan.parseOnline(response);message="第 \(current) 页 · \(hits.count) 条结果"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
     }

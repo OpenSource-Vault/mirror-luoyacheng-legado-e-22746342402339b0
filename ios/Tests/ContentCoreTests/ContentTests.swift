@@ -14,11 +14,11 @@ private actor ContentFixture:BookPageTransport {
     func requests()->Int{count}
 }
 final class ContentTests:XCTestCase{
-    private func plan(rule:[String:String]=["content":"$.body","title":"$.title"],chapterURL:String="https://example.test/chapter",paid:Bool=false)throws->ChapterContentPlan{
+    private func plan(rule:[String:String]=["content":"$.body","title":"$.title"],chapterURL:String="https://example.test/chapter",paid:Bool=false,allowScript:Bool=false)throws->ChapterContentPlan{
         let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","ruleContent":rule]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(chapterURL),"title":.string("旧标题"),"index":.integer(0),"isPay":.bool(paid)])
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))))
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url)))),allowScript:allowScript))
     }
     func testJSON()throws{
         let plan=try plan()
@@ -36,6 +36,15 @@ final class ContentTests:XCTestCase{
         XCTAssertThrowsError(try plan(rule:["content":"$.body","nextContentUrl":"$.next"]))
         XCTAssertThrowsError(try plan(chapterURL:"https://other.test/chapter"))
         XCTAssertThrowsError(try plan(paid:true))
+    }
+    func testAuthorizedScriptContent()async throws{
+        let rules=["content":"@js:JSON.parse(result).body","title":"@js:JSON.parse(result).title"]
+        XCTAssertThrowsError(try plan(rule:rules))
+        XCTAssertThrowsError(try plan(rule:rules,paid:true,allowScript:true))
+        let plan=try plan(rule:rules,allowScript:true)
+        let response=SourceResponse(data:Data(#"{"body":"第一段\n第二段","title":"新标题"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let result=try await plan.parseOnline(response)
+        XCTAssertEqual(result,ChapterContent(title:"新标题",text:"第一段\n\n第二段"))
     }
     func testCacheReuseAndClear()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -46,6 +46,21 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(try plan.parse(response).map(\.name),["书"])
         XCTAssertThrowsError(try OnlineSelector.validate("$.name||@js:result",list:false))
     }
+    func testScriptSearchDetailAndTOC()async throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://books.example.test","searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"@js:JSON.parse(result).books","name":"@js:JSON.parse(result).name","bookUrl":"@js:JSON.parse(result).url"},"ruleBookInfo":{"name":"@js:JSON.parse(result).name","tocUrl":"@js:JSON.parse(result).toc"},"ruleToc":{"chapterList":"@js:JSON.parse(result).chapters","chapterName":"@js:JSON.parse(result).name","chapterUrl":"@js:JSON.parse(result).url","isPay":"@js:JSON.parse(result).paid","nextTocUrl":"@js:JSON.parse(result).next || null"}}"#.utf8))[0]
+        let grant=try permission(source)
+        XCTAssertThrowsError(try SearchPlan(source:source,keyword:"x",permission:grant))
+        let plan=try await SearchPlan.prepare(source:source,keyword:"x",permission:grant,allowScript:true)
+        let fixture=TOCFixture(pages:["/search":#"{"books":[{"name":"书","url":"/book"}]}"#,"/book":#"{"name":"详情","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1","paid":false}],"next":"/toc2"}"#,"/toc2":#"{"chapters":[{"name":"二","url":"/2","paid":true}]}"#])
+        let response=try await fixture.fetchPage(plan.request,source:source,permission:plan.permission)
+        let hits=try await plan.parseOnline(response)
+        let hit=try XCTUnwrap(hits.first)
+        XCTAssertThrowsError(try BookDetailPlan(source:source,hit:hit,permission:grant))
+        let detail=try await BookDetailPlan(source:source,hit:hit,permission:plan.permission).load(using:fixture)
+        XCTAssertEqual(detail.book.title,"详情")
+        XCTAssertEqual(detail.chapters.map(\.title),["一","二"])
+        XCTAssertEqual(detail.chapters.last?.fields["isPay"],.bool(true))
+    }
     func detail(_ source:SourceDocument)throws->BookDetailPlan{
         let grant=try permission(source),plan=try SearchPlan(source:source,keyword:"x",permission:grant)
         let hit=try XCTUnwrap(plan.parse(SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)).first)

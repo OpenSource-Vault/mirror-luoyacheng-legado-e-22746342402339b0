@@ -41,8 +41,26 @@ struct SourceJSONFile:FileDocument {
     @State private var importMode:SourceImportMode = .keepExisting
     @State private var textImport=false
     @State private var networkImport=false
+    @State private var qrImport=false
+    @State private var collapsed=Set<String>()
+    private var discoveryCount:Int { kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").isEmpty}.count }
     private var kindRecords:[SourceDocument] { records.filter{$0.kind==kind} }
     private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records) }
+    private struct DisplayGroup:Identifiable {
+        let id:String
+        let title:String
+        let records:[SourceDocument]
+    }
+    private var displayGroups:[DisplayGroup] {
+        let grouped=Dictionary(grouping:visible){source -> String in
+            if case .named(let name)=group{return "group:"+name}
+            return source.groups.first.map{"group:"+$0} ?? "ungrouped"
+        }
+        return grouped.keys.sorted{a,b in
+            if a=="ungrouped"{return false};if b=="ungrouped"{return true}
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }.map{key in DisplayGroup(id:key,title:key=="ungrouped" ? "未分组":String(key.dropFirst(6)),records:grouped[key] ?? [])}
+    }
     private var targets:Set<String> { selecting ? selection : Set(visible.map(\.id)) }
     private var title:String { kind == .book ? "书源管理" : "订阅源管理" }
 
@@ -54,7 +72,7 @@ struct SourceJSONFile:FileDocument {
                     Button { importMode = .keepExisting;importing=true } label:{Label("本地导入",systemImage:"doc.badge.plus").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
                 }
                 HStack { Label("已启用",systemImage:"checkmark.circle.fill");Spacer();Text("\(kindRecords.filter{$0.enabled}.count)") }
-                if kind == .book { HStack { Label("支持发现（已启用）",systemImage:"safari");Spacer();Text("\(kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields[\"exploreUrl\"]?.string ?? \"\").isEmpty}.count)") } }
+                if kind == .book { HStack { Label("支持发现（已启用）",systemImage:"safari");Spacer();Text("\(discoveryCount)") } }
             }
             Section {
                 Picker("分组",selection:$group) {
@@ -94,26 +112,26 @@ struct SourceJSONFile:FileDocument {
                     }.disabled(selection.isEmpty || busy)
                 }
             }
-            Section("\(visible.count) 条结果") {
-                if visible.isEmpty { Text("没有符合条件的来源").foregroundStyle(.secondary) }
-                ForEach(visible) { source in
-                    if selecting {
-                        Button {
-                            if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
-                        } label:{
-                            HStack { Image(systemName:selection.contains(source.id) ? "checkmark.circle.fill" : "circle");sourceLabel(source) }
-                        }.buttonStyle(.plain)
-                    } else {
-                        NavigationLink {
-                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
-                        } label:{sourceLabel(source)}
-                        .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
+            if visible.isEmpty{
+                Section{Text("没有符合条件的来源").foregroundStyle(.secondary)}
+            }
+            ForEach(displayGroups){bucket in
+                Section{
+                    if !collapsed.contains(bucket.id){
+                        ForEach(bucket.records){source in sourceRow(source)}
                     }
+                }header:{
+                    Button{
+                        if collapsed.contains(bucket.id){collapsed.remove(bucket.id)}else{collapsed.insert(bucket.id)}
+                    }label:{
+                        HStack{Image(systemName:collapsed.contains(bucket.id) ? "chevron.right":"chevron.down");Text(bucket.title);Text("\(bucket.records.count)").foregroundStyle(.secondary);Spacer()}
+                    }.buttonStyle(.plain)
                 }
             }
         }
         .searchable(text:$keyword,prompt:"名称、地址或分组")
-        .navigationTitle(title)
+        .navigationTitle(title+"（\(kindRecords.count)）")
+        .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
                 Menu {
@@ -122,6 +140,7 @@ struct SourceJSONFile:FileDocument {
                     Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
                     Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
                     Button("网络导入",systemImage:"globe"){networkImport=true}
+                    Button("相册二维码导入",systemImage:"qrcode"){qrImport=true}
                     Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
                     Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
                 } label:{Image(systemName:"ellipsis.circle")}
@@ -133,6 +152,7 @@ struct SourceJSONFile:FileDocument {
             SourceJSONEditor(kind:kind,original:target.original,repository:repository){records=$0}
         }
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
             let mode=importMode
@@ -164,6 +184,20 @@ struct SourceJSONFile:FileDocument {
         .alert("来源管理",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})) {
             Button("确定"){status=nil}
         } message:{Text(status ?? "")}
+    }
+    @ViewBuilder private func sourceRow(_ source:SourceDocument)->some View {
+                    if selecting {
+                        Button {
+                            if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
+                        } label:{
+                            HStack { Image(systemName:selection.contains(source.id) ? "checkmark.circle.fill" : "circle");sourceLabel(source) }
+                        }.buttonStyle(.plain)
+                    } else {
+                        NavigationLink {
+                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
+                        } label:{sourceLabel(source)}
+                        .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
+                    }
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {

@@ -8,6 +8,7 @@ import NetworkCore
 /// HTTPS origin, no cookies, auth headers, script execution or cross-origin redirects.
 @MainActor struct NetworkSourceImportView:View {
     let repository:SourceRepository
+    var initialAddress:String=""
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var address=""
@@ -41,6 +42,7 @@ import NetworkCore
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
                 .alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving).onDisappear{work?.cancel()}
+            .task{if address.isEmpty{address=initialAddress}}
     }
     private func load(){
         let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)
