@@ -31,7 +31,7 @@ struct RootView: View {
             NavigationStack { BookSearchView(records:sources,repository:repository,transport:searchTransport) }
                 .tabItem { Label("发现", systemImage: "safari") }
             NavigationStack {
-                SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
+                FeedReaderView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
             }.tabItem { Label("订阅", systemImage: "newspaper") }
             NavigationStack {
                 List {
@@ -46,7 +46,7 @@ struct RootView: View {
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
                     Section("缓存") { Button("清除正文缓存",role:.destructive){clearCacheConfirm=true} }
-                    Section("关于") { LabeledContent("阅读", value: "0.8.6 · 视频与多媒体开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.9.2 · 订阅阅读开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

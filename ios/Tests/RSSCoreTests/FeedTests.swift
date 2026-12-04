@@ -1,0 +1,57 @@
+import XCTest
+import Foundation
+import RSSCore
+import SigmaCore
+import SourceCore
+import NetworkCore
+import StorageCore
+final class FeedTests:XCTestCase{
+    private func source(_ raw:String = #"{"sourceUrl":"https://example.test/feed.xml","sourceName":"订阅"}"#)throws->SourceDocument{try SourceCodec.decode(Data(raw.utf8))[0]}
+    private func parse(_ plan:FeedPlan,_ text:String)throws->[FeedArticle]{
+        try plan.parse(SourceResponse(data:Data(text.utf8),url:plan.request.url,status:200,contentType:"application/xml",charset:nil))
+    }
+    func testRSSAndStableIdentity()throws{
+        let plan=try FeedPlan(source:source())
+        let raw="<rss version='2.0'><channel><item><guid>1</guid><title>标题</title><description><![CDATA[<p>正文</p><script>BAD</script>]]></description><link>/article</link></item></channel></rss>"
+        let values=try parse(plan,raw)
+        XCTAssertEqual(values.count,1);XCTAssertEqual(values[0].body,"正文")
+        XCTAssertEqual(values[0].link,"https://example.test/article")
+        XCTAssertEqual(try parse(plan,raw.replacingOccurrences(of:"标题",with:"新标题"))[0].id,values[0].id)
+    }
+    func testAtomAndExternalLinks()throws{
+        let plan=try FeedPlan(source:source())
+        let raw="<feed xmlns='http://www.w3.org/2005/Atom'><entry><id>abc</id><title>Atom</title><link rel='self' href='/api'/><link href='https://another.test/story'/><summary>摘要</summary><content type='xhtml'><div xmlns='http://www.w3.org/1999/xhtml'><p>正文</p><script>BAD</script></div></content></entry></feed>"
+        let values=try parse(plan,raw)
+        XCTAssertEqual(values.first?.body,"正文");XCTAssertEqual(values.first?.link,"https://another.test/story")
+        XCTAssertNil(FeedArticle.externalURL("javascript:alert(1)"))
+    }
+    func testStaticAndRejection()throws{
+        let plan=try FeedPlan(source:source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"$.items[*]","ruleTitle":"$.title","ruleLink":"$.link","ruleDescription":"$.body"}"#))
+        XCTAssertEqual(try parse(plan,#"{"items":[{"title":"标题","link":"/one","body":"内容"}]}"#).first?.body,"内容")
+        XCTAssertThrowsError(try FeedPlan(source:source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"@js:result"}"#)))
+        let standard=try FeedPlan(source:source())
+        XCTAssertThrowsError(try parse(standard,"<!DOCTYPE rss [<!ENTITY x 'x'>]><rss/>"))
+        XCTAssertThrowsError(try parse(standard,"<html/>"))
+    }
+    func testPersistenceFavoritesAndSourceDeletion()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let src=try source(),plan=try FeedPlan(source:src)
+        _=try store.merge([src])
+        let one=try parse(plan,"<rss><channel><item><guid>1</guid><title>第一篇</title></item></channel></rss>")
+        try store.mergeFeed(expected:src,incoming:one)
+        try store.setFeedState(sourceID:src.id,id:one[0].id,read:true,favorite:true)
+        let changed=try parse(plan,"<rss><channel><item><guid>1</guid><title>新标题</title></item></channel></rss>")
+        try store.mergeFeed(expected:src,incoming:changed)
+        XCTAssertEqual(try store.feedArticles().first?.title,"新标题")
+        XCTAssertEqual(try store.feedArticles().first?.isRead,true)
+        try store.mergeFeed(expected:src,incoming:[])
+        XCTAssertEqual(try store.feedArticles().first?.favorite,true)
+        try store.clearFeed(sourceID:src.id)
+        XCTAssertEqual(try store.feedArticles().count,1)
+        _=try store.deleteSources(ids:[src.id])
+        XCTAssertTrue(try store.feedArticles().isEmpty)
+        XCTAssertThrowsError(try store.mergeFeed(expected:src,incoming:one))
+    }
+}

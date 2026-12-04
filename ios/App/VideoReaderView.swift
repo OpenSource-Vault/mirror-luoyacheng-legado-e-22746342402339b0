@@ -101,7 +101,7 @@ import VideoCore
         task=Task{@MainActor in
             defer{task=nil}
             var temporary:URL?
-            defer{if let temporary{try? FileManager.default.removeItem(at:temporary)}}
+            defer{if let temporary{player.replaceCurrentItem(with:nil);try? FileManager.default.removeItem(at:temporary)}}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
@@ -118,7 +118,8 @@ import VideoCore
                 let hash=VideoPlan.digest(bytes)
                 let offset=priorDigest==hash ? min(Double(prior),max(0,duration-0.05)):0
                 player.replaceCurrentItem(with:AVPlayerItem(asset:asset))
-                player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
+                await player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
+                try Task.checkCancellation()
                 file=url;temporary=nil;digest=hash;seconds=offset;restored=nil;message="加载完成，请点击播放"
             }catch is CancellationError{message="已取消"}catch{message="视频加载失败或格式不支持"}
         }

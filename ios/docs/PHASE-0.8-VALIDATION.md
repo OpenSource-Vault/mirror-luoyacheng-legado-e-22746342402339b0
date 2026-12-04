@@ -13,3 +13,4 @@
 
 ## 0.8.5/0.8.6
 视频类型4静态搜索/详情/目录；同源完整 MP4/MOV MIME，24MiB，保守 ISO BMFF 结构检查、拒绝已知引用电影、外部 data reference、碎片及部分容器。不是完整媒体安全验证；AVFoundation 实际解码检查。临时本地文件播放，离开页面删除，异常终止可能残留于系统临时目录；不直接把远程 URL 交给播放器。原生播放、暂停、速度、目录、摘要绑定秒数位置，离开前台暂停。普通网络512KiB、音频8MiB限制保留。SRT/VTT 字幕、LRC 歌词、JSON 定时评论（start/end 秒数及 text，end 可省略）本地 UTF-8 导入，256KiB/2000条，纯文本同时最多6条；不支持原版弹幕接口、滚动动画、字幕样式、跨章节持久化或网络字幕。新增4项测试，累计136项待 CI。真实站点、视频解码/播放、音频/TTS、完整原版规则、真机待验收。
+0.8.6 e1df0d6 [CI 47347208116](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47347208116)：136/136、XcodeGen通过，模拟器编译失败：VideoReaderView 121 seek 调用缺 await。已补 await、取消检查及临时资源释放，随0.9.2重新验收。

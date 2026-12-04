@@ -125,6 +125,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "PRAGMA journal_mode=WAL")
         try execute(db, "PRAGMA foreign_keys=ON")
         try execute(db, "CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS rss_articles (source_id TEXT PRIMARY KEY NOT NULL REFERENCES sources(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
@@ -451,6 +452,71 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    private func feedRows(_ db:OpaquePointer,sourceID:String)throws->[FeedArticle]{
+        try statement(db,"SELECT payload FROM rss_articles WHERE source_id=?"){stmt in
+            try bindText(db,stmt,1,sourceID)
+            return try readRecords(db,stmt,as:[FeedArticle].self).first ?? []
+        }
+    }
+    private func writeFeed(_ db:OpaquePointer,sourceID:String,articles:[FeedArticle])throws{
+        let size=try JSONEncoder().encode(articles).count
+        let used=try statement(db,"SELECT COALESCE(SUM(length(payload)),0) FROM rss_articles WHERE source_id<>?"){stmt in
+            try bindText(db,stmt,1,sourceID)
+            guard sqlite3_step(stmt)==SQLITE_ROW else{throw failure(db)}
+            return sqlite3_column_int64(stmt,0)
+        }
+        guard size<=8*1024*1024,used+Int64(size)<=32*1024*1024 else{throw StorageError("RSS storage limit")}
+        try statement(db,"INSERT INTO rss_articles(source_id,payload) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET payload=excluded.payload"){stmt in
+            try bindText(db,stmt,1,sourceID);try bindRecord(db,stmt,2,articles)
+            guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+        }
+    }
+    public func feedArticles()throws->[FeedArticle]{
+        try withDatabase{db in try statement(db,"SELECT payload FROM rss_articles ORDER BY source_id"){stmt in
+            try readRecords(db,stmt,as:[FeedArticle].self).flatMap{$0}
+        }}
+    }
+    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{
+        guard expected.kind == .rss,expected.enabled,incoming.count<=200,
+              incoming.allSatisfy({$0.sourceID==expected.id && $0.valid}),Set(incoming.map(\.id)).count==incoming.count else{throw StorageError("Invalid RSS articles")}
+        try withDatabase{db in try transaction(db){
+            try Task.checkCancellation()
+            guard try read(db).contains(expected) else{throw SourceEditError.conflict}
+            let old=try feedRows(db,sourceID:expected.id)
+            let lookup=Dictionary(uniqueKeysWithValues:old.map{($0.id,$0)})
+            var merged=incoming.map{article -> FeedArticle in
+                var item=article
+                item.isRead=lookup[item.id]?.isRead ?? false;item.favorite=lookup[item.id]?.favorite ?? false
+                return item
+            }
+            let ids=Set(merged.map(\.id))
+            merged+=old.filter{$0.favorite && !ids.contains($0.id)}
+            guard merged.count<=400 else{throw StorageError("RSS favorite limit")}
+            try writeFeed(db,sourceID:expected.id,articles:merged)
+        }}
+    }
+    public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{
+        try withDatabase{db in try transaction(db){
+            var articles=try feedRows(db,sourceID:sourceID)
+            guard let i=articles.firstIndex(where:{$0.id==id}) else{throw SourceEditError.missing}
+            if let read{articles[i].isRead=read}
+            if let favorite{articles[i].favorite=favorite}
+            guard articles.filter(\.favorite).count<=200 else{throw StorageError("RSS favorite limit")}
+            try writeFeed(db,sourceID:sourceID,articles:articles)
+        }}
+    }
+    public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{
+        try withDatabase{db in try transaction(db){
+            let articles=try feedRows(db,sourceID:sourceID)
+            if keepFavorites,!articles.filter(\.favorite).isEmpty{
+                try writeFeed(db,sourceID:sourceID,articles:articles.filter(\.favorite))
+            }else{
+                try statement(db,"DELETE FROM rss_articles WHERE source_id=?"){stmt in
+                    try bindText(db,stmt,1,sourceID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                }
+            }
+        }}
+    }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_books ORDER BY id") { stmt in
@@ -539,6 +605,10 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
+    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{try store.mergeFeed(expected:expected,incoming:incoming)}
+    public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}
+    public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{try store.clearFeed(sourceID:sourceID,keepFavorites:keepFavorites)}
     public func offlineJob(bookID:String)throws->OfflineJob?{try store.offlineJob(bookID:bookID)}
     public func offlineJobs()throws->[OfflineJob]{try store.offlineJobs()}
     public func setOfflineJob(_ job:OfflineJob)throws{try store.setOfflineJob(job)}

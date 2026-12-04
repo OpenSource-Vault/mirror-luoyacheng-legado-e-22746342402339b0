@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
+import CryptoKit
+import SigmaCore
+import SourceCore
+import NetworkCore
+import BookSearchCore
+import RuleEngine
+import ContentCore
+
+public struct FeedPlan:Sendable{
+    public let source:SourceDocument
+    public let permission:SearchPermission
+    public let request:SourceRequest
+    private let rules:[String:String]
+    public init(source:SourceDocument)throws{
+        guard source.kind == .rss,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
+        // No dynamic listing, login, injected script or web view execution.
+        for name in ["ruleNextPage","loginUrl","loginCheckJs","injectJs","preloadJs","startHtml","startJs","shouldOverrideUrlLoading"]{
+            if let value=source.fields[name],value != .null,value != .string(""){throw SearchFailure.unsupported}
+        }
+        var rules:[String:String]=[:]
+        for name in ["ruleArticles","ruleTitle","ruleDescription","ruleLink","rulePubDate","ruleContent"]{
+            if let value=source.fields[name]?.string,!value.isEmpty{
+                try OnlineSelector.validate(value,list:name=="ruleArticles");rules[name]=value
+            }
+        }
+        if rules["ruleArticles"] != nil, rules["ruleTitle"]==nil{throw SearchFailure.unsupported}
+        if rules["ruleArticles"]==nil,!rules.isEmpty{throw SearchFailure.unsupported}
+        var endpoint=url
+        if let sort=source.fields["sortUrl"]?.string,!sort.isEmpty{
+            guard source.fields["singleUrl"] == .bool(true),!sort.contains("{{"),!sort.contains(","),!sort.contains("\n"),
+                  let selected=URL(string:sort,relativeTo:url)?.absoluteURL,origin.allows(selected) else{throw SearchFailure.unsupported}
+            endpoint=selected
+        }
+        self.source=source;self.rules=rules
+        permission=SearchPermission(sourceID:source.id,origin:origin)
+        request=try StaticPageRequest.validate(SourceRequest(url:endpoint),source:source,permission:permission)
+    }
+    public func parse(_ response:SourceResponse)throws->[FeedArticle]{
+        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let text=try response.text()
+        guard text.utf8.count<=512*1024,!text.contains("\0") else{throw SearchFailure.limit}
+        let upper=text.uppercased()
+        guard !upper.contains("<!DOCTYPE"),!upper.contains("<!ENTITY") else{throw SearchFailure.unsupported}
+        var entries:[RawEntry]=[]
+        if let list=rules["ruleArticles"]{
+            let engine=RuleEngine(),nodes=try engine.elements(list,in:text)
+            guard nodes.count<=200 else{throw SearchFailure.limit}
+            for node in nodes{
+                try Task.checkCancellation()
+                guard node.utf8.count<=128*1024 else{throw SearchFailure.limit}
+                func field(_ key:String)throws->String{
+                    guard let rule=rules[key] else{return ""}
+                    return try engine.strings(rule,in:node).joined(separator:"\n")
+                }
+                let content=try field("ruleContent")
+                entries.append(RawEntry(title:try field("ruleTitle"),body:content.isEmpty ? try field("ruleDescription"):content,link:try field("ruleLink"),date:try field("rulePubDate")))
+            }
+        }else{
+            // The HTTP decoder already converted the declared encoding. Remove
+            // only the leading XML declaration before reparsing UTF-8.
+            var xml=text
+            if xml.hasPrefix("\u{FEFF}"){xml.removeFirst()}
+            if xml.hasPrefix("<?xml"),let end=xml.range(of:"?>"){xml=String(xml[end.upperBound...])}
+            let parser=XMLParser(data:Data(xml.utf8)),delegate=FeedXML()
+            parser.shouldResolveExternalEntities=false;parser.shouldProcessNamespaces=true
+            parser.delegate=delegate
+            guard parser.parse(),!delegate.invalid,delegate.recognized else{throw SearchFailure.invalidResponse}
+            entries=delegate.entries
+        }
+        var seen=Set<String>(),result:[FeedArticle]=[]
+        func plain(_ raw:String)throws->String{
+            if raw.contains("<"),raw.contains(">"){return try PlainChapterText.fromHTML(raw)}
+            return PlainChapterText.normalize(raw)
+        }
+        for item in entries{
+            try Task.checkCancellation()
+            let title=String(try plain(item.title).prefix(512))
+            let body=String(try plain(item.body).prefix(16000))
+            let link=URL(string:item.link.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:response.url)?.absoluteURL
+                .absoluteString
+            let safeLink=item.link.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? nil:link.flatMap{FeedArticle.externalURL($0)?.absoluteString}
+            guard !title.isEmpty || !body.isEmpty else{continue}
+            let identity=item.guid.isEmpty ? (safeLink ?? title+"\n"+body):item.guid
+            let id=SHA256.hash(data:Data((source.id+"\n"+identity).utf8)).map{String(format:"%02x",$0)}.joined()
+            let article=FeedArticle(id:id,sourceID:source.id,title:title.isEmpty ? "无标题":title,body:body,link:safeLink,dateLabel:String(item.date.prefix(200)))
+            guard article.valid else{throw SearchFailure.limit}
+            if seen.insert(id).inserted{result.append(article)}
+        }
+        return result
+    }
+    public func load(using transport:any BookPageTransport)async throws->[FeedArticle]{
+        let response=try await transport.fetchPage(request,source:source,permission:permission)
+        try Task.checkCancellation()
+        return try parse(response)
+    }
+}
+private struct RawEntry{
+    var title="",body="",link="",date="",guid=""
+}
+private final class FeedXML:NSObject,XMLParserDelegate{
+    var recognized=false,invalid=false
+    var entries:[RawEntry]=[]
+    private var stack:[String]=[]
+    private var count=0
+    private var entry:RawEntry?
+    private var depth=0
+    private var field:String?
+    private var value=""
+    private var hidden=0
+    private var preferredBody=false
+    func parser(_ parser:XMLParser,didStartElement elementName:String,namespaceURI:String?,qualifiedName:String?,attributes attrs:[String:String]){
+        count+=1
+        guard count<=30000,stack.count<64 else{invalid=true;parser.abortParsing();return}
+        let name=elementName.lowercased()
+        stack.append(name)
+        if stack.count==1{recognized=(name=="rss" || name=="feed");if !recognized{invalid=true;parser.abortParsing()}}
+        if entry==nil,(stack==["rss","channel","item"] || stack==["feed","entry"]){
+            entry=RawEntry();depth=stack.count;preferredBody=false;return
+        }
+        guard entry != nil else{return}
+        if hidden>0{hidden+=1;return}
+        if ["script","style","iframe","object"].contains(name){hidden=1;return}
+        if stack.count==depth+1{
+            if name=="link",let href=attrs["href"]{
+                if (attrs["rel"] ?? "alternate")=="alternate",entry?.link.isEmpty==true{entry?.link=href}
+                return
+            }
+            if ["title","description","summary","content","encoded","link","guid","id","pubdate","published","updated"].contains(name){field=name;value=""}
+        }else if field != nil,["p","div","br","li"].contains(name){value+="\n"}
+    }
+    func parser(_ parser:XMLParser,foundCharacters string:String){
+        if field != nil,hidden==0{
+            value+=string
+            if value.utf8.count>256*1024{invalid=true;parser.abortParsing()}
+        }
+    }
+    func parser(_ parser:XMLParser,foundCDATA CDATABlock:Data){
+        if let string=String(data:CDATABlock,encoding:.utf8){self.parser(parser,foundCharacters:string)}
+        else{invalid=true;parser.abortParsing()}
+    }
+    func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?){
+        defer{if !stack.isEmpty{stack.removeLast()}}
+        if hidden>0{hidden-=1;return}
+        if entry != nil,stack.count==depth+1,field==elementName.lowercased(){
+            let text=value.trimmingCharacters(in:.whitespacesAndNewlines)
+            switch field{
+            case "title":entry?.title=text
+            case "content","encoded":if !text.isEmpty{entry?.body=text;preferredBody=true}
+            case "description","summary":if !preferredBody{entry?.body=text}
+            case "link":if entry?.link.isEmpty==true{entry?.link=text}
+            case "guid","id":entry?.guid=text
+            case "pubdate","published":entry?.date=text
+            case "updated":if entry?.date.isEmpty==true{entry?.date=text}
+            default:break
+            }
+            field=nil;value=""
+        }
+        if stack.count==depth,let item=entry{
+            entries.append(item);entry=nil;field=nil
+            if entries.count>200{invalid=true;parser.abortParsing()}
+        }
+    }
+}
