@@ -30,6 +30,20 @@ final class ComicTests:XCTestCase{
         XCTAssertFalse(try ComicImage.thumbnail(png).isEmpty)
         XCTAssertThrowsError(try ComicImage.thumbnail(Data("<svg/>".utf8)))
     }
+    func testComicSearchDetailIdentity()throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","bookSourceType":2,"searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"},"ruleBookInfo":{"name":"$.name","tocUrl":"$.toc"},"ruleToc":{"chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"}}"#.utf8))[0]
+        let permission=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
+        let search=try SearchPlan(source:source,keyword:"漫画",permission:permission)
+        let response=SourceResponse(data:Data(#"{"books":[{"name":"漫画","url":"/book"}]}"#.utf8),url:search.request.url,status:200,contentType:"application/json",charset:nil)
+        let hit=try XCTUnwrap(search.parse(response).first)
+        let detail=try BookDetailPlan(source:source,hit:hit,permission:permission)
+        let info=SourceResponse(data:Data(#"{"name":"漫画","toc":"/toc"}"#.utf8),url:detail.request.url,status:200,contentType:"application/json",charset:nil)
+        let book=try detail.parseInfo(info)
+        XCTAssertTrue(book.isComic)
+        let toc=try detail.tocRequest(book)
+        let chapters=try detail.parseTOC(SourceResponse(data:Data(#"{"chapters":[{"name":"第一话","url":"/chapter"}]}"#.utf8),url:toc.url,status:200,contentType:"application/json",charset:nil),book:book)
+        XCTAssertEqual(chapters.map(\.title),["第一话"])
+    }
     func testCacheAndKey()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

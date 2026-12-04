@@ -63,8 +63,8 @@ public struct ComicPlan:Sendable{
 public enum ComicImage{
     public static func thumbnail(_ data:Data)throws->Data{
         guard data.count<=512*1024,let src=CGImageSourceCreateWithData(data as CFData,nil),
-              let kind=CGImageSourceGetType(src) as String?,
-              ["public.jpeg","public.png","com.compuserve.gif","org.webmproject.webp"].contains(kind),
+              let kind=CGImageSourceGetType(src),
+              ["public.jpeg","public.png","com.compuserve.gif","org.webmproject.webp"].contains(kind as String),
               let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
               let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
               w>0,h>0,w<=8192,h<=8192,w*h<=24_000_000,
