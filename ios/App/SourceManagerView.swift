@@ -5,6 +5,7 @@ import SourceCore
 import StorageCore
 import WebLoginCore
 import NetworkCore
+import BookSearchCore
 
 struct SourceJSONFile:FileDocument {
     static var readableContentTypes:[UTType] { [.json] }
@@ -44,9 +45,10 @@ struct SourceJSONFile:FileDocument {
     @State private var qrImport=false
     @State private var scriptImport=false
     @State private var collapsed=Set<String>()
+    @State private var onlyScript=false
     private var discoveryCount:Int { kindRecords.filter{$0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").isEmpty}.count }
     private var kindRecords:[SourceDocument] { records.filter{$0.kind==kind} }
-    private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records) }
+    private var visible:[SourceDocument] { SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records).filter{!onlyScript || MainSourceEngine.isMain($0)} }
     private struct DisplayGroup:Identifiable {
         let id:String
         let title:String
@@ -86,6 +88,7 @@ struct SourceJSONFile:FileDocument {
                     Text("已启用").tag(SourceEnabledFilter.enabled)
                     Text("已停用").tag(SourceEnabledFilter.disabled)
                 }
+                if kind == .book {Toggle("仅独立 JS 书源",isOn:$onlyScript)}
                 Picker("排序",selection:$sort) {
                     Text("导入顺序").tag(SourceSort.original)
                     Text("名称").tag(SourceSort.name)
@@ -199,13 +202,20 @@ struct SourceJSONFile:FileDocument {
                         NavigationLink {
                             SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry)
                         } label:{sourceLabel(source)}
+                        .swipeActions(edge:.leading,allowsFullSwipe:false){Button("编辑"){editor=EditorTarget(original:source)}.tint(.blue)}
                         .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
                     }
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {
             HStack { Text(source.name).font(.body); Spacer(); Text(source.enabled ? "启用":"停用").font(.caption).foregroundStyle(source.enabled ? Color.primary : Color.secondary) }
-            Text(source.groups.isEmpty ? "未分组" : source.groups.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing:6){
+                if source.kind == .book{
+                    Text(MainSourceEngine.isMain(source) ? "JS":"规则").font(.caption2).padding(.horizontal,5).padding(.vertical,2).background(Color.accentColor.opacity(0.12),in:RoundedRectangle(cornerRadius:4))
+                    if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Image(systemName:"safari").font(.caption2).accessibilityLabel("支持发现")}
+                }
+                Text(source.groups.isEmpty ? "未分组" : source.groups.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
+            }
             Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }

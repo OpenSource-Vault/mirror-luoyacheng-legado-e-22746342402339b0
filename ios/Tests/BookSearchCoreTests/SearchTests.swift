@@ -49,7 +49,7 @@ final class SearchTests:XCTestCase {
         XCTAssertEqual(results.map(\.name),["甲","乙"])
     }
     func testUnsafeRulesAndHeaders()throws {
-        for list in ["@js:result","$.books[?(@.x)]",":(a+)+","@CSS:div##a##b","@XPath://a"]{
+        for list in ["@js:result","$.books[?(@.x)]",":(a+)+","@CSS:div##a##b","@XPath://a/ancestor::div"]{
             let source=try source(list:list)
             XCTAssertThrowsError(try SearchPlan(source:source,keyword:"x",permission:permission(source)),list)
         }

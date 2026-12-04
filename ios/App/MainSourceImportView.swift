@@ -4,12 +4,14 @@ import UniformTypeIdentifiers
 import SourceCore
 import StorageCore
 import BookSearchCore
+import NetworkCore
 
 @MainActor struct MainSourceImportView:View{
     let repository:SourceRepository
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var raw=""
+    @State private var address=""
     @State private var preview:SourceDocument?
     @State private var picking=false
     @State private var confirm=false
@@ -21,6 +23,8 @@ import BookSearchCore
             Form{
                 Section("独立 JavaScript 书源"){
                     Button("选择 .js 文件"){picking=true}.disabled(busy)
+                    TextField("HTTPS JS 文件地址",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(busy)
+                    Button("下载源码（不执行）"){download()}.disabled(busy || address.isEmpty)
                     TextEditor(text:$raw).font(.system(.body,design:.monospaced)).frame(minHeight:200).autocorrectionDisabled().textInputAutocapitalization(.never).disabled(busy)
                     Text("仅在确认后离线执行配置提取，不能联网或访问文件、Cookie。当前仅支持小说 JS 源，导入默认停用。").font(.caption)
                     Button("解析并预览"){confirm=true}.disabled(busy || raw.isEmpty)
@@ -49,6 +53,20 @@ import BookSearchCore
                 .confirmationDialog("离线执行脚本以读取配置？",isPresented:$confirm,titleVisibility:.visible){Button("允许解析"){inspect()}}
                 .alert("JS 书源",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(busy)
+    }
+    private func download(){
+        let text=address.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard text.utf8.count<=8192,let url=URL(string:text),let origin=HTTPSOrigin(url) else{error="请输入有效 HTTPS 地址";return}
+        busy=true;preview=nil
+        Task{@MainActor in
+            defer{busy=false}
+            do{
+                let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:128*1024,loginOrigin:origin)
+                let response=try await client.perform(SourceRequest(url:url))
+                guard origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=128*1024,let script=String(data:response.data,encoding:.utf8),!script.isEmpty,!script.contains("\0") else{throw SourceEditError.invalid}
+                raw=script
+            }catch{self.error="下载失败：仅支持同源 HTTPS 与 128 KiB 内 UTF-8 源码"}
+        }
     }
     private func inspect(){
         let text=raw;preview=nil;busy=true

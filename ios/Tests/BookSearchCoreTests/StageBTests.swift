@@ -66,6 +66,40 @@ final class StageBTests:XCTestCase{
         let conflict=SearchPermission(sourceID:source.id,origin:grant.origin,allowScript:true,allowLogin:true,allowScriptNetwork:true)
         do{_ = try await MainSourceEngine.search(source:source,keyword:"x",permission:conflict,transport:fixture);XCTFail("credential isolation")}catch{}
     }
+    func testBoundedOnlineXPathAndJSONPath()throws{
+        let base=try source()
+        var fields=base.fields
+        fields["ruleSearch"] = .object(["bookList":.string("@XPath://div[@class='book']"),"name":.string("@XPath://h2/text()##广告##"),"bookUrl":.string("@XPath://a/@href")])
+        let htmlSource=SourceDocument(kind:.book,fields:fields),grant=try permission(htmlSource)
+        let plan=try SearchPlan(source:htmlSource,keyword:"x",permission:grant)
+        let html="<html><body><div class='book'><h2>广告小说</h2><a href='/book'>链接</a></div></body></html>"
+        let response=SourceResponse(data:Data(html.utf8),url:plan.request.url,status:200,contentType:"text/html",charset:nil)
+        XCTAssertEqual(try plan.parse(response).map(\.name),["小说"])
+        for rule in ["@XPath://a/ancestor::div","@XPath://a//b","@XPath://a[count(*)>0]","@regex:(a+)+","text##(a+)+##x"]{
+            XCTAssertThrowsError(try OnlineSelector.validate(rule,list:false))
+        }
+        for rule in ["$.books[-1]","$.books[0:3:2]","$.books[0,2]","$['book name']"]{
+            XCTAssertNoThrow(try OnlineSelector.validate(rule,list:true))
+        }
+        fields["ruleSearch"] = .object(["bookList":.string("$.books[0:3:2]"),"name":.string("$.name"),"bookUrl":.string("$.url")])
+        let jsonSource=SourceDocument(kind:.book,fields:fields)
+        let jsonPlan=try SearchPlan(source:jsonSource,keyword:"x",permission:permission(jsonSource))
+        let json=SourceResponse(data:Data(#"{"books":[{"name":"一","url":"/1"},{"name":"二","url":"/2"},{"name":"三","url":"/3"}]}"#.utf8),url:jsonPlan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try jsonPlan.parse(json).map(\.name),["一","三"])
+    }
+    func testRemoteLibraryRequiresSeparateGrant()async throws{
+        let base=try source()
+        var fields=base.fields
+        fields["jsLib"] = .string(#"{"helper":"https://books.example.test/lib.js"}"#)
+        let src=SourceDocument(kind:.book,fields:fields),grant=try permission(src)
+        let fixture=TOCFixture(pages:["/lib.js":"function decorate(s){return s+'!'}"])
+        do{_ = try await InlineSourceLibrary.resolveAuthorized(src,permission:grant.grantingScript(true),transport:fixture);XCTFail("missing network permission")}catch{}
+        let allowed=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let code=try await InlineSourceLibrary.resolveAuthorized(src,permission:allowed,transport:fixture)
+        XCTAssertEqual(code,"function decorate(s){return s+'!'}")
+        fields["jsLib"] = .string(#"{"helper":"https://other.test/lib.js"}"#)
+        do{_ = try await InlineSourceLibrary.resolveAuthorized(SourceDocument(kind:.book,fields:fields),permission:allowed,transport:fixture);XCTFail("cross origin")}catch{}
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

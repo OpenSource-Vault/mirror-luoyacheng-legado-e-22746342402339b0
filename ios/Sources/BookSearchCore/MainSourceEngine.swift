@@ -47,7 +47,8 @@ public enum MainSourceEngine {
         guard permission.allowScript,source.kind == .book,source.bookType == .text,source.enabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               let script=source.fields["mainJs"]?.string,isMain(source) else{throw SearchFailure.permission}
-        let library=try InlineSourceLibrary.resolve(source,allowMain:true)+"\n;\n"+script
+        let library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)+"\n;\n"+script
+        guard library.utf8.count<=128*1024 else{throw SearchFailure.limit}
         let network:SourceScriptNetwork?
         if permission.allowScriptNetwork{
             guard let transport,!permission.allowLogin else{throw SearchFailure.permission}

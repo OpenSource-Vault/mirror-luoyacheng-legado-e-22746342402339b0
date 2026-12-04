@@ -48,14 +48,33 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
     public let wordCount:String
     public var id:String { "\(sourceID.utf8.count):\(sourceID)\(bookURL.absoluteString)" }
 }
-/// The online path deliberately accepts a much narrower grammar than offline
-/// RuleEngine: no imported regex, XPath functions, scripts or dynamic templates.
+/// Online rule grammar: bounded selectors and literal regex/replacement only.
+/// General imported regex, arbitrary XPath functions and dynamic templates remain denied.
 public enum OnlineSelector {
     public static func validate(_ raw:String,list:Bool)throws {
         let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !rule.isEmpty,rule.utf8.count<=512,!rule.contains("##") else { throw SearchFailure.unsupported }
+        guard !rule.isEmpty,rule.utf8.count<=512 else { throw SearchFailure.unsupported }
+        if rule.contains("##"){
+            guard !list else{throw SearchFailure.unsupported}
+            let pieces=rule.components(separatedBy:"##")
+            guard (2...3).contains(pieces.count),!pieces[0].isEmpty,
+                  literalPattern(pieces[1]),pieces.count==2 || (!pieces[2].contains("$") && !pieces[2].contains("\\") && !pieces[2].contains("#")) else{throw SearchFailure.unsupported}
+            try validate(pieces[0],list:false)
+            return
+        }
         var value=rule
         if list, value.first=="-" || value.first=="+" { value.removeFirst() }
+        let mode=value.lowercased()
+        if mode.hasPrefix("@regex:") || value.hasPrefix(":"){
+            let pattern=String(value.dropFirst(mode.hasPrefix("@regex:") ? 7:1))
+            guard !list,literalPattern(pattern) else{throw SearchFailure.unsupported}
+            return
+        }
+        if mode.hasPrefix("@xpath:") || value.hasPrefix("//") || value.hasPrefix("./"){
+            let xpath=mode.hasPrefix("@xpath:") ? String(value.dropFirst(7)):value
+            try validateXPath(xpath,list:list)
+            return
+        }
         // Bounded same-mode compositions only; all branches must pass the
         // existing allowlist before any network request or rule execution.
         let operators=["&&","||","%%"].filter{value.contains($0)}
@@ -75,7 +94,7 @@ public enum OnlineSelector {
         if lower.hasPrefix("@json:"){value=String(value.dropFirst(6))}
         if value.hasPrefix("$") {
             // Simple field / array index / wildcard only. No filter, recursion or union.
-            let pattern = #"^\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\*\]|\[[0-9]{1,5}\]){1,12}$"#
+            let pattern = #"^\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\*\]|\[-?[0-9]{1,5}\]|\['[A-Za-z0-9_ .-]{1,64}'\]|\["[A-Za-z0-9_ .-]{1,64}"\]|\[-?[0-9]{1,5}(?:,-?[0-9]{1,5}){1,7}\]|\[-?[0-9]{0,5}:-?[0-9]{0,5}(?::-?[0-9]{1,5})?\]){1,12}$"#
             guard value.range(of:pattern,options:.regularExpression) != nil else { throw SearchFailure.unsupported }
             return
         }
@@ -98,6 +117,25 @@ public enum OnlineSelector {
             guard let field=parts.last,
                   field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil,
                   !["ownText","all"].contains(field) else { throw SearchFailure.unsupported }
+        }
+    }
+    private static func literalPattern(_ value:String)->Bool{
+        !value.isEmpty && value.utf8.count<=128 && !value.contains(where:{"\\.^$*+?()[]{}|#".contains($0) || $0.isNewline || $0=="\0"})
+    }
+    private static func validateXPath(_ value:String,list:Bool)throws{
+        // No axes, unions, arbitrary functions, wildcards, nested predicates,
+        // or repeated descendant traversal. One leading //, then child steps.
+        var raw=value
+        if raw.hasPrefix("//"){raw=String(raw.dropFirst(2))}
+        else if raw.hasPrefix("./"){raw=String(raw.dropFirst(2))}
+        else if raw.hasPrefix("/"){raw=String(raw.dropFirst())}
+        else{throw SearchFailure.unsupported}
+        let steps=raw.split(separator:"/",omittingEmptySubsequences:false)
+        guard !steps.isEmpty,steps.count<=8 else{throw SearchFailure.unsupported}
+        let node = #"^[A-Za-z_][A-Za-z0-9_-]*(?:\[[1-9][0-9]{0,3}\]|\[@[A-Za-z_][A-Za-z0-9_-]*=(?:'[A-Za-z0-9_ .-]{1,64}'|"[A-Za-z0-9_ .-]{1,64}")\])?$"#
+        for (index,step) in steps.enumerated(){
+            if !list,index==steps.count-1,(step=="text()" || step.range(of:#"^@[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil){continue}
+            guard step.range(of:node,options:.regularExpression) != nil else{throw SearchFailure.unsupported}
         }
     }
 }
