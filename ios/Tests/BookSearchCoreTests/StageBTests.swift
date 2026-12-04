@@ -12,6 +12,17 @@ private struct TOCFixture:BookPageTransport {
         return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
     }
 }
+private actor OrderedLibraryFixture:BookPageTransport{
+    let pages:[String:String]
+    private var visits:[String]=[]
+    init(pages:[String:String]){self.pages=pages}
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        guard permission.allows(request),let body=pages[request.url.path] else{throw SearchFailure.invalidResponse}
+        visits.append(request.url.path)
+        return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/javascript",charset:nil)
+    }
+    func paths()->[String]{visits}
+}
 final class StageBTests:XCTestCase{
     func source(search:String="/search?q={{key}}",reverse:Bool=false)throws->SourceDocument{
         try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:[
@@ -99,6 +110,37 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(code,"function decorate(s){return s+'!'}")
         fields["jsLib"] = .string(#"{"helper":"https://other.test/lib.js"}"#)
         do{_ = try await InlineSourceLibrary.resolveAuthorized(SourceDocument(kind:.book,fields:fields),permission:allowed,transport:fixture);XCTFail("cross origin")}catch{}
+    }
+    func testOrderedRemoteLibrariesAndPreflight()async throws{
+        let base=try source()
+        var fields=base.fields
+        fields["jsLib"] = .string(#"{"z":"https:\/\/books.example.test\/first.js","a":"https://books.example.test/second.js"}"#)
+        let src=SourceDocument(kind:.book,fields:fields),grant=try permission(src)
+        let approved=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let fixture=OrderedLibraryFixture(pages:["/first.js":"const prefix='A'","/second.js":"function makeURL(key){return '/search?q='+prefix+key}"])
+        let combined=try await InlineSourceLibrary.resolveAuthorized(src,permission:approved,transport:fixture)
+        XCTAssertEqual(combined,"const prefix='A'\n;\nfunction makeURL(key){return '/search?q='+prefix+key}")
+        let order=await fixture.paths()
+        XCTAssertEqual(order,["/first.js","/second.js"])
+        fields["jsLib"] = .string(#"{"first":"https://books.example.test/first.js","other":"https://other.test/second.js"}"#)
+        let blocked=OrderedLibraryFixture(pages:["/first.js":"1"])
+        do{_ = try await InlineSourceLibrary.resolveAuthorized(SourceDocument(kind:.book,fields:fields),permission:approved,transport:blocked);XCTFail("preflight all URLs")}catch{}
+        let blockedPaths=await blocked.paths()
+        XCTAssertTrue(blockedPaths.isEmpty)
+        fields["jsLib"] = .string(#"{"a":"https://books.example.test/first.js","a":"https://books.example.test/second.js"}"#)
+        do{_ = try await InlineSourceLibrary.resolveAuthorized(SourceDocument(kind:.book,fields:fields),permission:approved,transport:blocked);XCTFail("duplicate key")}catch{}
+        let duplicatePaths=await blocked.paths()
+        XCTAssertTrue(duplicatePaths.isEmpty)
+    }
+    func testRemoteLibraryCombinedBudget()async throws{
+        let base=try source()
+        var fields=base.fields
+        fields["jsLib"] = .string(#"{"a":"https://books.example.test/a.js","b":"https://books.example.test/b.js"}"#)
+        let src=SourceDocument(kind:.book,fields:fields),grant=try permission(src)
+        let approved=SearchPermission(sourceID:src.id,origin:grant.origin,allowScript:true,allowScriptNetwork:true)
+        let payload=String(repeating:"x",count:70*1024)
+        let fixture=OrderedLibraryFixture(pages:["/a.js":payload,"/b.js":payload])
+        do{_ = try await InlineSourceLibrary.resolveAuthorized(src,permission:approved,transport:fixture);XCTFail("combined byte budget")}catch SearchFailure.limit{}
     }
     func testRuleSourceNetworkAndRemoteLibrary()async throws{
         let raw = #"{"bookSourceUrl":"https://books.example.test","bookSourceName":"rule fixture","searchUrl":"@js:makeURL(key)","jsLib":{"lib":"https://books.example.test/lib.js"},"ruleSearch":{"bookList":"$.books[*]","name":"@js:JSON.parse(java.ajax(JSON.parse(result).extra)).name","bookUrl":"$.url"}}"#
