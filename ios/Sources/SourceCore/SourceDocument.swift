@@ -37,14 +37,14 @@ public enum SourceCodec {
             let book = fields["bookSourceUrl"]?.string
             let rss = fields["sourceUrl"]?.string
             guard (book != nil) != (rss != nil),
-                  let identity = book ?? rss, !identity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  let identity = book ?? rss, !identity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !identity.contains("\0")
             else { throw SourceImportError.invalidRecord(index) }
             return SourceDocument(kind: book != nil ? .book : .rss, fields: fields)
         }
     }
     public static func encode(_ documents: [SourceDocument]) throws -> Data {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(JSONValue.array(documents.map { .object($0.fields) }))
     }
 }

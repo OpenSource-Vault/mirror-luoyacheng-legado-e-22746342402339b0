@@ -14,10 +14,10 @@ let package = Package(
         .target(name: "SigmaCore"),
         .target(name: "SourceCore", dependencies: ["SigmaCore"]),
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3", providers: [.brew(["sqlite3"]), .apt(["libsqlite3-dev"])]),
-        .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore"]),
+        .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore", "SigmaCore"]),
         .target(name: "NetworkCore"),
         .testTarget(name: "SourceCoreTests", dependencies: ["SourceCore", "SigmaCore"]),
-        .testTarget(name: "StorageCoreTests", dependencies: ["StorageCore", "SourceCore"]),
+        .testTarget(name: "StorageCoreTests", dependencies: ["StorageCore", "SourceCore", "SigmaCore"]),
         .testTarget(name: "NetworkCoreTests", dependencies: ["NetworkCore"])
     ]
 )
