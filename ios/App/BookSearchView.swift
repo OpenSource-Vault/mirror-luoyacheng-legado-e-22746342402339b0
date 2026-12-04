@@ -11,6 +11,7 @@ import SigmaCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     var switchFrom:LibraryRecord?=nil
+    @State private var mediaType:BookSourceType = .text
     @State private var sort:SearchResultSort = .relevance
     @State private var executedQuery=""
     @State private var query=""
@@ -30,13 +31,14 @@ import SigmaCore
         return SearchGrouping.groups(candidates,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
     }
     private var eligible:[SourceDocument] {
-        records.filter{ $0.kind == .book && $0.enabled && $0.bookType == .text && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
+        records.filter{ $0.kind == .book && $0.enabled && $0.bookType == mediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
-            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records,transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
+            if switchFrom==nil { Section { NavigationLink("发现分类") { ExploreView(records:records.filter{$0.bookType==mediaType},transport:transport,repository:repository) }; NavigationLink("书源检测"){SourceCheckView(records:records,transport:transport)} } }
             Section("在线搜索（静态规则试验版）") {
+                if switchFrom==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image)}.disabled(work != nil)}
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
                     List(eligible){source in
@@ -92,6 +94,7 @@ import SigmaCore
         .confirmationDialog("向所选可信书源发送关键词？",isPresented:$confirming,titleVisibility:.visible) {
             Button("开始搜索"){start()}
         }message:{Text("关键词将发送至 \(chosen.count) 个你选择的网站。仅在你确认来源可信且有权访问时继续。")}
+        .onChange(of:mediaType){_,_ in selected.removeAll();hits=[];outcomes=[];total=0;status=""}
         .onChange(of:eligible.map(\.id)){_,ids in selected.formIntersection(Set(ids))}
         .onDisappear{work?.cancel()}
     }

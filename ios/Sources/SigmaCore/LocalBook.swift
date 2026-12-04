@@ -17,3 +17,7 @@ extension ChapterRecord {
         return values.compactMap(\.string)
     }
 }
+
+extension LibraryRecord {
+    public var isComic:Bool {fields["readerMediaType"]?.int==2 && !isLocalBook}
+}

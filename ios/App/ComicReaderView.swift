@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import UIKit
+import SigmaCore
+import SourceCore
+import NetworkCore
+import BookSearchCore
+import ComicCore
+
+@MainActor struct ComicReaderView:View{
+    let book:LibraryRecord
+    let chapters:[ChapterRecord]
+    let initialIndex:Int
+    let source:SourceDocument
+    let transport:AnonymousSearchTransport
+    @State private var position=0
+    @State private var images:[Data]=[]
+    @State private var total=0
+    @State private var page=0
+    @State private var vertical=true
+    @State private var work:Task<Void,Never>?
+    @State private var confirm=false
+    @State private var clearConfirm=false
+    @State private var status=""
+    @State private var cache=ComicCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ComicCache-v1"))
+    private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
+    var body:some View{
+        VStack(spacing:8){
+            Picker("阅读方式",selection:$vertical){Text("纵向滚动").tag(true);Text("横向翻页").tag(false)}.pickerStyle(.segmented).padding(.horizontal)
+            if total>0{ProgressView(value:Double(images.count),total:Double(total)).padding(.horizontal)}
+            reader
+            Text(status).font(.caption).foregroundStyle(.secondary)
+            HStack{
+                Button("上一章"){change(-1)}.disabled(position==0 || work != nil)
+                Spacer()
+                if work != nil{Button("暂停",role:.cancel){work?.cancel()}}
+                else{Button(images.isEmpty ? "加载漫画":"重新加载"){confirm=true}}
+                Spacer()
+                Button("下一章"){change(1)}.disabled(position+1>=chapters.count || work != nil)
+            }.padding()
+        }.navigationTitle(chapter?.title ?? "漫画").navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
+        .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}message:{Text("只读取同源 HTTPS 图片，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
+        .confirmationDialog("清除漫画临时缓存？",isPresented:$clearConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{do{try await cache.clear();status="漫画缓存已清除"}catch{status="清除失败"}}}}
+        .task{position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0}
+        .onDisappear{work?.cancel()}
+    }
+    @ViewBuilder private var reader:some View{
+        if images.isEmpty{
+            ContentUnavailableView("尚未加载图片",systemImage:"photo.on.rectangle",description:Text("确认书源后加载本章"))
+        }else if vertical{
+            ScrollView{LazyVStack(spacing:4){ForEach(images.indices,id:\.self){index in imageView(images[index])}}}
+        }else{
+            TabView(selection:$page){ForEach(images.indices,id:\.self){index in imageView(images[index]).tag(index)}}.tabViewStyle(.page(indexDisplayMode:.automatic))
+            Text("\(page+1) / \(images.count)").font(.caption)
+        }
+    }
+    @ViewBuilder private func imageView(_ data:Data)->some View{
+        if let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity)}
+        else{Text("图片无法显示")}
+    }
+    private func change(_ delta:Int){
+        guard chapters.indices.contains(position+delta),work==nil else{return}
+        position+=delta;images=[];page=0;total=0;status=""
+    }
+    private func load(){
+        guard work==nil,let chapter else{return}
+        images=[];page=0;total=0;status="读取图片列表"
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
+                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                let loader=ComicLoader(transport:transport,cache:cache)
+                let urls=try await loader.manifest(plan);total=urls.count
+                var bytes=0
+                for url in urls{
+                    try Task.checkCancellation()
+                    let data=try await loader.page(url,plan:plan)
+                    try Task.checkCancellation()
+                    bytes+=data.count
+                    guard bytes<=16*1024*1024 else{throw SearchFailure.limit}
+                    images.append(data);status="已加载 \(images.count)/\(total)"
+                }
+                status="加载完成"
+            }catch is CancellationError{status="已暂停，保留已加载图片"}
+            catch{status="加载中止：图片或书源规则不支持，或超过限制"}
+        }
+    }
+}
