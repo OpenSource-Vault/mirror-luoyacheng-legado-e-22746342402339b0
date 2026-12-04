@@ -59,6 +59,7 @@ public struct ChapterContentPlan:Sendable {
         if parts?.port==443{parts?.port=nil}
         return parts?.url ?? url
     }
+    func isOtherChapter(_ url:URL)->Bool { boundaries.contains(Self.canonical(url)) }
     public func nextPage(_ response:SourceResponse)throws->URL?{
         guard let nextRule else{return nil}
         guard permission.origin.allows(response.url),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
@@ -139,6 +140,7 @@ public struct ChapterLoader:Sendable {
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
             let response=try await transport.fetchPage(request,source:plan.source,permission:plan.permission)
             try Task.checkCancellation()
+            guard !plan.isOtherChapter(response.url) else{throw SearchFailure.invalidResponse}
             let actual=ChapterContentPlan.canonical(response.url)
             if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
             let value=try plan.parse(response)

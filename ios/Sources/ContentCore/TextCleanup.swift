@@ -60,7 +60,7 @@ public enum CleanupError:Error {case limit,unsupported,empty}
 public enum TextCleanup {
     public static func apply(_ input:ChapterContent,preferences:CleanupPreferences,bookTitle:String,sourceName:String)throws->ChapterContent{
         guard preferences.rules.count<=64,preferences.rules.allSatisfy(\.valid),
-              input.text.utf8.count<=512*1024 else{throw CleanupError.limit}
+              input.text.utf8.count<=512*1024,input.title.utf8.count<=8192 else{throw CleanupError.limit}
         var title=input.title,body=input.text
         func replace(_ text:String,_ rule:LiteralReplacement)throws->String{
             // Bound growth BEFORE allocating the replaced string.

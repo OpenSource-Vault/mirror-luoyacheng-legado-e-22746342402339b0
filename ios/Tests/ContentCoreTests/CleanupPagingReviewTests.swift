@@ -8,12 +8,13 @@ import BookSearchCore
 
 private actor PagingFixture:BookPageTransport {
     let loop:Bool
+    let redirect:Bool
     private var paths:[String]=[]
-    init(loop:Bool=false){self.loop=loop}
+    init(loop:Bool=false,redirect:Bool=false){self.loop=loop;self.redirect=redirect}
     func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
         paths.append(request.url.path)
         let body=request.url.path=="/one" ? #"{"body":"第一段","next":"/two"}"# : (loop ? #"{"body":"第二段","next":"/one"}"# : #"{"body":"第二段","next":"/chapter2"}"#)
-        return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+        return SourceResponse(data:Data(body.utf8),url:redirect && request.url.path=="/two" ? URL(string:"https://example.test/chapter2")! : request.url,status:200,contentType:"application/json",charset:nil)
     }
     func requests()->[String]{paths}
 }
@@ -65,6 +66,17 @@ final class CleanupPagingReviewTests:XCTestCase {
         let cache=ChapterCache(folder:folder)
         do{_ = try await ChapterLoader(transport:PagingFixture(loop:true),cache:cache).load(plan);XCTFail("expected loop rejection")}catch{}
         let value=try await cache.read(plan.cacheKey);XCTAssertNil(value)
+    }
+    func testRedirectCannotEnterOtherChapter()async throws{
+        let (source,book,chapters,permission)=try setup()
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:permission,knownChapters:chapters)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let cache=ChapterCache(folder:folder)
+        do{_ = try await ChapterLoader(transport:PagingFixture(redirect:true),cache:cache).load(plan);XCTFail("expected redirect rejection")}catch{}
+        let value=try await cache.read(plan.cacheKey);XCTAssertNil(value)
+        let response=SourceResponse(data:Data(#"{"body":"正文","next":"https://other.test/next"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertThrowsError(try plan.nextPage(response))
     }
     func testReviewStaticSubset()throws{
         let (source,_,chapters,permission)=try setup()
