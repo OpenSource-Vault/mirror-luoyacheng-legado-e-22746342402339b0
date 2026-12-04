@@ -18,7 +18,7 @@ public struct BookDetailPlan:Sendable {
     private let info:[String:String]
     private let toc:[String:String]
     public init(source:SourceDocument,hit:SearchHit,permission:SearchPermission)throws {
-        guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
+        guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
         request=try StaticPageRequest.validate(SourceRequest(url:hit.bookURL),source:source,permission:permission)
         func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
@@ -63,6 +63,7 @@ public struct BookDetailPlan:Sendable {
             "wordCount":.string(try field("wordCount",hit.wordCount))]
         if source.bookType == .image{fields["readerMediaType"] = .integer(2)}
         if source.bookType == .audio{fields["readerMediaType"] = .integer(1)}
+        if source.bookType == .video{fields["readerMediaType"] = .integer(4)}
         if let cover=try url("coverUrl",hit.coverURL) { fields["coverUrl"] = .string(cover.absoluteString) }
         return LibraryRecord(fields:fields)
     }

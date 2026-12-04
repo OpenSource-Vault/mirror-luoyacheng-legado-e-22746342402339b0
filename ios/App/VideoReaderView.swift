@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import AVKit
+import AVFoundation
+import SigmaCore
+import SourceCore
+import StorageCore
+import NetworkCore
+import BookSearchCore
+import VideoCore
+
+@MainActor struct VideoReaderView:View{
+    let book:LibraryRecord
+    let chapters:[ChapterRecord]
+    let initialIndex:Int
+    let source:SourceDocument
+    let transport:AnonymousSearchTransport
+    let repository:SourceRepository
+    var resume=false
+    @State private var player=AVPlayer()
+    @State private var file:URL?
+    @State private var position=0
+    @State private var task:Task<Void,Never>?
+    @State private var saves:Task<LibraryRecord?,Never>?
+    @State private var current:LibraryRecord?
+    @State private var digest:String?
+    @State private var restored:ReadingPosition?
+    @State private var confirm=false
+    @State private var initialized=false
+    @State private var message=""
+    @State private var seconds=0.0
+    @State private var lastSaved = -10
+    @State private var rate=1.0
+    @State private var captions:TimedText?
+    @State private var comments:TimedText?
+    @Environment(\.scenePhase) private var scene
+    private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
+    var body:some View{
+        ScrollView{
+            VStack(spacing:16){
+                Text(chapter?.title ?? "").font(.headline)
+                if file != nil{
+                    VideoPlayer(player:player).frame(height:240)
+                    Picker("播放速度",selection:$rate){ForEach([0.75,1.0,1.25,1.5,2.0],id:\.self){Text("\($0.formatted())×").tag($0)}}.pickerStyle(.segmented)
+                    Button(player.rate==0 ? "播放":"暂停"){if player.rate==0{player.playImmediately(atRate:Float(rate))}else{player.pause();save()}}
+                }else{ContentUnavailableView("尚未加载视频",systemImage:"play.rectangle").frame(height:180)}
+                TimedTextPanel(time:seconds,track:$captions,formats:[.srt,.vtt])
+                Text("定时评论（JSON）").font(.caption)
+                TimedTextPanel(time:seconds,track:$comments,formats:[.json])
+                chapterControls
+                Text(message).font(.caption)
+                Text("同源完整 MP4/MOV，最多 24 MiB；字幕与定时评论仅本次会话，不联网，不支持直播、HLS 或付费内容。").font(.caption).foregroundStyle(.secondary)
+            }.padding()
+        }.navigationTitle("视频")
+        .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
+        .task{
+            guard !initialized else{return};initialized=true
+            position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
+            current=try? await repository.libraryBook(id:book.id)
+            if resume,let saved=current?.readingPosition,let i=chapters.firstIndex(where:{$0.url==saved.chapterURL}){position=i;restored=saved}
+        }
+        .task{
+            while !Task.isCancelled{
+                try? await Task.sleep(nanoseconds:500_000_000)
+                guard !Task.isCancelled else{return}
+                if file != nil{
+                    let time=player.currentTime().seconds
+                    if time.isFinite,time>=0{seconds=time;if abs(Int(time)-lastSaved)>=10{save()}}
+                    if player.currentItem?.status == .failed{message="视频解码失败";player.pause()}
+                }
+            }
+        }
+        .onChange(of:rate){_,value in if player.rate != 0{player.rate=Float(value)}}
+        .onChange(of:scene){_,value in if value != .active{player.pause();save()}}
+        .onDisappear{task?.cancel();player.pause();save();release()}
+    }
+    private var chapterControls:some View{
+        HStack{
+            Button("上一章"){change(-1)}.disabled(position==0 || task != nil)
+            Spacer()
+            if task != nil{Button("取消"){task?.cancel()}}
+            else{Button(file==nil ? "加载视频":"重新加载"){confirm=true}}
+            Spacer()
+            Button("下一章"){change(1)}.disabled(position+1>=chapters.count || task != nil)
+        }
+    }
+    private func change(_ delta:Int){
+        guard task==nil,chapters.indices.contains(position+delta) else{return}
+        player.pause();save();release();position+=delta;restored=nil;captions=nil;comments=nil;message=""
+    }
+    private func release(){
+        player.pause();player.replaceCurrentItem(with:nil)
+        if let file{try? FileManager.default.removeItem(at:file)}
+        file=nil;digest=nil;seconds=0;lastSaved = -10
+    }
+    private func load(){
+        guard task==nil,let chapter else{return}
+        player.pause();save()
+        let prior=file != nil ? Int(seconds):restored?.offset ?? 0,priorDigest=digest ?? restored?.contentDigest
+        release();message="正在加载"
+        task=Task{@MainActor in
+            defer{task=nil}
+            var temporary:URL?
+            defer{if let temporary{try? FileManager.default.removeItem(at:temporary)}}
+            do{
+                guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
+                let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                let bytes=try await VideoLoader(transport:transport).load(plan)
+                try Task.checkCancellation()
+                let url=FileManager.default.temporaryDirectory.appendingPathComponent("reader-video-"+UUID().uuidString+".mp4")
+                temporary=url;try bytes.write(to:url,options:.atomic)
+                let asset=AVURLAsset(url:url)
+                let duration=try await asset.load(.duration).seconds
+                let playable=try await asset.load(.isPlayable)
+                let tracks=try await asset.loadTracks(withMediaType:.video)
+                try Task.checkCancellation()
+                guard playable,!tracks.isEmpty,duration.isFinite,duration>0,duration<=86400 else{throw SearchFailure.invalidResponse}
+                let hash=VideoPlan.digest(bytes)
+                let offset=priorDigest==hash ? min(Double(prior),max(0,duration-0.05)):0
+                player.replaceCurrentItem(with:AVPlayerItem(asset:asset))
+                player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
+                file=url;temporary=nil;digest=hash;seconds=offset;restored=nil;message="加载完成，请点击播放"
+            }catch is CancellationError{message="已取消"}catch{message="视频加载失败或格式不支持"}
+        }
+    }
+    private func save(){
+        guard let baseline=current,let chapter,let digest,file != nil else{return}
+        let time=player.currentTime().seconds
+        let offset=Int(max(0,time.isFinite ? min(86400,time):seconds))
+        lastSaved=offset
+        let value=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:offset,contentDigest:digest)
+        let previous=saves
+        saves=Task{@MainActor in
+            let expected:LibraryRecord
+            if let previous{guard let result=await previous.value else{return nil};expected=result}else{expected=baseline}
+            do{let updated=try await repository.updateReading(expected:expected,position:value,bookmark:nil);current=updated;return updated}
+            catch{message="播放进度保存冲突";return nil}
+        }
+    }
+}

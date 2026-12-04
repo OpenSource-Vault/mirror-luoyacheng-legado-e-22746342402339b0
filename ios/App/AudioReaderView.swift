@@ -7,6 +7,7 @@ import StorageCore
 import NetworkCore
 import BookSearchCore
 import AudioCore
+import VideoCore
 
 @MainActor private final class AudioPlayback:ObservableObject{
     @Published var time=0.0
@@ -68,6 +69,7 @@ import AudioCore
     @State private var lastSaved = -10
     @State private var initialized=false
     @State private var seeking=false
+    @State private var lyrics:TimedText?
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         VStack(spacing:24){
@@ -75,6 +77,7 @@ import AudioCore
             Text(book.title).font(.title2)
             Text(chapter?.title ?? "").font(.headline)
             controls
+            TimedTextPanel(time:player.time,track:$lyrics,formats:[.lrc,.srt,.vtt])
             HStack{
                 Button("上一章"){change(-1)}.disabled(position==0 || task != nil)
                 Spacer()
@@ -134,7 +137,7 @@ import AudioCore
     }
     private func change(_ delta:Int){
         guard task==nil,chapters.indices.contains(position+delta) else{return}
-        player.tick();save();player.stop();position+=delta;restored=nil;digest=nil;lastSaved = -10;message=""
+        player.tick();save();player.stop();position+=delta;lyrics=nil;restored=nil;digest=nil;lastSaved = -10;message=""
     }
     private func load(){
         guard task==nil,let chapter else{return}

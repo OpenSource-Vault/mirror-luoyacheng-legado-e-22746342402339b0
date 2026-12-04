@@ -208,6 +208,7 @@ import LocalBookCore
             Text(book.title)
             if book.isComic{Text("漫画").font(.caption)}
             if book.isAudio{Text("听书").font(.caption)}
+            if book.isVideo{Text("视频").font(.caption)}
             Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
             if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}
         }
@@ -255,7 +256,9 @@ import LocalBookCore
     }
     @ViewBuilder private var resumeLink:some View{
         if !chapters.isEmpty{
-            if book.isAudio{
+            if book.isVideo{
+                if let source=activeSource,source.bookType == .video{NavigationLink("继续观看"){videoDestination(source,index:(latestBook ?? book).chapterIndex,resume:true)}}
+            }else if book.isAudio{
                 if let source=activeSource,source.bookType == .audio{
                     NavigationLink("继续听书"){audioDestination(source,index:(latestBook ?? book).chapterIndex,resume:true)}
                 }
@@ -270,7 +273,9 @@ import LocalBookCore
         }
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
-        if book.isAudio{
+        if book.isVideo{
+            if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
+        }else if book.isAudio{
             if let source=activeSource,source.bookType == .audio{
                 NavigationLink(chapter.title){audioDestination(source,index:chapter.index)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
@@ -285,6 +290,9 @@ import LocalBookCore
         }else if offline.contains(chapter.url){
             NavigationLink(chapter.title+" · 离线"){textDestination(nil,index:chapter.index)}
         }else{Text(chapter.title).foregroundStyle(.secondary)}
+    }
+    private func videoDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{
+        VideoReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,repository:repository,resume:resume)
     }
     private func audioDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{
         AudioReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,repository:repository,resume:resume)

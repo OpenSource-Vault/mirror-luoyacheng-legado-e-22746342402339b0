@@ -14,7 +14,10 @@ public protocol BookPageTransport:Sendable {
 public protocol AudioFileTransport:Sendable {
     func fetchAudio(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse
 }
-public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,AudioFileTransport {
+public protocol VideoFileTransport:Sendable {
+    func fetchVideo(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse
+}
+public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,AudioFileTransport,VideoFileTransport {
     private struct Entry {
         let origin:HTTPSOrigin
         let rate:RatePolicy?
@@ -32,6 +35,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         guard source.bookType == .audio,request.method == .get else{throw SearchFailure.permission}
         return try await bounded(request,source:source,permission:permission,limit:8*1024*1024)
     }
+    public func fetchVideo(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse {
+        guard source.bookType == .video,request.method == .get else{throw SearchFailure.permission}
+        return try await bounded(request,source:source,permission:permission,limit:24*1024*1024)
+    }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
         let request=try StaticPageRequest.validate(request,source:source,permission:permission)
         let id=source.id
@@ -42,7 +49,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             // Do not reset a live source rate gate merely because metadata changed.
             if entries[id] != nil { throw SearchFailure.permission }
             guard entries.count<128 else { throw SearchFailure.limit }
-            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:permission.origin)
+            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:24*1024*1024,loginOrigin:permission.origin)
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
         return try await client.perform(request,responseLimit:limit)

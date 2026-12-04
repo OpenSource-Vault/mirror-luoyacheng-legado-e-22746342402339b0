@@ -86,7 +86,7 @@ public struct SearchPlan:Sendable {
     private let rules:[String:String]
     private let reverse:Bool
     public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil)throws {
-        guard source.kind == .book,source.enabled,(source.bookType == .text || source.bookType == .image || source.bookType == .audio) else { throw SearchFailure.disabled }
+        guard source.kind == .book,source.enabled,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video) else { throw SearchFailure.disabled }
         guard (category != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty),keyword.utf8.count<=512,(1...100).contains(page),
               let base=URL(string:source.url),let origin=HTTPSOrigin(base),
               permission.sourceID==source.id,permission.origin==origin else { throw SearchFailure.permission }

@@ -24,5 +24,6 @@ extension LibraryRecord {
 
 extension LibraryRecord {
     public var isAudio:Bool {fields["readerMediaType"]?.int==1 && !isLocalBook}
-    public var isTextBook:Bool {!isComic && !isAudio}
+    public var isVideo:Bool {fields["readerMediaType"]?.int==4 && !isLocalBook}
+    public var isTextBook:Bool {!isComic && !isAudio && !isVideo}
 }
