@@ -44,6 +44,16 @@ final class CleanupPagingReviewTests:XCTestCase {
         var prefs=CleanupPreferences();prefs.rules=rules;prefs.conversion = .simplified
         XCTAssertEqual(try TextCleanup.apply(ChapterContent(title:"書",text:"閱讀廣告"),preferences:prefs,bookTitle:"",sourceName:"").text,"阅读")
     }
+    func testBoundedRegexCleanup()throws{
+        let rules=try CleanupPreferences.importCompatible(#"{"name":"id","pattern":"ID:([0-9]{1,3})","replacement":"[$1]","isRegex":true}"#)
+        var prefs=CleanupPreferences();prefs.rules=rules
+        let value=try TextCleanup.apply(ChapterContent(title:"标题",text:"ID:123 ID:5"),preferences:prefs,bookTitle:"",sourceName:"")
+        XCTAssertEqual(value.text,"[123] [5]")
+        XCTAssertThrowsError(try CleanupPreferences.importCompatible(#"{"pattern":"(a+)+","replacement":"","isRegex":true}"#))
+        XCTAssertThrowsError(try CleanupPreferences.importCompatible(#"{"pattern":"a","replacement":"$2","isRegex":true}"#))
+        let decoded=CleanupPreferences.decode(try JSONEncoder().encode(prefs))
+        XCTAssertTrue(decoded.rules.first?.usesRegex==true)
+    }
     func testGrowthLimit()throws{
         var prefs=CleanupPreferences();prefs.rules=[LiteralReplacement(name:"grow",pattern:"a",replacement:String(repeating:"b",count:4096))]
         XCTAssertThrowsError(try TextCleanup.apply(ChapterContent(title:"",text:String(repeating:"a",count:1000)),preferences:prefs,bookTitle:"",sourceName:""))

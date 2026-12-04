@@ -17,11 +17,12 @@ struct CleanupSettingsView:View {
                         Text("繁体").tag(ChineseConversion.traditional)
                     }
                 }
-                Section("纯文本替换（按列表顺序）"){
+                Section("文字替换（按列表顺序）"){
                     ForEach($draft.rules){$rule in
                         DisclosureGroup(rule.name.isEmpty ? "未命名":rule.name){
                             TextField("名称",text:$rule.name)
-                            TextField("查找文字",text:$rule.pattern)
+                            Toggle("有限正则表达式",isOn:$rule.usesRegex)
+                            TextField(rule.usesRegex ? "正则表达式":"查找文字",text:$rule.pattern)
                             TextField("替换为（留空删除）",text:$rule.replacement)
                             TextField("限定书名或来源（留空全局）",text:$rule.scope)
                             Toggle("启用",isOn:$rule.enabled)
@@ -31,17 +32,17 @@ struct CleanupSettingsView:View {
                     }.onDelete{draft.rules.remove(atOffsets:$0)}.onMove{draft.rules.move(fromOffsets:$0,toOffset:$1)}
                     Button("新增规则"){draft.rules.append(LiteralReplacement(name:"新规则",pattern:""))}.disabled(draft.rules.count>=64)
                 }
-                Section("导入原版非正则规则"){
+                Section("导入原版兼容规则"){
                     TextEditor(text:$raw).frame(minHeight:80)
                     Button("解析并追加"){
                         do{
-                            let items=try CleanupPreferences.importLiteral(raw)
+                            let items=try CleanupPreferences.importCompatible(raw)
                             guard draft.rules.count+items.count<=64 else{throw CleanupError.limit}
                             draft.rules+=items;raw="";error=""
-                        }catch{self.error="导入失败：仅支持明确 isRegex=false、无原版 scope/excludeScope 的规则"}
+                        }catch{self.error="导入失败：需明确 isRegex、无原版 scope/excludeScope；正则必须符合有界语法"}
                     }.disabled(raw.isEmpty)
                 }
-                Section{Text("仅改变显示正文，原始章节缓存不变。替换改变字符位置时，将从章首恢复。暂不执行任意正则。").font(.caption)
+                Section{Text("仅改变显示正文，原始章节缓存不变。替换改变字符位置时，将从章首恢复。支持有限捕获和有限重复的正则；不执行无界重复、回溯高风险表达式。").font(.caption)
                     if !error.isEmpty{Text(error).foregroundStyle(.red)}
                 }
             }.navigationTitle("正文净化").toolbar{

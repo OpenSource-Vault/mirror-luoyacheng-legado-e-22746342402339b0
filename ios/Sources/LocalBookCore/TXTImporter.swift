@@ -4,6 +4,7 @@ import CoreFoundation
 import CryptoKit
 import SigmaCore
 import StorageCore
+import RuleEngine
 
 public enum TXTEncoding:String,CaseIterable,Sendable {
     case automatic,utf8,utf16LE,utf16BE,gb18030,big5
@@ -41,7 +42,7 @@ public enum TXTEncoding:String,CaseIterable,Sendable {
         throw TXTError.encoding
     }
 }
-public enum TXTSplitMode:String,CaseIterable,Sendable {case automatic,fixed}
+public enum TXTSplitMode:String,CaseIterable,Sendable {case automatic,fixed,custom}
 public enum TXTError:Error,LocalizedError{
     case encoding,empty,limit
     public var errorDescription:String?{
@@ -75,14 +76,15 @@ public enum TXTImporter{
         }
         return data
     }
-    /// Fixed built-in heading grammar; no arbitrary user-supplied regex.
+    /// Built-in heading grammar or explicitly configured bounded regex.
     /// Preserve all normalized text, including prefaces, headings and blank lines.
-    public static func sections(_ input:String,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024)throws->[TXTSection]{
+    public static func sections(_ input:String,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024,customHeading:String="")throws->[TXTSection]{
         guard input.utf8.count<=maxDecodedBytes,(1024...maxChapterBytes).contains(chunkBytes) else{throw TXTError.limit}
         let text=input.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw TXTError.empty}
         let pattern = #"^(?:第[ \t]*[0-9０-９一二三四五六七八九十百千万零〇两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟]+[ \t]*[章节節卷回部集篇](?:.{0,90})|(?:序章|序言|楔子|前言|尾声|尾聲|后记|後記|番外)(?:[ \t：:].{0,80})?|(?:chapter|part)[ \t]+[0-9]+(?:.{0,80}))$"#
-        let regex=try NSRegularExpression(pattern:pattern,options:.caseInsensitive)
+        if mode == .custom{_ = try BoundedRegex.validate(customHeading)}
+        let regex=try NSRegularExpression(pattern:mode == .custom ? customHeading:pattern,options:.caseInsensitive)
         var result:[TXTSection]=[],pending="",bytes=0,title:String?,continuation=0
         func flush()throws{
             guard !pending.isEmpty else{return}
@@ -97,7 +99,7 @@ public enum TXTImporter{
             let newline=text[start...].firstIndex(of:"\n")
             let end=newline.map{text.index(after:$0)} ?? text.endIndex
             let line=text[start..<end]
-            if mode == .automatic,line.utf8.count<=512{
+            if mode != .fixed,line.utf8.count<=512{
                 let trimmed=line.trimmingCharacters(in:.whitespacesAndNewlines)
                 if !trimmed.isEmpty,regex.firstMatch(in:trimmed,range:NSRange(trimmed.startIndex...,in:trimmed)) != nil{
                     if !pending.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {try flush()}
@@ -140,9 +142,9 @@ public enum TXTImporter{
         }
         return merged
     }
-    public static func prepare(data:Data,title:String,author:String="",encoding:TXTEncoding = .automatic,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024)throws->TXTImport{
+    public static func prepare(data:Data,title:String,author:String="",encoding:TXTEncoding = .automatic,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024,customHeading:String="")throws->TXTImport{
         let (text,detected)=try TXTEncoding.decode(data,as:encoding)
-        let sections=try sections(text,mode:mode,chunkBytes:chunkBytes)
+        let sections=try sections(text,mode:mode,chunkBytes:chunkBytes,customHeading:customHeading)
         let hash=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
         let id="reader-local://txt/"+hash
         let name=title.trimmingCharacters(in:.whitespacesAndNewlines)

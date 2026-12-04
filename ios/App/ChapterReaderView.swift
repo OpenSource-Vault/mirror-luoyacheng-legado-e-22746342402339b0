@@ -10,6 +10,7 @@ import ContentCore
 import TypographyCore
 import StorageCore
 import CryptoKit
+import CoreText
 
 @MainActor struct ChapterReaderView:View {
     let book:LibraryRecord
@@ -268,8 +269,8 @@ import CryptoKit
                     guard offset<=ns.length,item.length<=ns.length-offset else{continue}
                     let range=NSRange(location:offset,length:item.length)
                     guard ns.rangeOfComposedCharacterSequences(for:range)==range,ns.substring(with:range)==item.quote else{continue}
-                    marked.addAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,range:range)
-                    marked.addAttribute(.underlineColor,value:UIColor.systemOrange.cgColor,range:range)
+                    marked.addAttribute(NSAttributedString.Key(kCTUnderlineStyleAttributeName as String),value:CTUnderlineStyle.single.rawValue,range:range)
+                    marked.addAttribute(NSAttributedString.Key(kCTUnderlineColorAttributeName as String),value:UIColor.systemOrange.cgColor,range:range)
                 }
             }
             pages=try Paginator.pages(marked,size:size);rendered=marked

@@ -13,6 +13,7 @@ import StorageCore
     @State private var author=""
     @State private var encoding:TXTEncoding = .automatic
     @State private var mode:TXTSplitMode = .automatic
+    @State private var customHeading=""
     @State private var preview:TXTImport?
     @State private var busy=false
     @State private var message=""
@@ -35,7 +36,11 @@ import StorageCore
                         Text("GB18030 / GBK").tag(TXTEncoding.gb18030)
                         Text("Big5").tag(TXTEncoding.big5)
                     }
-                    Picker("分章",selection:$mode){Text("自动识别章标题").tag(TXTSplitMode.automatic);Text("固定大小分节").tag(TXTSplitMode.fixed)}
+                    Picker("分章",selection:$mode){Text("自动识别章标题").tag(TXTSplitMode.automatic);Text("固定大小分节").tag(TXTSplitMode.fixed);Text("自定义章标题").tag(TXTSplitMode.custom)}
+                    if mode == .custom{
+                        TextField("有界标题正则",text:$customHeading).autocorrectionDisabled().textInputAutocapitalization(.never)
+                        Text("例如 ^CH[0-9]{1,4}$；不支持无界重复。").font(.caption)
+                    }
                     Button("解析并预览"){prepare()}.disabled(bytes==nil || busy)
                 }.disabled(busy)
                 if let preview{
@@ -64,15 +69,16 @@ import StorageCore
             .onChange(of:author){_,_ in preview=nil}
             .onChange(of:encoding){_,_ in preview=nil}
             .onChange(of:mode){_,_ in preview=nil}
+            .onChange(of:customHeading){_,_ in preview=nil}
         }.interactiveDismissDisabled(busy)
     }
     private func prepare(){
         guard let bytes else{return}
-        let name=title,writer=author,encoding=encoding,mode=mode
+        let name=title,writer=author,encoding=encoding,mode=mode,heading=customHeading
         busy=true;preview=nil;message=""
         Task{@MainActor in
             defer{busy=false}
-            do{preview=try await Task.detached{try TXTImporter.prepare(data:bytes,title:name,author:writer,encoding:encoding,mode:mode)}.value}
+            do{preview=try await Task.detached{try TXTImporter.prepare(data:bytes,title:name,author:writer,encoding:encoding,mode:mode,customHeading:heading)}.value}
             catch{message=error.localizedDescription}
         }
     }

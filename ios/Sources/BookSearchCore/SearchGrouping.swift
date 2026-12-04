@@ -83,6 +83,18 @@ public enum SourceSwitch {
             guard entries.count<=32 else{throw SearchFailure.limit}
             fields["readerArchivedBookmarks"] = .array(entries)
         }
+        // Annotations are edition-specific. Preserve the original text and
+        // digest in an inert archive rather than assigning it to another source.
+        guard previous.validAnnotations else{throw SearchFailure.invalidResponse}
+        if let archive=previous.fields["readerArchivedAnnotations"]{fields["readerArchivedAnnotations"]=archive}
+        if !previous.readingAnnotations.isEmpty{
+            var entries:[JSONValue]=[]
+            if case .array(let old)=fields["readerArchivedAnnotations"]{entries=old}
+            entries.append(.object(["bookUrl":.string(previous.id),"origin":.string(previous.origin ?? ""),"annotations":previous.fields["readerAnnotations"] ?? .array([])]))
+            guard entries.count<=32,try JSONEncoder().encode(JSONValue.array(entries)).count<=2*1024*1024 else{throw SearchFailure.limit}
+            fields["readerArchivedAnnotations"] = .array(entries)
+        }
+        fields.removeValue(forKey:"readerAnnotations")
         fields["readerChapterURL"] = .string(chapter.url)
         fields["durChapterIndex"] = .integer(Int64(chapter.index))
         fields["durChapterTitle"] = .string(chapter.title)

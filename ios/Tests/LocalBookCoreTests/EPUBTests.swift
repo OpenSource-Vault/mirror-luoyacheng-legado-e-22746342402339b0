@@ -65,6 +65,19 @@ final class EPUBTests:XCTestCase{
         XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
         XCTAssertEqual(value.skippedImages,1)
     }
+    func testReconstructedEPUBRoundTrip()throws{
+        let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")
+        let exported=try EPUBExporter.build(book:value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets)
+        let zip=try Archive(data:exported,accessMode:.read)
+        XCTAssertEqual(zip.first?.path,"mimetype")
+        let reopened=try EPUBImporter.prepare(data:exported,fallbackTitle:"export")
+        XCTAssertEqual(reopened.book.title,value.book.title)
+        XCTAssertEqual(reopened.book.author,value.book.author)
+        XCTAssertEqual(reopened.chapters.map(\.title),value.chapters.map(\.title))
+        XCTAssertTrue(reopened.bodies.values.first?.contains("正文")==true)
+        XCTAssertEqual(reopened.assets.count,1)
+        XCTAssertThrowsError(try EPUBExporter.build(book:value.book,chapters:value.chapters,bodies:[:],assets:value.assets))
+    }
     func testPersistenceAndCascade()async throws{
         let value=try EPUBImporter.prepare(data:archive(files()),fallbackTitle:"file")
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

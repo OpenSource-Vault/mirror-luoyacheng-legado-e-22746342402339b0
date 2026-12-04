@@ -23,6 +23,13 @@ final class TXTTests:XCTestCase{
         XCTAssertEqual(sections.map(\.title),["第 1 节","第一章 开始","第二章 继续","番外：结尾"])
         XCTAssertEqual(sections.map(\.text).joined(),raw.replacingOccurrences(of:"\r\n",with:"\n"))
     }
+    func testCustomHeadingPreservesAllText()throws{
+        let raw="preface\nCH1\ntext\nCH22\nend"
+        let sections=try TXTImporter.sections(raw,mode:.custom,customHeading:"^CH[0-9]{1,4}$")
+        XCTAssertEqual(sections.map(\.title),["第 1 节","CH1","CH22"])
+        XCTAssertEqual(sections.map(\.text).joined(),raw)
+        XCTAssertThrowsError(try TXTImporter.sections(raw,mode:.custom,customHeading:"(a+)+"))
+    }
     func testBlankPreface()throws{
         let raw="\n\n第一章 开始\n正文\n\n"
         let sections=try TXTImporter.sections(raw)
