@@ -1,39 +1,45 @@
-# 阅读 · iOS
+# 阅读 · iOS / iPadOS
 
-本分支 **legado-E-iOS** 是 Legado-E（阅读 Sigma）的 iOS/iPadOS 原生移植开发线。当前为 0.4.6 WebView 与兼容开发阶段，不是可完整阅读的版本。
+Legado-E（阅读 Sigma）的 Swift 原生移植候选版，面向 iPhone 和 iPad。
 
-- 原版 Android 保留在 [main](../../tree/main)，基准提交 `8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c`。
-- 应用名称：阅读；保留原版图标；最低 iOS 17；SwiftUI + UIKit + 独立 Swift 模块。
-- iOS 源码位于 [ios/](ios/)，原版 Android 文件留作参考，不在本开发线上改造。
-- 目标：先实现基准版本功能等价，1.0.0 后再引入增强功能。不预置第三方书源。
-- [路线图](ios/docs/ROADMAP.md) · [功能对照](ios/docs/FEATURE-PARITY.md) · [架构](ios/docs/ARCHITECTURE.md)
+**当前源码版本：1.0.0 RC.1。** 候选发行开发线，不代表 Android 原版功能完全等价或已通过真机验证。是否已有可下载 IPA，以实际 Releases 和构建记录为准。
 
-## 开发
-macOS 安装 Xcode 和 XcodeGen。执行 `cd ios && swift test && ./scripts/generate-project.sh`，打开 `Reader.xcodeproj`。真机签名需自行配置。当前包含工程、书源/订阅 JSON 导入、SQLite 保存（源、书籍、章节数据接口）、基础界面和独立 HTTP 网络核心；新增离线 CSS/XPath/JSONPath/Regex 兼容子集与规则调试页；新增受限离线 JavaScript 调试及基础工具；尚未实现在线搜索、书源自动脚本执行和正文阅读。
+[候选发行](../../releases) · [CI 构建](../../actions/workflows/ios-ci.yml) · [使用指南](ios/docs/USER-GUIDE.md) · [已知限制](ios/docs/FEATURE-PARITY.md) · [发行门禁](ios/docs/RELEASE-GATES.md)
 
-## License
-GPL-3.0；保留原项目归属及许可证。仅使用合法授权内容。原版说明见 main 分支。
+## 功能概览
 
-阅读 iOS：新增受限、手动书源登录（同源 HTTPS）和渲染内容诊断；尚不支持自动书源脚本或跨站登录。
+| 功能 | 当前源码实现 |
+|---|---|
+| 书源与订阅源 | JSON 导入导出、编辑、分组、启停；静态规则子集 |
+| 在线小说 | 授权静态搜索、发现、详情、目录、正文、换源及只读评论扩展 |
+| 小说阅读 | 原生排版、分页、字体背景、进度、书签、净化与简繁转换 |
+| 本地书籍 | TXT 编码/分章、EPUB 2/3 文本、封面及独立插图 |
+| 离线阅读 | 按章节永久保存、前台暂停与恢复、书架管理 |
+| 漫画与听书 | 同源图片、横纵浏览、有限音频文件播放、系统 TTS |
+| 视频及时间轴 | 有界 MP4/MOV、SRT/VTT、LRC、JSON 定时评论 |
+| 订阅 | RSS 2.0/Atom、静态规则、分类、未读、收藏 |
+| 备份 | 本地逻辑备份、预览/校验/恢复、手动 WebDAV |
+| 外观与诊断 | 四栏导航、宽屏侧栏、主题、缓存管理、会话日志 |
 
-阅读 iOS 0.5.1：书源/订阅源管理、启停、分组、批量操作、JSON 编辑与导入导出。未开放在线搜索。
+不预置第三方来源，不自动执行导入书源的脚本；仅使用合法授权内容。
 
-阅读 iOS 0.5.2：新增明确授权的静态多书源在线搜索，暂不执行 JS 或自动复用登录 Cookie；在线详情与目录待后续。
+## 安装与构建
 
-阅读 iOS 0.5.4：静态发现分类、书籍详情与单页目录、手动封面加载及本地书架；正文阅读、动态和多页目录未完成。
+iOS / iPadOS 17 或以上，ARM64 设备。Releases 中若存在 Reader-iOS-1.0.0-rc.1-unsigned.ipa，则为未签名候选包，不能直接安装，需自行合法签名。校验 SHA256SUMS.txt。
 
-阅读 iOS 0.5.6：保守跨源合并、手动换源、静态书源检测；正文阅读及真实书源兼容仍待开发和验收。
+macOS 安装 Xcode 和 XcodeGen：
 
-阅读 iOS 0.6.2：新增静态正文解析、可清理章节缓存及 Core Text 原生分页；阅读进度持久化、排版设置与复杂内容规则待后续验收。
+    cd ios
+    swift test
+    ./scripts/generate-project.sh
+    open Reader.xcodeproj
 
-阅读 iOS 0.6.4：阅读主题与排版设置、章节进度自动保存、继续阅读、书签和目录跳转初版。
-阅读 iOS 0.6.6：纯文本正文净化、简繁转换、受限多页正文及只读评论扩展；完整原版评论、任意正则及真机仍待完善。
-阅读 iOS 0.7.2：本地 TXT 文件导入、编码选择、预览及自动分章，加入书架后离线阅读。EPUB 与在线离线下载仍待开发。
-阅读 iOS 0.7.4：无加密 EPUB 2/3 流式文本导入、书名作者、文件级目录、封面及章节图片预览；原始样式、行内图片及固定版式未移植。
-阅读 iOS 0.7.6：前台离线下载、按章断点恢复与书架分组管理；不支持 iOS 后台常驻任务。
-阅读 iOS 0.8.2：静态漫画书源、同源图片与独立横纵阅读器；不执行动态图片规则，暂无漫画永久下载。
-阅读 iOS 0.8.4：静态听书源、本地内存音频播放及系统TTS朗读初版；后台音频已配置，实际真机待验收。
-阅读 iOS 0.8.6：静态视频源、本地原生播放、SRT/VTT 字幕、LRC 歌词及 JSON 定时评论子集；不支持直播及原版动态弹幕。
-阅读 iOS 0.9.2：标准 RSS/Atom 订阅、静态列表规则、纯文本文章阅读、分类、未读和收藏；不执行动态订阅脚本。
-阅读 iOS 0.9.4：有界本地逻辑备份、校验与事务恢复、安全副本及手动 WebDAV 新文件上传回读；备份未加密，非自动同步。
-阅读 iOS 0.9.6：自适应导航、统一外观及设置、诊断日志和存储管理；下一阶段 1.0 RC，仍需完整 CI、真机、实际来源兼容性验收。
+CI 从相同提交执行测试、模拟器编译、设备 Release 编译、IPA 校验及 SHA256 校验；成功后才创建 prerelease。
+
+## 开发与许可
+
+22 个独立 Swift 核心模块，源码位于 [ios/Sources](ios/Sources)，界面位于 [ios/App](ios/App)。详见 [架构](ios/docs/ARCHITECTURE.md) 与 [路线图](ios/docs/ROADMAP.md)。
+
+开发分支 legado-E-iOS。原 Android [main](../../tree/main) 保留，基准提交 8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c。应用名称“阅读”，沿用原版图标。
+
+[GPL-3.0](LICENSE)，保留 Legado-E 及上游 Legado 贡献者归属；第三方许可证见 [ios/docs/licenses](ios/docs/licenses)。候选发行对应源码由相同 tag 提供。未声称上游官方背书。

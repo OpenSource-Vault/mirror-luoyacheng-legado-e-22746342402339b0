@@ -6,3 +6,6 @@
 - 媒体：漫画位置/高清缩放、音视频流媒体、后台/锁屏、TTS 实际设备，尚需完善；离线下载不是系统后台任务。
 - WebDAV：真实服务 HEAD/GET/PUT、拒绝覆盖、失败恢复；备份未加密、不含设置及Keychain/脚本变量，96MiB文件上限。
 - 发行：保留 Android main；固定依赖、许可证、设备 Release 编译、IPA 签名方式和实际安装验证。无设备验收不得称完整稳定版。
+
+## RC.1 自动门禁
+Swift 全量测试 → XcodeGen → unsigned simulator build → Release iphoneos arm64 → IPA 压缩包及 Info.plist 校验 → SHA256 → artifact → GitHub prerelease。发布 job 才有 contents:write。未签名 IPA 需自行合法签名，不等于安装成功。0.9.6 run 47356820687 在进入 RC 时仍 queued；0.9.4 failure/cancelled 日志404，不能推断原因。

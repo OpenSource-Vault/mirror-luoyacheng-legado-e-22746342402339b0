@@ -57,6 +57,7 @@ targets:
     info:
       path: ReaderInfo.plist
       properties:
+        ReaderReleaseChannel: rc.1
         UIBackgroundModes:
           - audio
     settings:
@@ -68,8 +69,8 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.books
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: 0.9.6
-        CURRENT_PROJECT_VERSION: 24
+        MARKETING_VERSION: 1.0.0
+        CURRENT_PROJECT_VERSION: 25
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:

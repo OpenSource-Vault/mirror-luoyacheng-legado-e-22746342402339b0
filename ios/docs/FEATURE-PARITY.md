@@ -1,21 +1,23 @@
-# 功能对照（初步清单，尚未完整源码审计）
+# Android 基准功能对照 · RC.1
 
-| 原版功能 | 参考路径（main 下 app/src/main/java/io/legado/app） | 当前状态 |
+以下是源码范围，不是实际书源/真机验收结果。
+
+| 原版领域 | iOS 对应 | 限制 |
 |---|---|---|
-| 5 种书源类型及字段 | data/entities/BookSource.kt | JSON 导入及 SQLite 保存，未执行 |
-| 订阅规则 | data/entities/RssSource.kt; model/rss | JSON 导入及 SQLite 保存，未执行 |
-| 书源搜索/发现/详情/目录/正文 | model/webBook | 待移植 |
-| 组合规则、JS、动态 URL | model/analyzeRule; help/JsExtensions | 初始离线 CSS/XPath/JSONPath/Regex 与组合规则、静态 URL；JS 待移植，差分待验收 |
-| 书架/分组/书签/记录 | data/entities; ui/book | Book/Chapter SQLite 保存、读取、目录事务与级联删除；UI、分组与书签待移植 |
-| 本地 TXT/EPUB、替换、字典 | model/localBook; ui/replace; ui/dict | 待移植 |
-| 阅读/排版/仿真/滚动/段评 | model/ReadBook.kt; data/entities/rule/ReviewRule.kt | 待移植；原版未实现项另标 |
-| 漫画/音频/视频/歌词/弹幕 | model/ReadManga.kt; AudioPlay.kt; VideoPlay.kt | 待移植 |
-| 文件下载/缓存 | model/Download.kt; CacheBook.kt | 待移植 |
-| 自定义 TTS | model/ReadAloud.kt; data/entities/HttpTTS.kt | 待移植 |
-| 规则订阅、同步、API/URL Scheme | model/RuleUpdate.kt; model/remote; api | 待审计 |
+| 书源 | SourceCore, StorageCore | 文件类型未完整执行 |
+| 搜索/发现/详情/目录 | BookSearchCore | 静态同源子集，复杂 JS、动态分类、目录分页有限 |
+| 规则/Java/JS | RuleEngine, JavaCompat, JavaScriptRuntime, JavaScriptBridge, ScriptContextCore, ScriptNetworkCore | 不自动执行任意导入脚本，无完整 Android 差分 |
+| 登录 | WebLoginCore | 手动同源 HTTPS，未自动联动抓取 |
+| 书架/进度 | StorageCore, SigmaCore | 无多设备合并 |
+| 小说正文及评论 | ContentCore, TypographyCore | 静态正文、原生分页、只读评论扩展；协议兼容有限 |
+| TXT/EPUB | LocalBookCore | 不保留原文件；无原版 CSS、行内图、固定版式、DRM |
+| 下载 | OfflineCore | 前台按章，目录替换可清除旧下载 |
+| 漫画 | ComicCore | 同源缩略图，动态解密、CDN、高清缩放、持久位置未完整实现 |
+| 音频/TTS | AudioCore | 8MiB 完整音频文件，系统语音；后台/锁屏待真机验证 |
+| 视频/弹幕 | VideoCore | 24MiB MP4/MOV，无HLS/直播；定时纯文本 |
+| RSS/Atom | RSSCore | 无后台刷新、动态脚本或原文二次抓取 |
+| 备份/同步 | BackupCore | 未加密96MiB，手动WebDAV，无增量合并、Keychain或设置 |
+| UI / iPad | SwiftUI, DiagnosticsCore | 旋转、VoiceOver、真机待验收 |
+| 字典、规则订阅、外部API、URL scheme | 未完成 | 后续专项移植 |
 
-验收字段后续细化为原版实现位置、iOS 模块、用例、结果、限制、证据。使用自建或合法授权测试源及固定响应，比较 Android 与 iOS 的搜索、目录、正文等输出。不承诺所有第三方源可用。
-
-网络基础：URLSession GET/POST/HEAD、会话 Cookie、次数/毫秒限流、显式字符编码。尚未连接规则引擎，可选 Keychain 持久 Cookie 已编写，Apple 实测、跨站重定向及真实书源兼容待验收。
-
-0.3.1：JSONPath 高级子集、正则分组/首次替换、HTML/JSON 片段、UTF-8 静态 HTTP 请求编译器已编写。未通过 Android 差分，复杂规则仍有缺口。
+0.9.2 CI 141项及模拟器构建通过；0.9.4 工作流失败、任务取消且日志不可用；0.9.6 进入 RC 时排队。RC.1 结果以实际 CI 和设备验收为准。

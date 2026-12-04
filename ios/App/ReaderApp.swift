@@ -107,10 +107,15 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{ScriptDebugView()}label:{Label("离线脚本调试",systemImage:"terminal")}
             }
             Section("关于"){
-                LabeledContent("阅读",value:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.9.6")
+                LabeledContent("阅读",value:versionLabel)
                 NavigationLink{CompatibilityView()}label:{Label("兼容范围与使用提示",systemImage:"info.circle")}
             }
         }.navigationTitle("我的")
+    }
+    private var versionLabel:String{
+        let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0.0"
+        let channel=Bundle.main.object(forInfoDictionaryKey:"ReaderReleaseChannel") as? String ?? "rc.1"
+        return version+"-"+channel
     }
     private func load()async{
         busy=true;defer{busy=false}

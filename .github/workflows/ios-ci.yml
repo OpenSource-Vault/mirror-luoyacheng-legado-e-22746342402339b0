@@ -7,6 +7,11 @@ on:
     branches: [legado-E-iOS]
     paths: ['ios/**', '.github/workflows/ios-ci.yml']
   workflow_dispatch:
+    inputs:
+      publish_candidate:
+        description: Publish the verified RC.1 prerelease
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -15,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
@@ -33,6 +38,24 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
+      - name: Build unsigned ARM64 device app
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
+        run: |
+          set -o pipefail
+          xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
+      - name: Package and verify device IPA
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
+        run: bash scripts/package-ipa.sh "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app"
+      - name: Upload verified candidate files
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/legado-E-iOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-ios-rc1
+          path: |
+            ios/dist/*.ipa
+            ios/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
       - name: Retain CI logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -41,3 +64,32 @@ jobs:
           path: ios/*.log
           if-no-files-found: ignore
           retention-days: 7
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/legado-E-iOS' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_candidate))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: reader-ios-rc1
+          path: candidate
+      - name: Verify and publish immutable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          tag=ios-v1.0.0-rc.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "阅读 iOS 1.0.0 RC.1" --notes-file ios/docs/RC1-RELEASE-NOTES.md candidate/*.ipa candidate/SHA256SUMS.txt
+
