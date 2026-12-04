@@ -1,6 +1,9 @@
 name: iOS CI
-run-name: iOS stage ${{ inputs.stage }} · ${{ github.sha }}
+run-name: iOS stage ${{ inputs.stage || 'requested' }} · ${{ github.sha }}
 on:
+  push:
+    branches: [legado-E-iOS]
+    paths: ['.github/ios-ci-request']
   workflow_dispatch:
     inputs:
       stage:
@@ -26,17 +29,27 @@ jobs:
       run:
         working-directory: ios
     steps:
+      - uses: actions/checkout@v4
       - name: Validate stage options
+        id: options
         working-directory: .
         env:
+          EVENT: ${{ github.event_name }}
           STAGE: ${{ inputs.stage }}
           DEVICE: ${{ inputs.build_device }}
         run: |
+          set -euo pipefail
+          if [[ "$EVENT" == push ]]; then
+            STAGE="$(sed -n '1p' .github/ios-ci-request)"
+            DEVICE=true
+          fi
+          case "$STAGE" in A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
+          case "$DEVICE" in true|false) ;; *) echo 'Invalid device option' >&2; exit 1 ;; esac
           if [[ "$STAGE" == F && "$DEVICE" != true ]]; then
             echo 'Stage F requires ARM64 device build.' >&2
             exit 1
           fi
-      - uses: actions/checkout@v4
+          printf 'stage=%s\ndevice=%s\n' "$STAGE" "$DEVICE" >> "$GITHUB_OUTPUT"
       - name: Swift unit tests
         run: |
           set -o pipefail
@@ -50,7 +63,7 @@ jobs:
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
       - name: Build unsigned ARM64 device app
-        if: inputs.build_device
+        if: steps.options.outputs.device == 'true'
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
@@ -58,7 +71,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-ci-logs-${{ inputs.stage }}-${{ github.sha }}
+          name: ios-ci-logs-${{ steps.options.outputs.stage || 'invalid' }}-${{ github.sha }}
           path: ios/*.log
           if-no-files-found: ignore
           retention-days: 7
