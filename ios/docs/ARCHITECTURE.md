@@ -23,3 +23,5 @@ ScriptContextCore 可显式注入 StorageCore.SQLiteSourceStore，按源保存�
 WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 HTTP 登录客户端通过 LoginRegistry 显式同步；Keychain 可选。页面 JS 仅为网站自身 JS，固定 HTML 提取运行于 defaultClient，不向脚本暴露 Cookie 或原生 WebView。内容规则不是 DNS/IP 防火墙。
 
 0.5.1：SourceCore 新增管理模型、过滤和元数据补丁；StorageCore 事务执行导入冲突策略、批量修改、CAS 全量编辑、删除源及源脚本变量；SwiftUI 来源管理页面使用同一 SourceRepository，不新增外部依赖。删除不会删书架或 Keychain 登录，需用户先清除登录；导出定义可能包含自定义敏感字段，需明确确认。
+
+0.5.2：BookSearchCore -> SourceCore / NetworkCore / RuleEngine；仅显式选择的同源 HTTPS 静态 CSS/JSONPath 书源、匿名客户端、最多 12 源与 3 并发、结果逐源返回及取消。在线语法比离线更严格，禁止脚本、正则、XPath 及动态模板。结果不自动加载封面、不进入远程详情。登录复用、跨源链接、完整搜索兼容待后续。

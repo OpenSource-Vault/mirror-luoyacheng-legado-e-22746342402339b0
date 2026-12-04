@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SourceCore
+import NetworkCore
+
+public protocol BookSearchTransport:Sendable {
+    func fetch(_ plan:SearchPlan) async throws->SourceResponse
+}
+/// Anonymous, source-bound clients with shared rate gates across searches.
+/// Never reuse login Cookie or credential stores for this first online milestone.
+public actor AnonymousSearchTransport:BookSearchTransport {
+    private struct Entry {
+        let source:SourceDocument
+        let client:SourceHTTPClient
+    }
+    private var entries:[String:Entry]=[:]
+    public init(){}
+    public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
+        guard plan.permission.allows(plan.request) else { throw SearchFailure.permission }
+        let id=plan.source.id
+        let client:SourceHTTPClient
+        if let entry=entries[id],entry.source==plan.source { client=entry.client }
+        else {
+            // Do not reset a live source rate gate merely because metadata changed.
+            if entries[id] != nil { throw SearchFailure.permission }
+            guard entries.count<128 else { throw SearchFailure.limit }
+            let rate=RatePolicy(rule:plan.source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
+            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:plan.permission.origin)
+            entries[id]=Entry(source:plan.source,client:client)
+        }
+        return try await client.perform(plan.request)
+    }
+}
+public struct SearchOutcome:Sendable {
+    public let sourceID:String
+    public let sourceName:String
+    public let hits:[SearchHit]
+    public let error:String?
+}
+public struct SearchCoordinator:Sendable {
+    private let transport:any BookSearchTransport
+    public init(transport:any BookSearchTransport){self.transport=transport}
+    public func search(sources:[SourceDocument],keyword:String,page:Int=1,permissions:[String:SearchPermission],
+                       onOutcome:@escaping @Sendable (SearchOutcome) async->Void) async throws {
+        guard !sources.isEmpty,sources.count<=12,Set(sources.map(\.id)).count==sources.count else { throw SearchFailure.limit }
+        // Three workers at most. Child failures do not discard other source results.
+        try await withThrowingTaskGroup(of:SearchOutcome.self){ group in
+            var index=0
+            func add(_ source:SourceDocument) {
+                group.addTask {
+                    try Task.checkCancellation()
+                    do {
+                        guard let permission=permissions[source.id] else {throw SearchFailure.permission}
+                        let plan=try SearchPlan(source:source,keyword:keyword,page:page,permission:permission)
+                        let response=try await transport.fetch(plan)
+                        try Task.checkCancellation()
+                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:try plan.parse(response),error:nil)
+                    }catch is CancellationError{throw CancellationError()}
+                    catch{
+                        try Task.checkCancellation()
+                        let message=(error as? SearchFailure)?.errorDescription ?? "请求或解析失败；请核对书源规则"
+                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:[],error:message)
+                    }
+                }
+            }
+            while index<min(3,sources.count){add(sources[index]);index+=1}
+            while let outcome=try await group.next(){
+                try Task.checkCancellation()
+                await onOutcome(outcome)
+                if index<sources.count{add(sources[index]);index+=1}
+            }
+        }
+    }
+}

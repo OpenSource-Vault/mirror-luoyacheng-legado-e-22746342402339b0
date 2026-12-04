@@ -1,0 +1,90 @@
+import XCTest
+import Foundation
+import SigmaCore
+import SourceCore
+import NetworkCore
+import BookSearchCore
+
+private actor SearchFixture:BookSearchTransport {
+    var count=0
+    var active=0
+    var peak=0
+    func fetch(_ plan:SearchPlan) async throws->SourceResponse {
+        count+=1;active+=1;peak=max(peak,active);defer{active-=1}
+        try await Task.sleep(nanoseconds:20_000_000)
+        if plan.source.name=="failure"{throw SearchFailure.invalidResponse}
+        return SourceResponse(data:Data(#"{"books":[{"name":"示例","author":"作者","url":"/book/1"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+    }
+    func stats()->(Int,Int){(count,peak)}
+}
+private actor Collector {
+    var items:[SearchOutcome]=[]
+    func add(_ item:SearchOutcome){items.append(item)}
+    func get()->[SearchOutcome]{items}
+}
+final class SearchTests:XCTestCase {
+    func source(_ name:String="test",host:String="books.example.test",html:Bool=false,search:String="/search?q={{key}}&p={{page}}",list:String?=nil,enabled:Bool=true,header:Any?=nil)throws->SourceDocument {
+        var fields:[String:Any]=["bookSourceUrl":"https://"+host,"bookSourceName":name,"enabled":enabled,"searchUrl":search,
+            "ruleSearch":["bookList":list ?? (html ? "@CSS:div.item":"$.books[*]"),"name":html ? "@CSS:a@text":"$.name","author":html ? "@CSS:span@text":"$.author","bookUrl":html ? "@CSS:a@href":"$.url"]]
+        if let header{fields["header"]=header}
+        return try SourceCodec.decode(JSONSerialization.data(withJSONObject:fields))[0]
+    }
+    func permission(_ source:SourceDocument,post:Bool=false)throws->SearchPermission {
+        SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))),allowPOST:post)
+    }
+    func testJSONAndURL()throws {
+        let source=try source()
+        let plan=try SearchPlan(source:source,keyword:"中 &",page:2,permission:permission(source))
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?q=%E4%B8%AD%20%26&p=2")
+        let body=#"{"books":[{"name":"A","author":"B","url":"/book/1"},{"name":"duplicate","url":"/book/1"},{"name":"bad","url":"https://other.test/"}]}"#
+        let results=try plan.parse(SourceResponse(data:Data(body.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil))
+        XCTAssertEqual(results.map(\.name),["A"]);XCTAssertEqual(results.first?.author,"B")
+        XCTAssertEqual(results.first?.bookURL.absoluteString,"https://books.example.test/book/1")
+    }
+    func testHTML()throws {
+        let source=try source(html:true)
+        let plan=try SearchPlan(source:source,keyword:"A",permission:permission(source))
+        let body="<div class='item'><a href='/one'>甲</a><span>作者</span></div><div class='item'><a href='/two'>乙</a></div>"
+        let results=try plan.parse(SourceResponse(data:Data(body.utf8),url:plan.request.url,status:200,contentType:"text/html",charset:nil))
+        XCTAssertEqual(results.map(\.name),["甲","乙"])
+    }
+    func testUnsafeRulesAndHeaders()throws {
+        for list in ["@js:result","$.books[?(@.x)]",":(a+)+","@CSS:div##a##b","@XPath://a"]{
+            let source=try source(list:list)
+            XCTAssertThrowsError(try SearchPlan(source:source,keyword:"x",permission:permission(source)),list)
+        }
+        let secret=try source(header:["Authorization":"token"])
+        XCTAssertThrowsError(try SearchPlan(source:secret,keyword:"x",permission:permission(secret)))
+        let other=try source(search:"https://other.test/?q={{key}}")
+        XCTAssertThrowsError(try SearchPlan(source:other,keyword:"x",permission:permission(other)))
+        let disabled=try source(enabled:false)
+        XCTAssertThrowsError(try SearchPlan(source:disabled,keyword:"x",permission:permission(disabled)))
+    }
+    func testPOSTPermission()throws {
+        let source=try source(search:#"/search,{"method":"POST","body":"q={{key}}"}"#)
+        XCTAssertThrowsError(try SearchPlan(source:source,keyword:"x",permission:permission(source)))
+        XCTAssertEqual(try SearchPlan(source:source,keyword:"x",permission:permission(source,post:true)).request.method,.post)
+    }
+    func testBoundedMultiSourceAndFailure()async throws {
+        let sources=try (0..<5).map{try source($0==2 ? "failure":"test",host:"books\($0).example.test")}
+        let permissions=try Dictionary(uniqueKeysWithValues:sources.map{($0.id,try permission($0))})
+        let fixture=SearchFixture(),collector=Collector()
+        try await SearchCoordinator(transport:fixture).search(sources:sources,keyword:"x",permissions:permissions){await collector.add($0)}
+        let result=await collector.get(),stats=await fixture.stats()
+        XCTAssertEqual(result.count,5);XCTAssertEqual(result.filter{$0.error != nil}.count,1)
+        XCTAssertEqual(result.flatMap(\.hits).count,4);XCTAssertEqual(stats.0,5);XCTAssertLessThanOrEqual(stats.1,3)
+    }
+    func testMissingPermissionDoesNotRequest()async throws {
+        let source=try source(),fixture=SearchFixture(),collector=Collector()
+        try await SearchCoordinator(transport:fixture).search(sources:[source],keyword:"x",permissions:[:]){await collector.add($0)}
+        let stats=await fixture.stats(),result=await collector.get()
+        XCTAssertEqual(stats.0,0);XCTAssertNotNil(result.first?.error)
+    }
+    func testCancellation()async throws {
+        let source=try source(),fixture=SearchFixture(),collector=Collector()
+        let permission=try permission(source)
+        let task=Task{try await SearchCoordinator(transport:fixture).search(sources:[source],keyword:"x",permissions:[source.id:permission]){await collector.add($0)}}
+        task.cancel()
+        do{try await task.value;XCTFail("expected cancellation")}catch is CancellationError{}
+    }
+}

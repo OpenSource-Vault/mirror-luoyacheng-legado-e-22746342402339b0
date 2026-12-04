@@ -23,7 +23,7 @@ struct RootView: View {
         TabView {
             placeholder("书架", icon: "books.vertical", message: "阅读引擎将在后续阶段移植")
                 .tabItem { Label("书架", systemImage: "books.vertical") }
-            placeholder("发现", icon: "safari", message: "书源搜索和发现尚未实现")
+            NavigationStack { BookSearchView(records:sources) }
                 .tabItem { Label("发现", systemImage: "safari") }
             NavigationStack {
                 SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
@@ -40,7 +40,7 @@ struct RootView: View {
                         }
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.5.1 · 书源管理开发版"); Text("支持来源管理、离线调试和受限手动登录；在线搜索尚未开放。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.5.2 · 在线搜索开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }
