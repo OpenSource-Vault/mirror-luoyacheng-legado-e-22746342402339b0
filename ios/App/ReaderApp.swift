@@ -21,9 +21,9 @@ struct RootView: View {
     @State private var repository = SourceRepository(store: SQLiteSourceStore(file: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"), legacyFile: URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     var body: some View {
         TabView {
-            placeholder("书架", icon: "books.vertical", message: "阅读引擎将在后续阶段移植")
+            NavigationStack { LocalShelfView(repository:repository) }
                 .tabItem { Label("书架", systemImage: "books.vertical") }
-            NavigationStack { BookSearchView(records:sources) }
+            NavigationStack { BookSearchView(records:sources,repository:repository) }
                 .tabItem { Label("发现", systemImage: "safari") }
             NavigationStack {
                 SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
@@ -40,7 +40,7 @@ struct RootView: View {
                         }
                     }
                     Section("诊断") { NavigationLink("离线规则调试") { RuleDebugView() }; NavigationLink("离线脚本调试") { ScriptDebugView() } }
-                    Section("关于") { LabeledContent("阅读", value: "0.5.2 · 在线搜索开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
+                    Section("关于") { LabeledContent("阅读", value: "0.5.4 · 发现与书籍详情开发版"); Text("支持来源管理、离线调试、受限手动登录和经授权的静态在线搜索。").font(.footnote) }
                 }.navigationTitle("我的")
             }.tabItem { Label("我的", systemImage: "person.crop.circle") }
         }

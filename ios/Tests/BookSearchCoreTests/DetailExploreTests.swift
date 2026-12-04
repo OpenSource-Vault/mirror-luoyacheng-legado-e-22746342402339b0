@@ -1,0 +1,60 @@
+import XCTest
+import Foundation
+import SourceCore
+import SigmaCore
+import NetworkCore
+import BookSearchCore
+
+final class DetailExploreTests:XCTestCase {
+    func source(_ changes:[String:Any]=[:])throws->SourceDocument {
+        var fields:[String:Any]=["bookSourceUrl":"https://books.example.test","bookSourceName":"test","searchUrl":"/search?q={{key}}",
+          "exploreUrl":"推荐::/popular?p={{page}}\n其他::https://other.test",
+          "ruleSearch":["bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"],
+          "ruleExplore":["bookList":"$.items[*]","name":"$.title","bookUrl":"$.url"],
+          "ruleBookInfo":["name":"$.name","tocUrl":"$.toc","coverUrl":"$.cover"],
+          "ruleToc":["chapterList":"-$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"]]
+        fields.merge(changes){_,new in new}
+        return try SourceCodec.decode(JSONSerialization.data(withJSONObject:fields))[0]
+    }
+    func permission(_ source:SourceDocument)throws->SearchPermission {
+        SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
+    }
+    func response(_ url:URL,_ body:String)->SourceResponse {
+        SourceResponse(data:Data(body.utf8),url:url,status:200,contentType:"application/json",charset:nil)
+    }
+    func testExploreStaticFormats()throws{
+        let source=try source()
+        let categories=try ExploreCategory.categories(source)
+        XCTAssertEqual(categories.map(\.title),["推荐"])
+        let plan=try SearchPlan(source:source,keyword:"",page:2,permission:permission(source),category:categories[0])
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/popular?p=2")
+        XCTAssertEqual(try plan.parse(response(plan.request.url,#"{"items":[{"title":"发现书籍","url":"/book"}]}"#)).map(\.name),["发现书籍"])
+        let json=try self.source(["exploreUrl":#"[{"title":"分类","url":"/list"},{"title":"按钮","url":"/list","type":"button"}]"#])
+        XCTAssertEqual(try ExploreCategory.categories(json).map(\.title),["分类"])
+    }
+    func testDisabledAndDynamicExplore()throws{
+        XCTAssertTrue(try ExploreCategory.categories(source(["enabledExplore":false])).isEmpty)
+        XCTAssertThrowsError(try ExploreCategory.categories(source(["exploreUrl":"@js:result"])))
+    }
+    func hit(_ source:SourceDocument)throws->SearchHit {
+        let plan=try SearchPlan(source:source,keyword:"book",permission:permission(source))
+        return try XCTUnwrap(plan.parse(response(plan.request.url,#"{"books":[{"name":"旧书名","url":"/book"}]}"#)).first)
+    }
+    func testInfoAndTOC()throws{
+        let source=try source(),hit=try hit(source)
+        let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))
+        let book=try plan.parseInfo(response(plan.request.url,#"{"name":"书名","toc":"/toc","cover":"/cover.jpg"}"#))
+        XCTAssertEqual(book.title,"书名")
+        let request=try plan.tocRequest(book)
+        let chapters=try plan.parseTOC(response(request.url,#"{"chapters":[{"name":"二","url":"/2"},{"name":"一","url":"/1"},{"name":"跨站","url":"https://other.test/"}]}"#),book:book)
+        XCTAssertEqual(chapters.map(\.title),["一","二"])
+        XCTAssertEqual(chapters.map(\.index),[0,1])
+    }
+    func testRejectCrossOriginAndDynamicTOC()throws{
+        let source=try source(),hit=try hit(source)
+        let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))
+        XCTAssertThrowsError(try plan.parseInfo(response(plan.request.url,#"{"toc":"https://other.test/toc"}"#)))
+        let bad=try self.source(["ruleToc":["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url","nextTocUrl":"$.next"]])
+        XCTAssertThrowsError(try BookDetailPlan(source:bad,hit:hit,permission:permission(bad)))
+    }
+}

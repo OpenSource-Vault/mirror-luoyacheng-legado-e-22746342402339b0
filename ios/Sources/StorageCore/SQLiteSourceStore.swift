@@ -215,6 +215,27 @@ extension SQLiteSourceStore {
             }
         }
     }
+    /// Insert a new book and its first TOC atomically. Never overwrite existing reading progress.
+    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord])throws {
+        guard validKey(book.id),!chapters.isEmpty,chapters.allSatisfy({$0.bookURL==book.id && validKey($0.url) && $0.index>=0}),
+              Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count else {throw StorageError("Invalid book or chapters")}
+        try withDatabase { db in
+            try transaction(db) {
+                try statement(db,"INSERT INTO library_books(id,payload) VALUES(?,?)") { stmt in
+                    try bindText(db,stmt,1,book.id);try bindRecord(db,stmt,2,book)
+                    guard sqlite3_step(stmt)==SQLITE_DONE else {throw StorageError("Book already exists or cannot be saved")}
+                }
+                try statement(db,"INSERT INTO library_chapters(book_id,url,ordinal,payload) VALUES(?,?,?,?)") { stmt in
+                    for chapter in chapters {
+                        try bindText(db,stmt,1,book.id);try bindText(db,stmt,2,chapter.url)
+                        guard sqlite3_bind_int64(stmt,3,Int64(chapter.index))==SQLITE_OK else {throw failure(db)}
+                        try bindRecord(db,stmt,4,chapter)
+                        guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else {throw failure(db)}
+                    }
+                }
+            }
+        }
+    }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_books ORDER BY id") { stmt in
@@ -298,6 +319,9 @@ public actor SourceRepository {
     private let store: SQLiteSourceStore
     public init(store: SQLiteSourceStore) { self.store = store }
     public func load() throws -> [SourceDocument] { try store.load() }
+    public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
+    public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func importFile(_ url: URL) throws -> (records: [SourceDocument], imported: Int) {
         let incoming=try readFile(url)
         return (try store.merge(incoming),incoming.count)

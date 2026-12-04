@@ -17,19 +17,22 @@ public actor AnonymousSearchTransport:BookSearchTransport {
     private var entries:[String:Entry]=[:]
     public init(){}
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
-        guard plan.permission.allows(plan.request) else { throw SearchFailure.permission }
-        let id=plan.source.id
+        try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
+    }
+    public func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws->SourceResponse {
+        let request=try StaticPageRequest.validate(request,source:source,permission:permission)
+        let id=source.id
         let client:SourceHTTPClient
-        let rate=RatePolicy(rule:plan.source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
-        if let entry=entries[id],entry.origin==plan.permission.origin,entry.rate==rate { client=entry.client }
+        let rate=RatePolicy(rule:source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
+        if let entry=entries[id],entry.origin==permission.origin,entry.rate==rate { client=entry.client }
         else {
             // Do not reset a live source rate gate merely because metadata changed.
             if entries[id] != nil { throw SearchFailure.permission }
             guard entries.count<128 else { throw SearchFailure.limit }
-            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:plan.permission.origin)
-            entries[id]=Entry(origin:plan.permission.origin,rate:rate,client:client)
+            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:permission.origin)
+            entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
-        return try await client.perform(plan.request)
+        return try await client.perform(request)
     }
 }
 public struct SearchOutcome:Sendable {

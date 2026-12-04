@@ -85,13 +85,23 @@ public struct SearchPlan:Sendable {
     public let permission:SearchPermission
     private let rules:[String:String]
     private let reverse:Bool
-    public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission)throws {
+    public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text else { throw SearchFailure.disabled }
-        guard !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,keyword.utf8.count<=512,(1...100).contains(page),
+        guard (category != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty),keyword.utf8.count<=512,(1...100).contains(page),
               let base=URL(string:source.url),let origin=HTTPSOrigin(base),
               permission.sourceID==source.id,permission.origin==origin else { throw SearchFailure.permission }
-        guard let search=source.fields["searchUrl"]?.string,!search.isEmpty,
-              case .object(let fields)=source.fields["ruleSearch"] else { throw SearchFailure.unsupported }
+        let search:String
+        let fields:[String:JSONValue]
+        if let category {
+            guard source.discoveryEnabled,try ExploreCategory.categories(source).contains(category) else { throw SearchFailure.permission }
+            search=category.rule
+            if case .object(let explore)=source.fields["ruleExplore"],let list=explore["bookList"]?.string,!list.isEmpty { fields=explore }
+            else if case .object(let fallback)=source.fields["ruleSearch"] { fields=fallback }
+            else { throw SearchFailure.unsupported }
+        } else {
+            guard let raw=source.fields["searchUrl"]?.string,!raw.isEmpty,case .object(let searchFields)=source.fields["ruleSearch"] else { throw SearchFailure.unsupported }
+            search=raw;fields=searchFields
+        }
         var rules:[String:String]=[:]
         for key in ["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"] {
             if let raw=fields[key]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty {
@@ -104,31 +114,7 @@ public struct SearchPlan:Sendable {
         if list.hasPrefix("-") || list.hasPrefix("+"){list.removeFirst()}
         rules["bookList"]=list
         var request=try StaticRequestRule.compile(search,key:keyword,page:page,baseURL:base)
-        // Request-level options override source defaults only when names are identical
-        // case-insensitively. Sensitive headers are denied, never silently removed.
-        if let raw=source.fields["header"],raw != .null,raw != .string("") {
-            let decoded:JSONValue
-            if let text=raw.string { decoded=try JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)) }
-            else { decoded=raw }
-            guard case .object(let headers)=decoded else { throw SearchFailure.unsupported }
-            for (name,value) in headers {
-                guard let text=value.string else { throw SearchFailure.unsupported }
-                if !request.headers.keys.contains(where:{$0.caseInsensitiveCompare(name) == .orderedSame}) {
-                    request.headers[name]=text
-                }
-            }
-        }
-        guard permission.allows(request),(request.body?.count ?? 0)<=64*1024,request.headers.count<=16 else { throw SearchFailure.permission }
-        let safe:Set<String>=["accept","accept-language","content-type","user-agent","referer"]
-        var names=Set<String>()
-        for (name,value) in request.headers {
-            let lower=name.lowercased()
-            guard safe.contains(lower),names.insert(lower).inserted,value.utf8.count<=2048,
-                  !value.contains("\r"),!value.contains("\n"),!value.contains("{{"),!value.lowercased().contains("@js:"),!value.lowercased().contains("<js>"),!value.contains("\0") else { throw SearchFailure.permission }
-            if lower=="referer" {
-                guard let url=URL(string:value),origin.allows(url) else { throw SearchFailure.permission }
-            }
-        }
+        request=try StaticPageRequest.validate(request,source:source,permission:permission)
         self.source=source;self.request=request;self.permission=permission;self.rules=rules
     }
     public func parse(_ response:SourceResponse)throws->[SearchHit] {

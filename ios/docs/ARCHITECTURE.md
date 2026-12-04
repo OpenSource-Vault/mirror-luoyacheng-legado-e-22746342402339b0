@@ -25,3 +25,5 @@ WebLoginCore 依赖 SourceCore/NetworkCore；WebKit 非持久浏览器与同源 
 0.5.1：SourceCore 新增管理模型、过滤和元数据补丁；StorageCore 事务执行导入冲突策略、批量修改、CAS 全量编辑、删除源及源脚本变量；SwiftUI 来源管理页面使用同一 SourceRepository，不新增外部依赖。删除不会删书架或 Keychain 登录，需用户先清除登录；导出定义可能包含自定义敏感字段，需明确确认。
 
 0.5.2：BookSearchCore -> SourceCore / NetworkCore / RuleEngine；仅显式选择的同源 HTTPS 静态 CSS/JSONPath 书源、匿名客户端、最多 12 源与 3 并发、结果逐源返回及取消。在线语法比离线更严格，禁止脚本、正则、XPath 及动态模板。结果不自动加载封面、不进入远程详情。登录复用、跨源链接、完整搜索兼容待后续。
+
+0.5.3/0.5.4：BookSearchCore 复用 StaticPageRequest 和匿名客户端，增加 ExploreCategory、BookDetailPlan；App 单独 ExploreView、BookDetailView、LocalShelfView。StorageCore 原子新增书籍+目录，不覆盖已有记录。保留模块依赖方向。

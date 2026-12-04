@@ -6,6 +6,7 @@ import BookSearchCore
 
 @MainActor struct BookSearchView:View {
     let records:[SourceDocument]
+    let repository:SourceRepository
     @State private var query=""
     @State private var selected=Set<String>()
     @State private var allowPOST=false
@@ -22,6 +23,7 @@ import BookSearchCore
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
+            Section { NavigationLink("发现分类") { ExploreView(records:records,transport:transport,repository:repository) } }
             Section("在线搜索（静态规则试验版）") {
                 TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
                 NavigationLink("选择可信书源（\(chosen.count)/12）") {
@@ -56,11 +58,9 @@ import BookSearchCore
                 if hits.isEmpty{Text("暂无结果").foregroundStyle(.secondary)}
                 ForEach(hits){hit in
                     NavigationLink{
-                        Form {
-                            Section("搜索结果"){Text(hit.name).font(.headline);Text(hit.author);Text(hit.sourceName);Text(hit.intro);Text(hit.lastChapter)}
-                            Section("详情地址"){Text(hit.bookURL.absoluteString).textSelection(.enabled)}
-                            Text("在线详情与目录将在后续版本接入。").font(.caption)
-                        }.navigationTitle("书籍信息")
+                        if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
+                            BookDetailView(hit:hit,source:source,transport:transport,repository:repository)
+                        } else { ContentUnavailableView("书源已停用或删除",systemImage:"exclamationmark.circle") }
                     }label:{
                         VStack(alignment:.leading,spacing:4){
                             Text(hit.name).font(.headline)
