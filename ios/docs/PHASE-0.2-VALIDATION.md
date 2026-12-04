@@ -13,3 +13,5 @@
 CI [47302539510](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47302539510) 已完成：Swift 16/16 通过；图标脚本缺 isPlanar 参数导致工程生成失败，模拟器构建跳过。本提交补齐该参数，须以新运行验证工程生成及编译。另独立运行 Linux Swift Cookie 快照与过期过滤、限流及取消、SQLite SQL upsert/回滚/级联删除专项检查均通过；非完整仓库测试。Swift 单元测试不能代替 iOS 真机测试。默认跨源重定向拒绝；后续应明确授权与凭据隔离后再支持。SQLite 与网络模块尚未连接规则引擎。
 
 第二次 CI [47302869012](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47302869012)：16/16 再次通过；AppKit 24-bit 位图上下文初始化失败。已确认源文件为 PNG（192×192），本次改用 ImageIO + 32-bit 无 alpha CoreGraphics 上下文，原图案不变。新 CI 待验收。
+
+第三次 CI [47303219045](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47303219045)：Swift 测试通过、图标和 Xcode 工程生成通过；iOS 链接失败，日志明确为 Homebrew macOS libsqlite3 被 pkg-config 引入 iOS Simulator。移除 CSQLite 的 pkgConfig 和 brew provider，让 Apple SDK 使用系统头文件及 libsqlite3.tbd。修复待新 CI 验证。
