@@ -23,6 +23,19 @@ public struct SourceUpdatePreview:Sendable{
         changed=unique.filter{lookup[$0.id] != nil && lookup[$0.id] != $0}.count
         unchanged=unique.count-added-changed
     }
+    /// Reverse only overwritten definitions; newly imported sources are retained
+    /// because deleting them could cascade-delete RSS favorites and script data.
+    public func rollbackPreview(after current:[SourceDocument])throws->SourceUpdatePreview?{
+        let old=incoming.compactMap{item -> SourceDocument? in
+            guard let original=prior[item.id],original != item else{return nil}
+            return original
+        }
+        guard !old.isEmpty else{return nil}
+        let ids=Set(old.map(\.id))
+        let expected=incoming.filter{ids.contains($0.id)}
+        guard current.filter({ids.contains($0.id)}).sorted(by:{$0.id<$1.id})==expected.sorted(by:{$0.id<$1.id}) else{throw SourceEditError.conflict}
+        return try SourceUpdatePreview(incoming:old,current:current)
+    }
     public func matches(_ current:[SourceDocument])->Bool{
         let ids=Set(incoming.map(\.id))
         var lookup:[String:SourceDocument]=[:]

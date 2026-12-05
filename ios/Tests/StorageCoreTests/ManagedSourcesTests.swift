@@ -53,6 +53,19 @@ final class ManagedSourcesTests:XCTestCase {
             XCTAssertThrowsError(try store.importManaged(incoming,mode:.replaceExisting,expected:fresh))
         }
     }
+    func testSubscriptionRollbackPreservesNewSources()throws{
+        try withStore{store in
+            let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)
+            _=try store.merge(old)
+            let incoming=try decode(#"[{"bookSourceUrl":"a","bookSourceName":"new"},{"sourceUrl":"b"}]"#)
+            let preview=try SourceUpdatePreview(incoming:incoming,current:store.load())
+            let applied=try store.importManaged(incoming,mode:.replaceExisting,expected:preview)
+            let rollback=try XCTUnwrap(preview.rollbackPreview(after:applied.records))
+            let restored=try store.importManaged(rollback.incoming,mode:.replaceExisting,expected:rollback)
+            XCTAssertEqual(restored.records.map(\.name),["old","b"])
+            XCTAssertThrowsError(try preview.rollbackPreview(after:restored.records))
+        }
+    }
     func testPatchAndStaleEdit()throws{
         try withStore{store in
             let records=try decode(#"[{"bookSourceUrl":"a","custom":{"a":true}},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)

@@ -78,9 +78,11 @@ import AudioCore
     @State private var voice="zh-CN"
     @State private var speed=1.0
     @State private var began=false
+    @State private var online=false
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         NavigationStack{Form{
+            Section("在线朗读"){Button("自定义 HTTP 引擎"){speech.stop();online=true}}
             Section("系统朗读"){
                 Picker("语音",selection:$voice){Text("普通话").tag("zh-CN");Text("台湾国语").tag("zh-TW");Text("粤语").tag("zh-HK");Text("英语").tag("en-US")}.disabled(speech.running)
                 Picker("语速",selection:$speed){ForEach([0.75,1.0,1.25,1.5],id:\.self){Text("\($0.formatted())×").tag($0)}}.disabled(speech.running)
@@ -96,6 +98,7 @@ import AudioCore
                 Text("朗读当前章节的显示正文；语音依赖设备系统语音，跟随系统朗读范围，按有限间隔保存阅读位置。关闭此界面停止朗读。").font(.caption)
             }
         }.navigationTitle("语音朗读").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
+        .sheet(isPresented:$online){HTTPSpeechView(text:text,start:began ? speech.offset:start,onPosition:onPosition)}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in
             if let type=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,type==AVAudioSession.InterruptionType.began.rawValue{speech.stop()}
         }

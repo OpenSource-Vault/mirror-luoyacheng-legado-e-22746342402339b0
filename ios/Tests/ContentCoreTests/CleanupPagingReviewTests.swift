@@ -137,6 +137,16 @@ final class CleanupPagingReviewTests:XCTestCase {
         let invalid=SourceResponse(data:Data(#"{"items":[{"index":0,"count":-1}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
         XCTAssertThrowsError(try plan.parse(invalid))
     }
+    func testReviewDetailAndReplies()throws{
+        let (original,_,chapters,permission)=try setup()
+        var fields=original.fields
+        fields["ruleReview"] = .object(["reviewDetailUrl":.string("/detail?chapter={{chapterUrl}}&p={{paragraphIndex}}"),"detailListRule":.string("$.items[*]"),"detailIdRule":.string("$.id"),"detailContentRule":.string("$.body"),"replyListRule":.string("$.replies[*]"),"replyIdRule":.string("$.id"),"replyContentRule":.string("$.body")])
+        let plan=try ReviewDetailPlan(source:SourceDocument(kind:.book,fields:fields),chapter:chapters[0],permission:permission,paragraphIndex:2)
+        let response=SourceResponse(data:Data(#"{"items":[{"id":"1","body":"评论","replies":[{"id":"2","body":"回复"}]}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let values=try plan.parse(response)
+        XCTAssertEqual(values.first?.content,"评论")
+        XCTAssertEqual(values.first?.replies.first?.content,"回复")
+    }
     func testReviewStaticSubset()throws{
         let (source,_,chapters,permission)=try setup()
         let plan=try ChapterReviewPlan(source:source,chapter:chapters[0],permission:permission)

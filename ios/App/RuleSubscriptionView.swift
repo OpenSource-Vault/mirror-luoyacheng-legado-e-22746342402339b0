@@ -26,6 +26,8 @@ import ContentCore
     @State private var expectedCleanup:Data?
     @State private var appliedCleanup:Data?
     @State private var overwrite=false
+    @State private var rollback:SourceUpdatePreview?
+    @State private var rollbackConfirm=false
     @State private var work:Task<Void,Never>?
     @State private var saving=false
     @State private var message=""
@@ -64,9 +66,11 @@ import ContentCore
                     Text("最多64条规则，不自动删除或覆盖已有规则。").font(.caption)
                 }
             }
+            if rollback != nil{Button("恢复本次被覆盖的来源定义"){rollbackConfirm=true}.disabled(saving || work != nil)}
             if appliedCleanup != nil{Button("撤销本次替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("规则订阅")
+        .confirmationDialog("恢复上次覆盖的来源定义？",isPresented:$rollbackConfirm,titleVisibility:.visible){Button("恢复"){restoreSources()}}message:{Text("保留新添加的来源，不删除文章、收藏或其他关联数据。若来源已再次修改则拒绝恢复。") }
         .task{address=bookAddress;do{catalog=try RuleSubscriptionCatalog.decode(catalogData)}catch{message="订阅配置损坏，未覆盖原数据"}}
         .onChange(of:type){_,_ in reset()}
         .onChange(of:address){_,_ in reset()}
@@ -123,8 +127,19 @@ import ContentCore
             defer{saving=false}
             do{
                 let result=try await repository.applySourceUpdate(value,mode:mode)
+                if case .replaceExisting=mode{rollback=try? value.rollbackPreview(after:result.records)}else{rollback=nil}
                 onSave(result.records);saveSubscription(applied:true);reset();message="新增 \(result.inserted) · 更新 \(result.replaced) · 跳过 \(result.skipped)"
             }catch{reset();message="未应用：来源已变更或写入失败，请重新预览"}
+        }
+    }
+    private func restoreSources(){
+        guard let rollback,!saving,work==nil else{return};saving=true
+        Task{@MainActor in
+            defer{saving=false}
+            do{
+                let result=try await repository.applySourceUpdate(rollback,mode:.replaceExisting)
+                onSave(result.records);self.rollback=nil;reset();message="已恢复 \(result.replaced) 条来源定义"
+            }catch{message="恢复失败：来源已变更，请保留当前版本"}
         }
     }
     private func applyReplacement(){

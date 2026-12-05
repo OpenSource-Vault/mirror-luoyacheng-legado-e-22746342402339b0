@@ -31,6 +31,7 @@ import VideoCore
     @State private var seconds=0.0
     @State private var duration=0.0
     @State private var seeking=false
+    @State private var pipActive=false
     @State private var lastSaved = -10
     @State private var rate=1.0
     @State private var captions:TimedText?
@@ -42,14 +43,14 @@ import VideoCore
             VStack(spacing:16){
                 Text(chapter?.title ?? "").font(.headline)
                 if file != nil{
-                    VideoPlayer(player:player).frame(height:240)
+                    NativeVideoPlayer(player:player,pipActive:$pipActive).frame(height:240)
                     Slider(value:$seconds,in:0...max(1,duration),onEditingChanged:{active in
                         seeking=active
                         if !active{let target=seconds;Task{@MainActor in await player.seek(to:CMTime(seconds:target,preferredTimescale:600));save()}}
                     }).disabled(duration<=0 || task != nil)
                     HStack{Text(formatTime(seconds));Spacer();Text(formatTime(duration))}.font(.caption.monospacedDigit())
                     Picker("播放速度",selection:$rate){ForEach([0.75,1.0,1.25,1.5,2.0],id:\.self){Text("\($0.formatted())×").tag($0)}}.pickerStyle(.segmented)
-                    Button(player.rate==0 ? "播放":"暂停"){if player.rate==0{player.playImmediately(atRate:Float(rate))}else{player.pause();save()}}
+                    Button(player.rate==0 ? "播放":"暂停"){if player.rate==0{do{try AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback);try AVAudioSession.sharedInstance().setActive(true);player.playImmediately(atRate:Float(rate))}catch{message="播放会话启动失败"}}else{player.pause();save()}}
                 }else{ContentUnavailableView("尚未加载视频",systemImage:"play.rectangle").frame(height:180)}
                 TimedTextPanel(time:seconds,track:$captions,formats:[.srt,.vtt])
                 Text("定时评论（JSON）").font(.caption)
@@ -78,7 +79,7 @@ import VideoCore
             }
         }
         .onChange(of:rate){_,value in if player.rate != 0{player.rate=Float(value)}}
-        .onChange(of:scene){_,value in if value != .active{player.pause();save()}}
+        .onChange(of:scene){_,value in if value != .active{if !pipActive{player.pause()};save()}}
         .onDisappear{task?.cancel();player.pause();save();release()}
     }
     private func formatTime(_ value:Double)->String{
@@ -101,7 +102,8 @@ import VideoCore
     private func release(){
         player.pause();player.replaceCurrentItem(with:nil)
         if let file{try? FileManager.default.removeItem(at:file)}
-        file=nil;digest=nil;seconds=0;duration=0;seeking=false;lastSaved = -10
+        file=nil;digest=nil;seconds=0;duration=0;seeking=false;pipActive=false;lastSaved = -10
+        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
     private func load(){
         guard task==nil,let chapter else{return}
@@ -147,5 +149,29 @@ import VideoCore
             do{let updated=try await repository.updateReading(expected:expected,position:value,bookmark:nil);current=updated;return updated}
             catch{message="播放进度保存冲突";return nil}
         }
+    }
+}
+
+private struct NativeVideoPlayer:UIViewControllerRepresentable{
+    let player:AVPlayer
+    @Binding var pipActive:Bool
+    func makeCoordinator()->Coordinator{Coordinator(active:$pipActive)}
+    func makeUIViewController(context:Context)->AVPlayerViewController{
+        let controller=AVPlayerViewController()
+        controller.player=player
+        controller.allowsPictureInPicturePlayback=true
+        controller.canStartPictureInPictureAutomaticallyFromInline=false
+        controller.delegate=context.coordinator
+        return controller
+    }
+    func updateUIViewController(_ controller:AVPlayerViewController,context:Context){
+        if controller.player !== player{controller.player=player}
+    }
+    final class Coordinator:NSObject,AVPlayerViewControllerDelegate{
+        var active:Binding<Bool>
+        init(active:Binding<Bool>){self.active=active}
+        func playerViewControllerWillStartPictureInPicture(_ playerViewController:AVPlayerViewController){active.wrappedValue=true}
+        func playerViewControllerDidStopPictureInPicture(_ playerViewController:AVPlayerViewController){active.wrappedValue=false}
+        func playerViewController(_ playerViewController:AVPlayerViewController,failedToStartPictureInPictureWithError error:Error){active.wrappedValue=false}
     }
 }

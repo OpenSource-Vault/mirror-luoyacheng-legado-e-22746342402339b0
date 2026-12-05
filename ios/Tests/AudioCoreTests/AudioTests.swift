@@ -51,6 +51,16 @@ final class AudioTests:XCTestCase{
         XCTAssertNil(segment.readingOffset(at:text.utf16.count))
         XCTAssertNil(segment.readingOffset(at:-1))
     }
+    func testHTTPSpeechEncodingAndOrigin()throws{
+        let plan=try HTTPSpeechPlan(template:"https://example.test/tts?q={{text}}")
+        let request=try plan.request(text:"中文 & +")
+        XCTAssertEqual(URLComponents(url:request.url,resolvingAgainstBaseURL:false)?.queryItems?.first?.value,"中文 & +")
+        XCTAssertThrowsError(try HTTPSpeechPlan(template:"https://example.test/{{text}}"))
+        XCTAssertThrowsError(try HTTPSpeechPlan(template:"http://example.test/tts?q={{text}}"))
+        XCTAssertThrowsError(try plan.request(text:String(repeating:"a",count:401)))
+        let response=SourceResponse(data:Data([1]),url:URL(string:"https://other.test/tts")!,status:200,contentType:"audio/mpeg",charset:nil)
+        XCTAssertThrowsError(try plan.audio(response))
+    }
     func testAudioSearchIdentity()throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","bookSourceType":1,"searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"},"ruleBookInfo":{"name":"$.name","tocUrl":"$.toc"},"ruleToc":{"chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"}}"#.utf8))[0]
         let permission=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
