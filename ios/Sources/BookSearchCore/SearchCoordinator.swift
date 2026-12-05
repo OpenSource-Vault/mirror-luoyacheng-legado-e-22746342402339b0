@@ -30,8 +30,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore
     }
     /// Only call at an explicit host/user confirmation boundary.
-    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other)throws->SourceAuthorizationLease{
-        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose)
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN)
     }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
@@ -48,7 +48,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         return try await bounded(request,source:source,permission:permission,limit:24*1024*1024)
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
-        guard source.id==permission.sourceID,permission.authorization.map({$0.isIssued(by:authorizationStore)}) ?? true else{throw SearchFailure.permission}
+        // Offline parse plans may carry no lease; actual transport cannot.
+        guard source.id==permission.sourceID,let lease=permission.authorization,
+              lease.sourceKey==source.id,lease.isIssued(by:authorizationStore),
+              lease.allows(request,capability:permission.allowLogin ? .login:.page) else{throw NetworkError.authorizationDenied}
         let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
@@ -73,7 +76,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
         guard permission.allows(request) else{throw SearchFailure.permission}
-        let response=try await client.perform(request,responseLimit:limit,authorizationCheck:{permission.allows(request)})
+        let response=try await client.performAuthorized(request,authorization:lease,responseLimit:limit,additionalCheck:{permission.allows(request)})
         guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
         return response
     }

@@ -1,2 +1,2 @@
 E
-E1 baseline fix: isolate WebLoginView button action from SwiftUI result builder, qualify state error. No release.
+E1 candidate: require real book/login transport leases, generation-scoped shared quota, reader/media and revocation observers, no E2E, no release.

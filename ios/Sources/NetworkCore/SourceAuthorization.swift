@@ -1,9 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-public enum SourceAuthorizationCapability:Sendable{case page,script,login}
+public enum SourceAuthorizationCapability:Sendable{case page,script,login,anonymousImage}
 public enum SourceOperationPurpose:String,Sendable{case search,detail,login,check,script,other}
-public enum SourceAuthorizationError:Error{case invalid,denied}
+public enum SourceAuthorizationError:Error{case invalid,denied,quota}
+
+/// One ledger per source revocation epoch, shared across all issued operations.
+/// Requests are counted once immediately before starting a transport attempt.
+/// Cancellation after reservation does not refund an attempted request.
+public final class SourceQuotaLedger:@unchecked Sendable{
+    private let lock=NSLock()
+    public let maxRequests:Int
+    public let maxConcurrent:Int
+    private var attempts=0
+    private var active=0
+    public init(maxRequests:Int,maxConcurrent:Int){
+        self.maxRequests=max(1,maxRequests);self.maxConcurrent=max(1,maxConcurrent)
+    }
+    fileprivate func reserve()throws->SourceRequestReservation{
+        lock.lock();defer{lock.unlock()}
+        guard attempts<maxRequests,active<maxConcurrent else{throw SourceAuthorizationError.quota}
+        attempts+=1;active+=1
+        return SourceRequestReservation(ledger:self)
+    }
+    fileprivate func release(){lock.lock();defer{lock.unlock()};active-=1}
+    public func usage()->(attempts:Int,active:Int){
+        lock.lock();defer{lock.unlock()};return (attempts,active)
+    }
+}
+public final class SourceRequestReservation:@unchecked Sendable{
+    private let lock=NSLock()
+    private var ledger:SourceQuotaLedger?
+    fileprivate init(ledger:SourceQuotaLedger){self.ledger=ledger}
+    public func release(){
+        lock.lock();let value=ledger;ledger=nil;lock.unlock()
+        value?.release()
+    }
+    deinit{release()}
+}
 
 /// Source-wide revocation epoch. Operation permissions and expiration are
 /// intentionally NOT shared mutable fields on this record.
@@ -25,6 +59,7 @@ private struct OperationScope:Sendable{
     let allowPOST:Bool
     let allowScriptNetwork:Bool
     let allowLogin:Bool
+    let approvedImageCDN:HTTPSOrigin?
 }
 public final class SourceAuthorizationStore:@unchecked Sendable{
     private let lock=NSLock()
@@ -32,8 +67,12 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
     private let now:@Sendable ()->Date
     private var records:[String:SourceAuthorization]=[:]
     private var latest:[String:OperationScope]=[:]
-    public init(persistence:(any CookieVault)?=nil,now:@escaping @Sendable ()->Date={Date()}){
-        self.vault=persistence;self.now=now
+    private var ledgers:[String:(generation:UInt64,ledger:SourceQuotaLedger)]=[:]
+    private var observers:[String:[UUID:AsyncStream<UInt64>.Continuation]]=[:]
+    private let maxRequests:Int
+    private let maxConcurrent:Int
+    public init(persistence:(any CookieVault)?=nil,now:@escaping @Sendable ()->Date={Date()},maxRequests:Int=5000,maxConcurrent:Int=4){
+        self.vault=persistence;self.now=now;self.maxRequests=max(1,maxRequests);self.maxConcurrent=max(1,maxConcurrent)
     }
     #if canImport(Security)
     public static func keychain()->SourceAuthorizationStore{
@@ -54,8 +93,14 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         guard value<UInt64.max else{throw SourceAuthorizationError.invalid}
         return value+1
     }
-    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other)throws->SourceAuthorizationLease{
-        lock.lock();defer{lock.unlock()}
+    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil)throws->SourceAuthorizationLease{
+        var invalidations:[AsyncStream<UInt64>.Continuation]=[]
+        var invalidatedGeneration:UInt64=0
+        lock.lock()
+        defer{
+            lock.unlock()
+            for observer in invalidations{observer.yield(invalidatedGeneration);observer.finish()}
+        }
         let current=now()
         guard valid(sourceKey),expiresAt>current,expiresAt.timeIntervalSince(current)<=365*24*3600 else{throw SourceAuthorizationError.invalid}
         let old=try read(sourceKey)
@@ -67,7 +112,14 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         let value=SourceAuthorization(sourceKey:sourceKey,originHost:origin.host,generation:generation,revoked:false)
         try vault?.save(JSONEncoder().encode(value),sourceID:sourceKey)
         records[sourceKey]=value
-        let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin)
+        if let old,old.generation != generation{
+            invalidations=Array(observers.removeValue(forKey:sourceKey)?.values ?? Dictionary<UUID,AsyncStream<UInt64>.Continuation>().values)
+            invalidatedGeneration=generation
+        }
+        if ledgers[sourceKey]?.generation != generation{
+            ledgers[sourceKey]=(generation,SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent))
+        }
+        let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN)
         latest[sourceKey]=scope
         return SourceAuthorizationLease(store:self,sourceKey:sourceKey,scope:scope)
     }
@@ -81,20 +133,67 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
     /// Revoke ALL existing operations for this source. Preserve the epoch
     /// tombstone even when no record exists yet; do not resurrect old scopes.
     public func revoke(sourceKey:String)throws{
-        lock.lock();defer{lock.unlock()}
+        var invalidations:[AsyncStream<UInt64>.Continuation]=[]
+        var invalidatedGeneration:UInt64=0
+        lock.lock()
+        defer{
+            lock.unlock()
+            // Publish after releasing the store lock, even if persistence fails.
+            for observer in invalidations{observer.yield(invalidatedGeneration);observer.finish()}
+        }
         guard valid(sourceKey) else{throw SourceAuthorizationError.invalid}
         let old=try read(sourceKey)
         let value=SourceAuthorization(sourceKey:sourceKey,originHost:old?.originHost ?? "",generation:try next(old?.generation ?? 0),revoked:true)
-        records[sourceKey]=value;latest.removeValue(forKey:sourceKey)
+        records[sourceKey]=value;latest.removeValue(forKey:sourceKey);ledgers.removeValue(forKey:sourceKey)
+        invalidations=Array(observers.removeValue(forKey:sourceKey)?.values ?? Dictionary<UUID,AsyncStream<UInt64>.Continuation>().values)
+        invalidatedGeneration=value.generation
         try vault?.save(JSONEncoder().encode(value),sourceID:sourceKey)
+    }
+    /// Observe exactly one source epoch invalidation. Subscription and snapshot
+    /// validation share the lock, so revoke-before-subscribe is not lost.
+    fileprivate func invalidations(key:String,generation:UInt64)->AsyncStream<UInt64>{
+        let id=UUID()
+        return AsyncStream(bufferingPolicy:.bufferingNewest(1)){continuation in
+            continuation.onTermination={ [weak self] _ in self?.removeObserver(key:key,id:id) }
+            lock.lock()
+            let current=try? read(key)
+            if let current,!current.revoked,current.generation==generation{
+                observers[key,default:[:]][id]=continuation
+                lock.unlock()
+            }else{
+                let changed=current?.generation ?? generation
+                lock.unlock()
+                continuation.yield(changed);continuation.finish()
+            }
+        }
+    }
+    private func removeObserver(key:String,id:UUID){
+        lock.lock();defer{lock.unlock()}
+        observers[key]?.removeValue(forKey:id)
+        if observers[key]?.isEmpty==true{observers.removeValue(forKey:key)}
     }
     fileprivate func check(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,request:SourceRequest?)->Bool{
         lock.lock();defer{lock.unlock()}
+        return checkLocked(key:key,scope:scope,capability:capability,request:request)
+    }
+    fileprivate func reserve(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,request:SourceRequest)throws->SourceRequestReservation{
+        lock.lock();defer{lock.unlock()}
+        guard checkLocked(key:key,scope:scope,capability:capability,request:request),
+              let entry=ledgers[key],entry.generation==scope.generation else{throw SourceAuthorizationError.denied}
+        return try entry.ledger.reserve()
+    }
+    private func checkLocked(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,request:SourceRequest?)->Bool{
         guard let value=try? read(key),!value.revoked,value.generation==scope.generation,scope.expiresAt>now() else{return false}
         switch capability{
         case .page:break
         case .script:guard scope.allowScriptNetwork else{return false}
         case .login:guard scope.allowLogin else{return false}
+        case .anonymousImage:
+            // A separate explicit grant, not a general cross-origin exception.
+            guard let cdn=scope.approvedImageCDN else{return false}
+            guard let request else{return true}
+            return cdn.allows(request.url) && request.method == .get &&
+                request.body==nil && request.headers.isEmpty
         }
         guard let request else{return true}
         guard HTTPSOrigin(request.url)?.host==value.originHost else{return false}
@@ -113,6 +212,10 @@ public struct SourceAuthorizationLease:Sendable{
         self.store=store;self.sourceKey=sourceKey;self.scope=scope
     }
     public func isIssued(by store:SourceAuthorizationStore)->Bool{self.store === store}
+    public func generationInvalidations()->AsyncStream<UInt64>{store.invalidations(key:sourceKey,generation:scope.generation)}
+    public func reserveRequest(_ request:SourceRequest,capability:SourceAuthorizationCapability)throws->SourceRequestReservation{
+        try store.reserve(key:sourceKey,scope:scope,capability:capability,request:request)
+    }
     public func isActive(capability:SourceAuthorizationCapability)->Bool{
         store.check(key:sourceKey,scope:scope,capability:capability,request:nil)
     }

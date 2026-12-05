@@ -33,7 +33,7 @@ public struct ComicPlan:Sendable{
         identity=try encoder.encode([JSONValue.string("comic-v2"),.object(source.fields),.string(book.id),.object(chapter.fields)])
     }
     public func pages(_ response:SourceResponse)throws->[URL]{
-        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        guard permission.allows(request),permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let raw=try response.text()
         guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
         let values=try RuleEngine().strings(rule,in:raw).flatMap{$0.components(separatedBy:.newlines)}.map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
@@ -48,7 +48,18 @@ public struct ComicPlan:Sendable{
         }
         return urls
     }
-    private func allowsImage(_ url:URL)->Bool{permission.origin.allows(url) || cdnOrigin?.allows(url)==true}
+    private func allowsImage(_ url:URL)->Bool{
+        let request=SourceRequest(url:url)
+        if permission.origin.allows(url){return permission.allows(request)}
+        guard cdnOrigin?.allows(url)==true else{return false}
+        return permission.authorization.map{$0.sourceKey==source.id && $0.allows(request,capability:.anonymousImage)} ?? true
+    }
+    public func allowsImageRequest(_ request:SourceRequest)->Bool{
+        guard allowsImage(request.url) else{return false}
+        if permission.origin.allows(request.url){return permission.allows(request)}
+        return request.method == .get && request.headers.isEmpty && request.body==nil &&
+            (permission.authorization?.allows(request,capability:.anonymousImage) ?? true)
+    }
     public func imageRequest(_ url:URL)throws->SourceRequest{
         guard allowsImage(url) else{throw SearchFailure.permission}
         if permission.origin.allows(url){return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)}

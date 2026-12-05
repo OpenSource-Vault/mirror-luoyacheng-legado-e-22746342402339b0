@@ -35,6 +35,7 @@ public actor ScriptLoginSession{
     private var active=false
     private var closed=false
     private var remainingActions=20
+    private var invalidationTask:Task<Void,Never>?
     public init(source:SourceDocument,authorization:SourceAuthorizationLease?=nil)throws{
         guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
         self.v2=LoginFormContract.isV2(source)
@@ -53,9 +54,19 @@ public actor ScriptLoginSession{
     public func start()async throws->[LoginFormRow]{
         guard policy.isAuthorized else{throw WebLoginError.denied}
         guard !active,!closed,rows.isEmpty,!pending else{throw WebLoginError.notReady}
+        if let lease=policy.authorization{
+            let events=lease.generationInvalidations()
+            invalidationTask=Task{[weak self] in
+                for await _ in events{
+                    guard !Task.isCancelled else{return}
+                    await self?.invalidate();return
+                }
+            }
+        }
         active=true;defer{active=false}
         let result=try await render(state)
         try Task.checkCancellation()
+        guard !closed,policy.isAuthorized else{throw WebLoginError.denied}
         rows=result
         return result
     }
@@ -134,12 +145,18 @@ public actor ScriptLoginSession{
         guard !cookies.isEmpty else{throw WebLoginError.notReady}
         try Task.checkCancellation()
         try await registry.save(cookies,for:policy,persist:persist)
+        invalidationTask?.cancel();invalidationTask=nil
         pending=false;closed=true;rows=[];state=[:]
         try? await client.clearCookies()
+    }
+    private func invalidate()async{
+        pending=false;closed=true;rows=[];state=[:];cooldowns=[:]
+        try? await client.invalidateAndClearCookies()
     }
     public func discard()async{
         // In-flight UI work must be cancelled by the caller before discard.
         guard !active else{return}
+        invalidationTask?.cancel();invalidationTask=nil
         pending=false;closed=true;rows=[];state=[:];try? await client.clearCookies()
     }
 }

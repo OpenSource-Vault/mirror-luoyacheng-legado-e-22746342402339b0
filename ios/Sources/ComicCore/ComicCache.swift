@@ -59,17 +59,24 @@ public struct ComicLoader:Sendable{
     public func page(_ url:URL,plan:ComicPlan)async throws->Data{
         try Task.checkCancellation()
         let request=try plan.imageRequest(url),key=plan.cacheKey(url)
-        if let data=try await cache.read(key){return data}
+        if let data=try await cache.read(key){
+            guard plan.allowsImageRequest(request) else{throw SearchFailure.permission}
+            return data
+        }
         let response:SourceResponse
         if let origin=plan.anonymousCDN(url){
             let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:512*1024,loginOrigin:origin)
-            response=try await client.perform(request)
+            guard let lease=plan.permission.authorization else{throw NetworkError.authorizationDenied}
+            response=try await client.performAuthorized(request,authorization:lease,capability:.anonymousImage,additionalCheck:{plan.allowsImageRequest(request)})
             guard origin.allows(response.url) else{throw SearchFailure.permission}
         }else{response=try await transport.fetchPage(request,source:plan.source,permission:plan.permission)}
         try Task.checkCancellation()
+        guard plan.allowsImageRequest(request) else{throw SearchFailure.permission}
         let data=try plan.image(response)
         try Task.checkCancellation()
+        guard plan.allowsImageRequest(request) else{throw SearchFailure.permission}
         try await cache.write(data,key:key)
+        guard plan.allowsImageRequest(request) else{throw SearchFailure.permission}
         return data
     }
 }

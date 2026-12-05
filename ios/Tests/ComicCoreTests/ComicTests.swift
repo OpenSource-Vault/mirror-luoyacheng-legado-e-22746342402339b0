@@ -7,11 +7,13 @@ import NetworkCore
 import BookSearchCore
 
 final class ComicTests:XCTestCase{
-    private func plan(rule:String="$.images[*]",paid:Bool=false,cdn:URL?=nil)throws->ComicPlan{
+    private func plan(rule:String="$.images[*]",paid:Bool=false,cdn:URL?=nil,grants:SourceAuthorizationStore?=nil,allowCDN:Bool=true)throws->ComicPlan{
         let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":2,"ruleContent":["content":rule]]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(2)])
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"isPay":.bool(paid)])
-        return try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))),approvedCDN:cdn)
+        let origin=try XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))
+        let lease=try grants?.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60),approvedImageCDN:allowCDN ? cdn.flatMap{HTTPSOrigin($0)}:nil)
+        return try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),approvedCDN:cdn)
     }
     func testManifestOrderAndScope()throws{
         let plan=try plan()
@@ -33,6 +35,16 @@ final class ComicTests:XCTestCase{
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:2),1)
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:"different",count:2),0)
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:1),0)
+    }
+    func testCDNRequiresScopedLeaseAndRevocationDeniesImage()throws{
+        let url=URL(string:"https://cdn.example.test/a.jpg")!,store=SourceAuthorizationStore()
+        let missing=try plan(cdn:url,grants:store,allowCDN:false)
+        XCTAssertThrowsError(try missing.imageRequest(url))
+        let approved=try plan(cdn:url,grants:store)
+        XCTAssertTrue(approved.allowsImageRequest(try approved.imageRequest(url)))
+        try store.revoke(sourceKey:approved.source.id)
+        XCTAssertThrowsError(try approved.imageRequest(url))
+        XCTAssertFalse(approved.allowsImageRequest(SourceRequest(url:url)))
     }
     func testExplicitAnonymousCDN()throws{
         let url=try XCTUnwrap(URL(string:"https://cdn.example.test/a.jpg"))

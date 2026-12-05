@@ -1,0 +1,35 @@
+# 未完成能力报告（长期开发纪律）
+
+原版基准：CCSSNE/legado aa8819f383933923c4355801420e531aa80482f5。每个重点未关闭能力必须列出源码位置、已确认调用链/缺口、原思路问题、技术难点、拟解决路径、外部依赖、验收条件及证据。未知原因标为假设；不要将计划/候选/合成单测等同于完成。按 CCSSNE-E2E-GATE.md 实施真实双端验收。
+
+## E1 尚未关闭
+
+| 能力 | 代码缺口与实现难点 | 思路与关闭判据 |
+|---|---|---|
+| 强制租约 | SearchPermission、ScriptNetworkPolicy、SourceHTTPClient、LoginPolicy 仍有 nil 默认值；离线缓存构造与真实网络入口混在同一类型。后台刷新、RSS、规则订阅、HTTP 朗读及外部文件另走客户端。 | 区分离线解析与已授权联网类型；逐个迁移 host 确认边界后使网络构造强制非空；不能以自动签发替代真实授权。静态审计全部生产调用点，并以无 lease/跨源/revoke/expiry 回归证明没有旁路。 |
+| 即时 Cookie 撤销 | LoginRegistry.cookieGeneration 仅下次使用清旧 jar，registry 是 actor，store 为同步加锁类型；WKWebView 和临时 ScriptLoginSession 有独立 jar，正在使用的凭据可能尚未清除。 | 先同步提高 generation，后异步通知各注册会话，停止新请求并清理内存/持久 Cookie；避免锁中 await，处理中断与持久化失败，保证下次启动不复活旧凭据。撤销与重新授权竞争测试，验证没有旧 Cookie 注入。 |
+| 统一额度/取消 | SourceScriptNetwork 按 evaluation 计数，HTTP 客户端按单次正文上限与 RateGate，HLS 另有请求/字节限制。重复桥或新客户端可使累计额度不一致。URLSession 等待响应头时不能靠正文循环即时中止。 | 同一 OperationLease 持有线程安全累计账本；明确请求预留、实际流量、并发许可释放及错误映射。所有客户端共享账本；用可取消 task/受控 session 追踪活跃请求，按代际撤销。测试并发竞争、额度耗尽、慢响应和过期。不能收回已送出的字节。 |
+| WebKit | WebLoginSession 导航代理不能覆盖所有 fetch/XHR、图片与已有网页脚本；内容规则是静态域限制。 | 保持同源白名单，撤销时关闭会话并清除临时数据；不可宣称 WebKit 是完整网络防火墙。真机测试主导航、子资源、Cookie、撤销和竞态。 |
+| HLS/漫画 | 本轮候选已将 HLSLoopback、ComicLoader 接入 lease；播放器已缓存分片无法撤回，长视频可能超过 30 分钟；CDN 必须保持独立匿名权限。 | 不自动续期；显式续权策略另验收。验证 HLS 真机播放、切清晰度、撤销停止后续分片、CDN 拒绝带凭据/跨域脚本。当前仅合成测试候选。 |
+| 后台刷新/RSS | BookDetailView.startAutoRefresh 使用旧静态权限；FeedPlan/OriginalFeedContentPlan 及各独立入口未统一。 | 把用户明确开启的后台授权与单次交互租约区分；到期停网络且保留本地数据；不能因定时任务自动复活撤销授权。RSS 列表/详情/批量刷新共享同一任务租约，缓存离线仍可读。 |
+
+## 原版功能后续阻塞
+
+| 能力 | 代码与技术难点 | 关闭判据 |
+|---|---|---|
+| E2 Jsoup/DOM | RuleEngine 目前部分通过 HTML 字符串分割和重解析丢失 parent/sibling；QuickJS 原生值无 Java 对象关系。 | 按调用链建立受限节点句柄和对象方法表，Document/Element/Elements 保留文档生命周期；未登记方法明确错误；至少 3 条真实源 Android/iOS 对照。 |
+| E3 AnalyzeUrl | StaticRequestRule 主要静态模板，嵌套表达式/编码/动态 header 与 Android AnalyzeUrl 求值顺序不同。 | 受限模板分词、上下文求值、请求规范化和授权分层；固定规则与输入比对 method/URL/headers/body。 |
+| E4 真实源 E2E | 当前 CI 是合成 fixture 和构建；无 Android/iOS 同源运行结果。 | 先 5 条简单 HTTPS 源导入→搜索→详情→目录→正文，记录真实差异，逐步扩至复杂登录与 464 源。 |
+| UI/排版/外围 | SwiftUI/UIKit 与 Android XML、CoreText 与原版分页非天然等效；RSS、Web 服务、备份、媒体仍有未实现契约。 | 按原版逐页面布局/操作/数据语义对照，真机验收；不提前声称完整稳定版。 |
+
+本轮仅基础设施，无 E2E。未执行的测试不得标为通过。默认 HTTP、任意跨域、任意 Java 类加载仍为有意限制，不与未移植混写。
+
+## C24/C25 候选更新
+
+- 强制租约：AnonymousSearchTransport 真正发送入口已经改成 guard let lease + store identity + sourceKey + capability。空租约保留在离线规则模型，不允许在此 transport 发送。合法旧调用仍须审计；前台自动刷新只在用户重新开启时授予 30 分钟租约，长周期更新仍需单独持久后台授权设计。待 CI；不得标全仓无旁路。
+- 共享额度：SourceQuotaLedger 按源与撤销代际维护请求尝试/并发计数，SourceRequestReservation 幂等 release；performAuthorized 在发送前保留，退出释放并发；已预留尝试不退款。源级请求上限5000/并发4为暂定安全上限，脚本仍受单次小额度。字节数、重定向逐跳、WebKit/旧 transport 未覆盖。回归见 C24/C25 台账，待 CI。
+- 即时 Cookie 清理：仍需事件广播、会话取消及带 generation 持久化，不把下次使用前清理称即时。WebKit 子资源限制仍存在。E1 未关闭，无真实 E2E。
+
+### C26 撤销事件候选
+
+已实现源级一次性 AsyncStream 失效通知、注册表旧代际清理、登录 HTTP client 永久失效与取消、脚本临时会话及 WebView 关闭/清临时数据；候选待测试。未完成：Cookie/凭据持久化代际标记及跨进程崩溃恢复、WebKit 子资源真机对照、登录清理竞争、全部旧 API 迁移及统一字节额度。不能宣称即时物理清除或全入口无旁路。#100 已全绿；强制租约测试等待候选 CI。

@@ -24,6 +24,20 @@ private final class CheckpointProbe:@unchecked Sendable{
     func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testAuthorizedHTTPClientsShareQuotaAndRejectRevokedLease()async throws{
+        let store=SourceAuthorizationStore(maxRequests:2,maxConcurrent:1)
+        let url=URL(string:"https://example.test/missing")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let request=SourceRequest(url:url)
+        let a=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let b=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60),allowScriptNetwork:true)
+        let first=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
+        let second=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
+        _=try await first.performAuthorized(request,authorization:a,acceptHTTPError:true)
+        _=try await second.performAuthorized(request,authorization:b,capability:.script,acceptHTTPError:true)
+        do{_=try await first.performAuthorized(request,authorization:a,acceptHTTPError:true);XCTFail("shared quota exceeded")}catch NetworkError.authorizationQuota{}
+        try store.revoke(sourceKey:"a")
+        do{_=try await second.performAuthorized(request,authorization:b,capability:.script,acceptHTTPError:true);XCTFail("revoked lease")}catch NetworkError.authorizationDenied{}
+    }
     func testAuthorizationCheckpointsRejectResponse()async throws{
         let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
         let request=SourceRequest(url:URL(string:"https://example.test/missing")!)

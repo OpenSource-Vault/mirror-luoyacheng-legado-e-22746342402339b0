@@ -16,6 +16,8 @@ import NetworkCore
     private var closed=false
     private var started=false
     private var generation=0
+    private var invalidationTask:Task<Void,Never>?
+    private var expiryTask:Task<Void,Never>?
     private let ruleID="reader-login-"+UUID().uuidString
     public init(policy:LoginPolicy,registry:LoginRegistry) {
         self.policy=policy;self.registry=registry
@@ -30,7 +32,19 @@ import NetworkCore
     }
     public func start() async throws {
         guard !closed,!started else { throw WebLoginError.closed }
-        guard policy.isAuthorized else{throw WebLoginError.denied}
+        guard let lease=policy.authorization,lease.isIssued(by:registry.authorizationStore),policy.isAuthorized else{throw WebLoginError.denied}
+        let events=lease.generationInvalidations()
+        invalidationTask=Task{@MainActor [weak self] in
+            for await _ in events{
+                guard !Task.isCancelled else{return}
+                self?.close();return
+            }
+        }
+        expiryTask=Task{@MainActor [weak self] in
+            do{try await Task.sleep(nanoseconds:UInt64(max(0,lease.expiresAt.timeIntervalSinceNow)*1_000_000_000))}
+            catch{return}
+            self?.close()
+        }
         started=true;loading=true;status="初始化独立会话"
         do {
             let rules=try policy.contentRules()
@@ -56,7 +70,8 @@ import NetworkCore
             guard policy.isAuthorized else{throw WebLoginError.denied}
             webView.load(URLRequest(url:policy.loginURL))
         } catch {
-            loading=false;status="初始化失败"
+            close()
+            status="初始化失败或授权失效"
             throw error
         }
     }
@@ -76,16 +91,22 @@ import NetworkCore
         let filtered=try policy.validatedCookies(cookies)
         guard !filtered.isEmpty else { throw WebLoginError.notReady }
         try await registry.save(filtered,for:policy,persist:persist)
+        guard !closed,policy.isAuthorized else{throw WebLoginError.denied}
         status="已保存本地会话，网站登录状态由用户确认"
     }
     public func close() {
         guard !closed else { return }
         closed=true;generation+=1;ready=false;loading=false
+        invalidationTask?.cancel();invalidationTask=nil
+        expiryTask?.cancel();expiryTask=nil
         webView.stopLoading()
         // Keep delegates and content rules attached until the view is released.
         // Replace the page with a blank document, instead of removing restrictions
         // while its script could still run.
         webView.loadHTMLString("",baseURL:nil)
+        let dataStore=webView.configuration.websiteDataStore
+        // Non-persistent data store belongs exclusively to this session.
+        dataStore.removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){}
         WKContentRuleListStore.default().removeContentRuleList(forIdentifier:ruleID) { _ in }
         status="会话已关闭"
     }
@@ -111,7 +132,7 @@ import NetworkCore
     public func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!) { guard !closed else { return };generation+=1;ready=false;loading=true;status="网页加载中" }
     public func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!) { guard !closed else { return };loading=false;ready = !closed && policy.permits(webView.url,hasTargetFrame:true);status=ready ? "网页已加载，请确认网站状态" : "网页来源不受支持" }
     public func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { guard !closed else { return };ready=false;loading=false;status="网页加载失败" }
-    public func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { ready=false;loading=false;status="网页加载失败或导航被阻止" }
+    public func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { guard !closed else{return};ready=false;loading=false;status="网页加载失败或导航被阻止" }
     public func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { guard !closed else { return };generation+=1;ready=false;loading=false;status="网页进程已结束，请重新打开" }
     public func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? { nil }
 }

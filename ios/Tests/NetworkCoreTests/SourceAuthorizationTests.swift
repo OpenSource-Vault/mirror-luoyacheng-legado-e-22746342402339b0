@@ -9,6 +9,60 @@ private final class FixtureClock:@unchecked Sendable{
     func advance(_ seconds:TimeInterval){lock.lock();defer{lock.unlock()};value=value.addingTimeInterval(seconds)}
 }
 final class SourceAuthorizationTests:XCTestCase{
+    func testGenerationInvalidationPublishedAndLateSubscriptionRejected()async throws{
+        let store=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))
+        let a=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let events=a.generationInvalidations()
+        try store.revoke(sourceKey:"a")
+        var iterator=events.makeAsyncIterator()
+        let next=await iterator.next()
+        XCTAssertEqual(next,a.generationAtIssue+1)
+        let end=await iterator.next()
+        XCTAssertNil(end)
+        let fresh=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        var late=a.generationInvalidations().makeAsyncIterator()
+        let observed=await late.next()
+        XCTAssertEqual(observed,fresh.generationAtIssue)
+        XCTAssertTrue(fresh.isActive(capability:.page))
+    }
+    func testSharedEpochQuotaAcrossOperationsAndIdempotentRelease()throws{
+        let store=SourceAuthorizationStore(maxRequests:3,maxConcurrent:1)
+        let url=URL(string:"https://example.test")!,origin=try XCTUnwrap(HTTPSOrigin(url)),request=SourceRequest(url:url)
+        let a=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60),allowScriptNetwork:true)
+        let b=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60),allowLogin:true)
+        let first=try a.reserveRequest(request,capability:.script)
+        XCTAssertThrowsError(try b.reserveRequest(request,capability:.login))
+        first.release();first.release()
+        let second=try b.reserveRequest(request,capability:.login)
+        second.release()
+        let third=try a.reserveRequest(request,capability:.page)
+        third.release()
+        XCTAssertThrowsError(try b.reserveRequest(request,capability:.page))
+        try store.revoke(sourceKey:"a")
+        XCTAssertThrowsError(try a.reserveRequest(request,capability:.page))
+        let fresh=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        try fresh.reserveRequest(request,capability:.page).release()
+    }
+    func testExplicitImageCDNIsNotGeneralCrossOriginGrant()throws{
+        let store=SourceAuthorizationStore()
+        let source=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))
+        let cdnURL=URL(string:"https://cdn.example.test/a.jpg")!
+        let cdn=try XCTUnwrap(HTTPSOrigin(cdnURL))
+        let request=SourceRequest(url:cdnURL)
+        let plain=try store.grant(sourceKey:"a",origin:source,expiresAt:Date().addingTimeInterval(60))
+        XCTAssertFalse(plain.allows(request,capability:.anonymousImage))
+        let image=try store.grant(sourceKey:"a",origin:source,expiresAt:Date().addingTimeInterval(60),allowPOST:true,allowScriptNetwork:true,allowLogin:true,approvedImageCDN:cdn)
+        XCTAssertTrue(image.allows(request,capability:.anonymousImage))
+        for capability:SourceAuthorizationCapability in [.page,.script,.login]{XCTAssertFalse(image.allows(request,capability:capability))}
+        XCTAssertFalse(image.allows(SourceRequest(url:cdnURL,method:.post),capability:.anonymousImage))
+        XCTAssertFalse(image.allows(SourceRequest(url:cdnURL,headers:["Authorization":"fixture"]),capability:.anonymousImage))
+        XCTAssertFalse(image.allows(SourceRequest(url:URL(string:"https://other.test/a.jpg")!),capability:.anonymousImage))
+        XCTAssertFalse(image.allows(SourceRequest(url:URL(string:"http://cdn.example.test/a.jpg")!),capability:.anonymousImage))
+        try store.revoke(sourceKey:"a")
+        XCTAssertFalse(image.allows(request,capability:.anonymousImage))
+        XCTAssertFalse(plain.isActive(capability:.page))
+    }
     func testParallelOperationScopesExpireIndependentlyAndRevokeTogether()throws{
         let clock=FixtureClock(),store=SourceAuthorizationStore(now:{clock.now()})
         let url=try XCTUnwrap(URL(string:"https://example.test")),origin=try XCTUnwrap(HTTPSOrigin(url))

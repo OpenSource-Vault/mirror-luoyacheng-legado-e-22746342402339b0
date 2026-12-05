@@ -53,7 +53,36 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - **有意限制**：默认禁止 HTTP/跨域/IP 字面量和任意 Java 类加载；HTTPS 域校验并非 DNS/IP 防火墙。
 - **未移植/未闭环**：旧 nil lease 入口、后台阅读/RSS/媒体等全入口接线、全局额度、即时 Cookie 清理、WebKit 子资源撤销、在途取消、持久授权迁移、Jsoup/AnalyzeUrl/DOM。尚未进行真实 Android/iOS E2E；此提交仅基础设施，无 E2E。
 
+## E1 后续候选：正文与离线授权迁移
+
+- C20：ChapterReaderView 旧 grantedNetwork 布尔值不具备到期/撤销语义，正文、自动翻章与预加载可走 nil lease。改为用户确认时签发 readerLease，在线计划必须检查，自动翻章/预加载沿用同一 lease，不自动续期。缓存计划仍允许离线读取，不签发授权。
+- C21：OfflineDownloader 每批重新构造 SearchPermission，丢失原租约；现在由明确确认的任务入口签发并传入，批量、单章、脚本网络和持久保存前复查。新回归 OfflineTests.testOfflineOperationRevocationStopsCommitAndFurtherRequests。对已进入缓存层或提交临界区的并发撤销仍需更深检查，不能保证原子撤销。
+- 手动批量目录更新、目录刷新、音频加载也接入 lease。后台书架刷新、视频 HLS 独立客户端、漫画 CDN、RSS、规则订阅/HTTP 朗读仍有未迁移路径；旧 optional lease 构造仍保留。没有完成全入口强制授权、即时 Cookie 清理、统一额度、WebKit 撤销，E1 仍未闭环。
+- 仅基础设施，无 E2E；不改图标，不发行。候选需在 #99 完整通过后更新分支并集中 CI。
+
+## E1 媒体授权候选（C22/C23）
+
+- C22 HLSLoopback 原来直接使用独立 SourceHTTPClient，未继承 VideoPlan 租约。现为强制传入 lease，主/变体清单、每段 TS 请求、回调与本地代理交付前复查；撤销或到期时拒绝新连接/新段，停止正在处理的失效会话。已交付 AVPlayer 缓冲无法撤回，等待服务器头期间仍非即时取消。30 分钟操作期限可能中断长视频，需要明确续期策略而非静默续期。候选待编译/真机 HLS 测试。
+- C23 漫画匿名 CDN 原先只检查域名字符串。操作租约新增独立 anonymousImage 能力，只允许明确指定的单个 HTTPS CDN、无头无体 GET；普通 page/script/login 不因此获得跨域能力。ComicLoader 在缓存读取、HTTP 检查点、图像处理和写入/返回前复查。旧 nil lease 构造仍保留为迁移缺口。新增 SourceAuthorizationTests.testExplicitImageCDNIsNotGeneralCrossOriginGrant 和 ComicTests.testCDNRequiresScopedLeaseAndRevocationDeniesImage。候选待 CI。
+- E1 仍未闭环：RSS/后台刷新/规则订阅/朗读/外部下载、旧 nil 入口、Cookie 即时清理、全局配额、WKWebView 子资源和在途取消；详见 CCSSNE-UNFINISHED.md。仅基础设施，无 E2E，不改 UI/图标，不发行。
+
 ## E1 #99 模拟器构建回归
 
 - CI #99（3ec3b9b）：契约、Swift 单元测试、工程生成通过；模拟器编译失败，ARM64 未执行。日志在 WebLoginView.swift:13 报 generic parameter 'R' could not be inferred。审查发现新登录按钮 catch 内的隐式 error 与 @State error 同名，且错误位于 SwiftUI result builder 内。修复为独立 openLogin 方法、显式 self.error，减少 builder 内复杂推断。该根因判断仍待下一次 Xcode 编译确认；不将其视为已经验收。
 - 先单独修复基线，不合入阅读/离线/媒体候选；候选重新基于修复提交，保留原修改及测试，待基线全绿再合入。仅基础设施，无 E2E。
+
+## E1 强制书源出口与共享额度候选（C24/C25）
+
+- C24：AnonymousSearchTransport 的真实 fetchPage/audio/video 出口要求同 store、同 sourceKey 的非空有效 lease，离线 SearchPermission 解析仍可为空。书架导入一次确认发一组租约，前台自动刷新仅使用明确开启时签发的租约，到期停止，不能静默续期。未迁移的真实书源调用现在将拒绝，而不是回退为无授权网络。仍需全仓检查并修复合法调用方；RSS/外部下载和 legacy 登录/脚本仍有独立旧接口。
+- C25：SourceQuotaLedger 按源与 generation 绑定，所有同源操作共享最多 5000 次实际传输尝试、4 个并发保留位（暂定上限，需真实源校验）。SourceHTTPClient.performAuthorized 为非可选租约网络 API，实际发送前 reserve，defer 幂等释放并发位；已开始的请求即使取消也计一次，避免反复取消绕配额。普通网络、授权脚本登录、HLS、匿名 CDN、认证 HTTP 均接入；脚本自身短时额度保留，不重复扣源级次数。并发超额立即拒绝，不自动重试；累计字节、重定向逐跳计费、WebKit 和未迁移出口未覆盖。
+- 新测试：SourceAuthorizationTests.testSharedEpochQuotaAcrossOperationsAndIdempotentRelease、HTTPResponseTests.testAuthorizedHTTPClientsShareQuotaAndRejectRevokedLease、SearchTests.testRealTransportRejectsNilForeignExpiredAndRevokedLease（foreign clock 项仅验证 store 不匹配，真实到期见已有 FixtureClock 测试）。尚待 CI。
+- 即时撤销广播/Cookie 持久代际/WebKit 停止仍未实现。本轮仅基础设施，无 E2E；#100 全绿前保持候选，不发行。
+
+## C26 撤销事件与登录会话候选
+
+- SourceAuthorizationStore 提高代际后（含持久写入失败时）在锁外广播一次性 AsyncStream 失效通知；订阅时原子检查代际，晚订阅也收到失效。不同源隔离，旧事件不能清除新代际会话。
+- LoginRegistry 真实认证 HTTP 入口强制 lease，注册旧代际监听，撤销后移除内存/持久 Cookie 与手动凭据、废弃 HTTP client 并取消该 client 的任务；持久清理失败记录阻塞并在再次使用前重试。仍需带代际持久记录、防崩溃复活及对无租约本地管理 API 的进一步审计。ScriptLoginSession 监听源级撤销并关闭临时会话。
+- WebLoginSession.start 强制 lease；订阅代际事件和到期定时任务，关闭时 stopLoading/空白页/删除独立非持久数据，保存成功状态复查授权。WebKit 子资源不是逐请求代理，已交付内容不能撤回，删除数据异步且真机未测。
+- 新增 testGenerationInvalidationPublishedAndLateSubscriptionRejected，扩展 testRevokedLoginLeaseRejectsCookiesAndRequests 验证不发新请求也清除 vault；修正 testRealTransportRejectsNilForeignExpiredAndRevokedLease 使用同一 store 可推进时钟，真实过期与撤销、外部 store、错误源分别验证。候选未执行。CI #100 已全绿，#99 UI 编译修复得到确认；本轮仅基础设施，无 E2E。
+
+候选验证策略：专用 legado-E-iOS-e1-validation 分支仅阶段 E，禁止 F 和发行；保持已验证 b6451c8 开发基线，先执行候选单测、模拟器及 ARM64 构建。验证分支新增的 CI 入口不降低正式发布门禁。

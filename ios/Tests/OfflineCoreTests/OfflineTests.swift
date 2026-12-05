@@ -19,7 +19,38 @@ private actor Fixture:BookPageTransport{
     func allow(){fail=false}
     func history()->[String]{paths}
 }
+private actor RevokingOfflineFixture:BookPageTransport{
+    let grants:SourceAuthorizationStore
+    private var visits=0
+    init(grants:SourceAuthorizationStore){self.grants=grants}
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        guard permission.authorization != nil,permission.allows(request) else{throw SearchFailure.permission}
+        visits+=1
+        try grants.revoke(sourceKey:source.id)
+        return SourceResponse(data:Data(#"{"body":"正文"}"#.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+    }
+    func count()->Int{visits}
+}
 final class OfflineTests:XCTestCase{
+    func testOfflineOperationRevocationStopsCommitAndFurtherRequests()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"name":.string("fixture")])
+        let chapters=["one","two"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let grants=SourceAuthorizationStore()
+        let lease=try grants.grant(sourceKey:source.id,origin:try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!)),expiresAt:Date().addingTimeInterval(60))
+        let fixture=RevokingOfflineFixture(grants:grants),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        try await OfflineDownloader(repository:repo,transport:fixture,cache:cache).run(job:job,book:book,chapters:chapters,source:source,authorization:lease){_ in}
+        XCTAssertTrue(try store.offlineURLs(bookID:book.id).isEmpty)
+        let count=await fixture.count()
+        XCTAssertEqual(count,1)
+        XCTAssertFalse(lease.isActive(capability:.page))
+    }
     func testBatchCallbackAndMissingFallback()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

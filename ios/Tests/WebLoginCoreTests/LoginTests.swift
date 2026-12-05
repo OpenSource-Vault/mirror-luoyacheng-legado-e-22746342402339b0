@@ -58,16 +58,18 @@ final class LoginTests:XCTestCase {
         let isolated=try await registry.hasManualCredential(for:other)
         XCTAssertTrue(configured);XCTAssertFalse(isolated)
         let reopened=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self])
-        let result=try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p)
+        let authorized=try reopened.authorize(p)
+        let result=try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:authorized)
         XCTAssertEqual(try result.text(),"authorized")
-        do{_ = try await reopened.performAuthenticated(SourceRequest(url:URL(string:"https://other.test/book")!),for:p);XCTFail("cross origin")}catch WebLoginError.denied{}
-        do{_ = try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book"),headers:["authorization":"injected"]),for:p);XCTFail("overridden credential")}catch WebLoginError.denied{}
+        do{_ = try await reopened.performAuthenticated(SourceRequest(url:URL(string:"https://other.test/book")!),for:authorized);XCTFail("cross origin")}catch WebLoginError.denied{}
+        do{_ = try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book"),headers:["authorization":"injected"]),for:authorized);XCTFail("overridden credential")}catch WebLoginError.denied{}
         do{try await reopened.saveManualCredential(kind:.bearer,value:"bad\r\nheader",for:p,persist:true);XCTFail("injection")}catch WebLoginError.denied{}
         try await reopened.clearManualCredential(for:p)
         let fresh=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self])
         let cleared=try await fresh.hasManualCredential(for:p)
         XCTAssertFalse(cleared)
-        do{_ = try await fresh.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p);XCTFail("empty session")}catch WebLoginError.notReady{}
+        let freshPolicy=try fresh.authorize(p)
+        do{_ = try await fresh.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:freshPolicy);XCTFail("empty session")}catch WebLoginError.notReady{}
         try await fresh.saveManualCredential(kind:.apiKey,value:"temporary",for:p,persist:false)
         let temporary=try await fresh.hasManualCredential(for:p)
         XCTAssertTrue(temporary)
@@ -88,6 +90,12 @@ final class LoginTests:XCTestCase {
         XCTAssertFalse(authorized.permits(base,hasTargetFrame:true))
         do{_=try await registry.cookies(for:authorized);XCTFail("revoked cookies")}catch WebLoginError.denied{}
         do{_=try await registry.performAuthenticated(SourceRequest(url:base),for:authorized);XCTFail("revoked request")}catch WebLoginError.denied{}
+        // The observer must remove persistent data without another authorized request.
+        for _ in 0..<100{
+            if try vault.load(sourceID:original.vaultID)==nil{break}
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        XCTAssertNil(try vault.load(sourceID:original.vaultID))
         let fresh=try registry.authorize(original)
         let afterRevocation=try await registry.cookies(for:fresh)
         XCTAssertTrue(afterRevocation.isEmpty)
@@ -151,7 +159,10 @@ final class LoginTests:XCTestCase {
     }
     func testAuthenticatedRequestWithoutSessionOrOtherOrigin()async throws{
         let registry=LoginRegistry(vault:MemoryVault()),p=try policy()
-        do{_ = try await registry.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p);XCTFail("empty cookie session must fail before request")}
+        do{_ = try await registry.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p);XCTFail("missing lease")}
+        catch WebLoginError.denied{}
+        let authorized=try registry.authorize(p)
+        do{_ = try await registry.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:authorized);XCTFail("empty cookie session must fail before request")}
         catch WebLoginError.notReady{}
         do{_ = try await registry.performAuthenticated(SourceRequest(url:URL(string:"https://other.test")!),for:p);XCTFail("origin must be rejected")}
         catch WebLoginError.denied{}

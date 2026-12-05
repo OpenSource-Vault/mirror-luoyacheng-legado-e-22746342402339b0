@@ -127,10 +127,11 @@ import VideoCore
             defer{if let temporary{player.replaceCurrentItem(with:nil);try? FileManager.default.removeItem(at:temporary)};if let pendingStream{player.replaceCurrentItem(with:nil);pendingStream.stop()}}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
                 if streaming{
                     let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
-                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,variant:streamVariant)
+                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,authorization:lease,variant:streamVariant)
                     pendingStream=media
                     let local=try await media.start()
                     let asset=AVURLAsset(url:local)
@@ -146,6 +147,7 @@ import VideoCore
                     return
                 }
                 let loaded=try await VideoLoader(transport:transport).loadWithTrack(plan)
+                guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                 let bytes=loaded.data
                 if let track=loaded.track{
                     let data=Data(track.utf8)

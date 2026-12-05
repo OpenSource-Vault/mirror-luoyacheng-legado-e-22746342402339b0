@@ -5,6 +5,12 @@ import SourceCore
 import NetworkCore
 import BookSearchCore
 
+private final class SearchLeaseClock:@unchecked Sendable{
+    private let lock=NSLock()
+    private var value=Date(timeIntervalSince1970:1000)
+    func now()->Date{lock.lock();defer{lock.unlock()};return value}
+    func advance(){lock.lock();value=value.addingTimeInterval(120);lock.unlock()}
+}
 private actor SearchFixture:BookSearchTransport {
     var count=0
     var active=0
@@ -80,6 +86,26 @@ final class SearchTests:XCTestCase {
         let result=await collector.get(),stats=await fixture.stats()
         XCTAssertEqual(result.count,5);XCTAssertEqual(result.filter{$0.error != nil}.count,1)
         XCTAssertEqual(result.flatMap(\.hits).count,4);XCTAssertEqual(stats.0,5);XCTAssertLessThanOrEqual(stats.1,3)
+    }
+    func testRealTransportRejectsNilForeignExpiredAndRevokedLease()async throws{
+        let source=try source(),base=try permission(source)
+        let request=SourceRequest(url:URL(string:source.url)!)
+        let clock=SearchLeaseClock()
+        let store=SourceAuthorizationStore(now:{clock.now()})
+        let transport=AnonymousSearchTransport(authorizationStore:store)
+        let foreign=SourceAuthorizationStore()
+        let foreignLease=try foreign.grant(sourceKey:source.id,origin:base.origin,expiresAt:Date().addingTimeInterval(60))
+        let wrong=try store.grant(sourceKey:"other",origin:base.origin,expiresAt:clock.now().addingTimeInterval(600))
+        let revoked=try store.grant(sourceKey:source.id,origin:base.origin,expiresAt:clock.now().addingTimeInterval(600))
+        try store.revoke(sourceKey:source.id)
+        let expired=try store.grant(sourceKey:source.id,origin:base.origin,expiresAt:clock.now().addingTimeInterval(60))
+        clock.advance()
+        XCTAssertFalse(expired.isActive(capability:.page))
+        XCTAssertTrue(wrong.isActive(capability:.page))
+        for lease:SourceAuthorizationLease? in [nil,foreignLease,wrong,expired,revoked]{
+            let grant=SearchPermission(sourceID:source.id,origin:base.origin,authorization:lease)
+            do{_=try await transport.fetchPage(request,source:source,permission:grant);XCTFail("invalid lease must not reach network")}catch NetworkError.authorizationDenied{}
+        }
     }
     func testMissingPermissionDoesNotRequest()async throws {
         let source=try source(),fixture=SearchFixture(),collector=Collector()

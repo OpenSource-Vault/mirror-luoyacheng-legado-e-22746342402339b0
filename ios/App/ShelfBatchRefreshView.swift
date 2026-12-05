@@ -49,7 +49,8 @@ import BookSearchCore
                 do{
                     guard let current=try await repository.libraryBook(id:book.id),let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==current.origin}),
                           let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
-                    let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:script))
+                    let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                    let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:script,authorization:lease))
                     let detail=try await plan.load(using:transport)
                     try Task.checkCancellation()
                     try await repository.refreshBook(expected:current,refreshed:detail.book,chapters:detail.chapters)

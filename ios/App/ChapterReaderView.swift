@@ -57,6 +57,7 @@ import LocalBookCore
     @State private var bookAnimation:OriginalPageAnimation?
     @State private var autoPanel=false
     @State private var grantedNetwork=false
+    @State private var readerLease:SourceAuthorizationLease?
     @State private var grantedScript=false
     @State private var directory=false
     @State private var bookmarkSheet=false
@@ -335,8 +336,8 @@ import LocalBookCore
         view
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
-            Button("加载静态规则"){grantedNetwork=true;grantedScript=false;loadNetwork()}
-            Button("允许 JS 并加载"){grantedNetwork=true;grantedScript=true;loadNetwork(allowScript:true)}
+            Button("加载静态规则"){authorizeReading(allowScript:false)}
+            Button("允许 JS 并加载"){authorizeReading(allowScript:true)}
         }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
 
     }
@@ -384,7 +385,7 @@ import LocalBookCore
         }
         .onChange(of:scheme){_,_ in rebuild()}
         .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
-        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel()}
+        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false}
     }
     private var directoryChapters:[ChapterRecord]{
         let filtered=chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}
@@ -468,9 +469,23 @@ import LocalBookCore
     private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
         Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title2);Text(title).font(.caption)}.frame(maxWidth:.infinity)}.buttonStyle(.plain)
     }
-    private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
+    private func authorizeReading(allowScript:Bool){
+        guard work==nil,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
+        preloadTask?.cancel()
+        do{
+            readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:allowScript && allowScriptNetwork,allowLogin:allowLogin,purpose:.detail)
+            grantedNetwork=true;grantedScript=allowScript;loadNetwork(allowScript:allowScript)
+        }catch{readerLease=nil;grantedNetwork=false;message="书源授权失败"}
+    }
+    private func plan(allowScript:Bool=false,allowLogin:Bool=false,online:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil),knownChapters:chapters)
+        let network=allowScript && allowScriptNetwork
+        let lease=online ? readerLease:nil
+        if online{
+            guard let lease,lease.sourceKey==source.id,lease.allows(SourceRequest(url:url),capability:allowLogin ? .login:.page),
+                  !network || lease.isActive(capability:.script) else{throw SearchFailure.permission}
+        }
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
@@ -490,7 +505,10 @@ import LocalBookCore
                 originalAvailable=cached != nil
                 originalContent=cached ?? currentBook?.chapterEdits[chapter?.url ?? ""].map{ChapterContent(title:$0.title,text:$0.text)}
                 if cached==nil,currentBook?.chapterEdits[chapter?.url ?? ""]==nil,grantedNetwork,source != nil,!book.isLocalBook{
-                    let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin))
+                    guard readerLease?.isActive(capability:allowLogin ? .login:.page)==true else{
+                        grantedNetwork=false;readerLease=nil;message="书源授权已失效，请重新确认";applyCleanup();return
+                    }
+                    let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin,online:true))
                     try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return
                 }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"请确认后加载正文"):(book.isLocalBook ? "":"已读取本地缓存")
@@ -503,7 +521,7 @@ import LocalBookCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript,allowLogin:allowLogin),refresh:force)
+                let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript,allowLogin:allowLogin,online:true),refresh:force)
                 try Task.checkCancellation()
                 originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
@@ -513,14 +531,14 @@ import LocalBookCore
     }
     private func preloadNext(){
         preloadTask?.cancel()
-        guard preferences.controls.shouldPreload,let source,chapters.indices.contains(position+1),
+        guard preferences.controls.shouldPreload,let source,let lease=readerLease,lease.sourceKey==source.id,lease.isActive(capability:.page),chapters.indices.contains(position+1),
               let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
         let next=chapters[position+1]
         guard next.fields["isVolume"] != .bool(true),next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true) else{return}
         preloadTask=Task{
             do{
                 guard try await repository.offlineChapter(bookID:book.id,url:next.url)==nil else{return}
-                let plan=try ChapterContentPlan(source:source,book:book,chapter:next,permission:SearchPermission(sourceID:source.id,origin:origin),knownChapters:chapters)
+                let plan=try ChapterContentPlan(source:source,book:book,chapter:next,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),knownChapters:chapters)
                 _=try await ChapterLoader(transport:transport,cache:cache).load(plan)
             }catch{}
         }

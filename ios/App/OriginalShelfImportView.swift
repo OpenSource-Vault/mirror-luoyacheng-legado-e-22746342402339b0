@@ -82,6 +82,12 @@ private actor ShelfHitCollector{
             do{
                 var known=try await repository.libraryBooks()
                 let coordinator=SearchCoordinator(transport:transport)
+                // One confirmed operation per source, not a fresh lease per book.
+                let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
+                    guard let url=URL(string:source.url),let origin=HTTPSOrigin(url),
+                          let lease=try? transport.authorize(sourceID:source.id,origin:origin,purpose:.search) else{return nil}
+                    return (source.id,SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
+                })
                 for (index,entry) in list.enumerated(){
                     try Task.checkCancellation();status="\(index+1)/\(list.count) · \(entry.name)"
                     if known.contains(where:{$0.title==entry.name && (entry.author ?? "").isEmpty || ($0.title==entry.name && $0.author==entry.author)}){results.append(entry.name+"：已存在");continue}
@@ -89,10 +95,6 @@ private actor ShelfHitCollector{
                     for offset in stride(from:0,to:sources.count,by:12){
                         try Task.checkCancellation()
                         let batch=Array(sources.dropFirst(offset).prefix(12))
-                        let permissions=Dictionary(uniqueKeysWithValues:batch.compactMap{source -> (String,SearchPermission)? in
-                            guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
-                            return (source.id,SearchPermission(sourceID:source.id,origin:origin))
-                        })
                         let collector=ShelfHitCollector()
                         try await coordinator.search(sources:batch,keyword:entry.name,permissions:permissions){outcome in await collector.add(outcome.hits)}
                         for hit in await collector.all() where hit.name==entry.name && ((entry.author ?? "").isEmpty || hit.author==entry.author){

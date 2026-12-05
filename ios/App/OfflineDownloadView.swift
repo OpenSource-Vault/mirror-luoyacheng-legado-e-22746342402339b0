@@ -3,6 +3,7 @@ import SigmaCore
 import SourceCore
 import StorageCore
 import BookSearchCore
+import NetworkCore
 import ContentCore
 import OfflineCore
 
@@ -92,8 +93,10 @@ import OfflineCore
                     try await repository.setOfflineJob(current)
                     self.job=current
                 }
+                guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:allowBatch,purpose:.detail)
                 let runner=OfflineDownloader(repository:repository,transport:transport,cache:cache)
-                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch){progress in
+                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch,authorization:lease){progress in
                     await MainActor.run{message=progress.failed>0 ? "本次遇到失败，已停止；可重试":"已完成 \(progress.completed)/\(progress.total)"}
                     await reload()
                 }

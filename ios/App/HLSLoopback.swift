@@ -12,6 +12,7 @@ import BookSearchCore
     private let queue=DispatchQueue(label:"reader.hls.loopback")
     private let client:SourceHTTPClient
     private let origin:HTTPSOrigin
+    private let authorization:SourceAuthorizationLease
     private let headers:[String:String]
     private let playlist:HLSMediaPlaylist
     let digest:String
@@ -23,28 +24,31 @@ import BookSearchCore
     private var receivedBytes=0,requests=0
     private static let port:NWEndpoint.Port=18766
     private var prefix:String{"/"+token+"/"}
-    private init(client:SourceHTTPClient,origin:HTTPSOrigin,headers:[String:String],playlist:HLSMediaPlaylist,digest:String){
-        self.client=client;self.origin=origin;self.headers=headers;self.playlist=playlist;self.digest=digest
+    private init(client:SourceHTTPClient,origin:HTTPSOrigin,authorization:SourceAuthorizationLease,headers:[String:String],playlist:HLSMediaPlaylist,digest:String){
+        self.client=client;self.origin=origin;self.authorization=authorization;self.headers=headers;self.playlist=playlist;self.digest=digest
     }
-    static func prepare(request:SourceRequest,origin:HTTPSOrigin,variant:Int=0)async throws->HLSLoopback{
-        guard request.method == .get,request.body==nil,origin.allows(request.url),
+    static func prepare(request:SourceRequest,origin:HTTPSOrigin,authorization:SourceAuthorizationLease,variant:Int=0)async throws->HLSLoopback{
+        guard authorization.allows(request,capability:.page),request.method == .get,request.body==nil,origin.allows(request.url),
               request.headers.keys.allSatisfy({["accept","accept-language","user-agent","referer"].contains($0.lowercased())}) else{throw SearchFailure.permission}
         let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:3,maxBytes:12*1024*1024,loginOrigin:origin)
-        let first=try await client.perform(request,responseLimit:512*1024)
-        guard first.status==200,origin.allows(first.url) else{throw SearchFailure.permission}
+        let first=try await client.performAuthorized(request,authorization:authorization,responseLimit:512*1024)
+        guard authorization.allows(request,capability:.page),first.status==200,origin.allows(first.url) else{throw SearchFailure.permission}
         var identity=Data(first.url.absoluteString.utf8)+first.data
         let media:HLSMediaPlaylist
         switch try HLSPlaylist.parse(first.data,base:first.url,origin:origin){
         case .media(let value):media=value
         case .master(let variants):
             let url=try HLSPlaylist.variant(variants,choice:variant)
-            let next=try await client.perform(SourceRequest(url:url,headers:request.headers),responseLimit:512*1024)
-            guard next.status==200,origin.allows(next.url),case .media(let value)=try HLSPlaylist.parse(next.data,base:next.url,origin:origin) else{throw SearchFailure.unsupported}
+            let variantRequest=SourceRequest(url:url,headers:request.headers)
+            let next=try await client.performAuthorized(variantRequest,authorization:authorization,responseLimit:512*1024)
+            guard authorization.allows(variantRequest,capability:.page),next.status==200,origin.allows(next.url),case .media(let value)=try HLSPlaylist.parse(next.data,base:next.url,origin:origin) else{throw SearchFailure.unsupported}
             identity.append(Data(next.url.absoluteString.utf8));identity.append(next.data);media=value
         }
-        return HLSLoopback(client:client,origin:origin,headers:request.headers,playlist:media,digest:VideoPlan.digest(identity))
+        guard authorization.isActive(capability:.page) else{throw SearchFailure.permission}
+        return HLSLoopback(client:client,origin:origin,authorization:authorization,headers:request.headers,playlist:media,digest:VideoPlan.digest(identity))
     }
     func start()async throws->URL{
+        guard authorization.isActive(capability:.page) else{throw SearchFailure.permission}
         guard listener==nil,!stopped else{throw SearchFailure.invalidResponse}
         let params=NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:Self.port)
@@ -58,7 +62,7 @@ import BookSearchCore
         }
         instance.newConnectionHandler={[weak self] connection in
             Task{@MainActor in
-                guard let self,!self.stopped,self.connections.count<4 else{connection.cancel();return}
+                guard let self,!self.stopped,self.authorization.isActive(capability:.page),self.connections.count<4 else{connection.cancel();return}
                 self.accept(connection)
             }
         }
@@ -66,6 +70,7 @@ import BookSearchCore
         do{
             for _ in 0..<50{
                 try Task.checkCancellation()
+                guard authorization.isActive(capability:.page) else{throw SearchFailure.permission}
                 if failed{throw SearchFailure.invalidResponse}
                 if ready,let url=URL(string:"http://127.0.0.1:18766"+prefix+"index.m3u8"){return url}
                 try await Task.sleep(nanoseconds:50_000_000)
@@ -102,6 +107,7 @@ import BookSearchCore
         }
     }
     private func respond(_ id:UUID,bytes:Data)async{
+        guard authorization.isActive(capability:.page) else{stop();return}
         guard let split=bytes.range(of:Data("\r\n\r\n".utf8)),split.upperBound==bytes.count,
               let raw=String(data:bytes[..<split.lowerBound],encoding:.utf8) else{reply(id,status:"400 Bad Request");return}
         let lines=raw.components(separatedBy:"\r\n"),first=lines.first?.split(separator:" ") ?? []
@@ -123,8 +129,10 @@ import BookSearchCore
               requests<5000,receivedBytes<1024*1024*1024 else{reply(id,status:"404 Not Found");return}
         requests+=1
         do{
-            let response=try await client.perform(SourceRequest(url:playlist.segments[index].url,headers:headers))
-            guard origin.allows(response.url),response.status==200 else{throw SearchFailure.permission}
+            let request=SourceRequest(url:playlist.segments[index].url,headers:headers)
+            let lease=authorization
+            let response=try await client.performAuthorized(request,authorization:lease)
+            guard lease.allows(request,capability:.page),origin.allows(response.url),response.status==200 else{throw SearchFailure.permission}
             try HLSMediaPlaylist.validateSegment(response.data)
             guard response.data.count<=1024*1024*1024-receivedBytes else{throw SearchFailure.limit}
             receivedBytes+=response.data.count
@@ -136,9 +144,10 @@ import BookSearchCore
                       let end=parts[1].isEmpty ? response.data.count-1:Int(parts[1]),end>=start,end<response.data.count else{reply(id,status:"416 Range Not Satisfiable");return}
                 reply(id,status:"206 Partial Content",body:response.data.subdata(in:start..<(end+1)),mime:"video/mp2t",head:head,extra:"Content-Range: bytes \(start)-\(end)/\(response.data.count)\r\n")
             }else{reply(id,status:"200 OK",body:response.data,mime:"video/mp2t",head:head)}
-        }catch{reply(id,status:"502 Bad Gateway")}
+        }catch{if !authorization.isActive(capability:.page){stop()}else{reply(id,status:"502 Bad Gateway")}}
     }
     private func reply(_ id:UUID,status:String,body:Data=Data(),mime:String="text/plain",head:Bool=false,extra:String=""){
+        guard authorization.isActive(capability:.page) else{stop();return}
         guard let connection=connections[id] else{return}
         let header="HTTP/1.1 \(status)\r\nContent-Type: \(mime)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n"+extra+"\r\n"
         connection.send(content:Data(header.utf8)+(head ? Data():body),completion:.contentProcessed{[weak self] _ in Task{@MainActor in self?.close(id)}})

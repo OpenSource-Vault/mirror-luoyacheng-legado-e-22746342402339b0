@@ -122,7 +122,8 @@ import StorageCore
                 let raw=cdnAddress.trimmingCharacters(in:.whitespacesAndNewlines)
                 let cdn:URL?
                 if raw.isEmpty{cdn=nil}else{guard let url=URL(string:raw),HTTPSOrigin(url) != nil else{throw SearchFailure.permission};cdn=url}
-                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),approvedCDN:cdn)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:cdn.flatMap{HTTPSOrigin($0)})
+                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),approvedCDN:cdn)
                 let loader=ComicLoader(transport:transport,cache:cache)
                 let urls=try await loader.manifest(plan);total=urls.count
                 var bytes=0
@@ -130,6 +131,7 @@ import StorageCore
                     try Task.checkCancellation()
                     let data=try await loader.page(url,plan:plan)
                     try Task.checkCancellation()
+                    guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                     bytes+=data.count
                     guard bytes<=16*1024*1024 else{throw SearchFailure.limit}
                     images.append(data);status="已加载 \(images.count)/\(total)"

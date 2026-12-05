@@ -200,6 +200,7 @@ import UniformTypeIdentifiers
     @AppStorage("reader.shelf.autoRefresh.hours") private var autoRefreshHours=12
     @Environment(\.scenePhase) private var scenePhase
     @State private var autoRefreshTask:Task<Void,Never>?
+    @State private var autoRefreshLeases:[String:SourceAuthorizationLease]=[:]
     @State private var autoRefreshStatus=""
     @State private var groupChange:ShelfGroupChange = .replace
     @State private var editing:LibraryRecord?
@@ -258,7 +259,7 @@ import UniformTypeIdentifiers
                     Picker("检查间隔",selection:$autoRefreshHours){
                         Text("6小时").tag(6);Text("12小时").tag(12);Text("24小时").tag(24)
                     }
-                    Text("开启即授权在书架前台访问启用的书源；仅匿名静态规则，不运行 JS、不使用登录会话。每批最多10本，跳过正在下载的书籍。退出书架或切换后台即停止。").font(.caption)
+                    Text("开启即授权当前启用书源的前台匿名静态访问，30分钟后需重新确认。不会自动续权、运行 JS 或使用登录会话。每批最多10本，跳过正在下载的书籍。").font(.caption)
                     Text(autoRefreshStatus).font(.caption)
                     Button("完成"){autoRefreshSettings=false}
                 }.navigationTitle("自动更新")}
@@ -269,7 +270,14 @@ import UniformTypeIdentifiers
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
             }
             .onChange(of:autoRefreshEnabled){_,enabled in
-                if enabled{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
+                if enabled{
+                    autoRefreshLeases=Dictionary(uniqueKeysWithValues:records.compactMap{source -> (String,SourceAuthorizationLease)? in
+                        guard source.kind == .book,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url),
+                              let lease=try? transport.authorize(sourceID:source.id,origin:origin,purpose:.detail) else{return nil}
+                        return (source.id,lease)
+                    })
+                    startAutoRefresh()
+                }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
             }
             .refreshable{await reload()}
     }
@@ -445,10 +453,16 @@ import UniformTypeIdentifiers
     }
     private func startAutoRefresh(){
         guard autoRefreshEnabled,scenePhase == .active,autoRefreshTask==nil else{return}
+        guard autoRefreshLeases.values.contains(where:{$0.isActive(capability:.page)}) else{
+            autoRefreshStatus="授权已失效，请关闭后重新开启自动更新";return
+        }
         autoRefreshTask=Task{@MainActor in
             defer{if !Task.isCancelled{autoRefreshTask=nil}}
             while !Task.isCancelled && autoRefreshEnabled && scenePhase == .active{
                 do{
+                    guard autoRefreshLeases.values.contains(where:{$0.isActive(capability:.page)}) else{
+                        autoRefreshStatus="授权已失效，请关闭后重新开启自动更新";return
+                    }
                     let current=try await repository.libraryBooks(),active=Set(try await repository.offlineJobs().map(\.bookID))
                     let eligible=current.filter{book in !active.contains(book.id) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}
                     let due=ShelfRefreshPolicy.due(eligible,now:Date(),intervalHours:autoRefreshHours)
@@ -459,8 +473,9 @@ import UniformTypeIdentifiers
                               let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
                               let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{break}
                         do{
+                            guard let lease=autoRefreshLeases[source.id],lease.allows(SourceRequest(url:url),capability:.page) else{throw SearchFailure.permission}
                             let baseline=try await repository.markAutoRefreshAttempt(bookID:book.id,now:Date())
-                            let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin))
+                            let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
                             let detail=try await plan.load(using:transport)
                             try Task.checkCancellation()
                             guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting else{throw CancellationError()}
@@ -595,7 +610,8 @@ import UniformTypeIdentifiers
         refreshing=Task{@MainActor in
             defer{refreshing=nil}
             do{
-                let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,authorization:lease))
                 let result=try await plan.load(using:transport)
                 try Task.checkCancellation()
                 try await repository.refreshBook(expected:baseline,refreshed:result.book,chapters:result.chapters)

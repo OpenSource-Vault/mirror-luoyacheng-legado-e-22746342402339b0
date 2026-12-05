@@ -68,8 +68,9 @@ public struct BatchChapterLoader:Sendable{
             library += "\n;\n"+program
             guard library.utf8.count<=128*1024 else{throw SearchFailure.limit}
         }
-        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:6),transport:BatchTransport(source:source,permission:permission,transport:transport),baseURL:tocBase)
-        let bridge=BatchCallback(chapters:chapters,base:tocBase,origin:permission.origin,replacement:replacement,network:network,onSave:onSave)
+        guard permission.allows(SourceRequest(url:base)),permission.authorization?.isActive(capability:.script) ?? true else{throw SearchFailure.permission}
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:6,authorization:permission.authorization),transport:BatchTransport(source:source,permission:permission,transport:transport),baseURL:tocBase)
+        let bridge=BatchCallback(chapters:chapters,base:tocBase,origin:permission.origin,replacement:replacement,network:network,authorization:permission.authorization,onSave:onSave)
         let allowed:Set<String>=["title","url","bookUrl","index","isVolume","tag","baseUrl"]
         let result:JSONValue = .array(chapters.map{.object($0.fields.filter{allowed.contains($0.key)})})
         let context=SourceScriptContext(result:result,book:book.fields,chapter:chapters.first?.fields,source:source.fields,baseURL:tocBase)
@@ -82,6 +83,7 @@ public struct BatchChapterLoader:Sendable{
         }
         if let failure=bridge.sinkFailure(){throw failure}
         try Task.checkCancellation()
+        guard permission.allows(SourceRequest(url:base)),permission.authorization?.isActive(capability:.script) ?? true else{throw SearchFailure.permission}
         return bridge.snapshot()
     }
 }
@@ -101,6 +103,7 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
     private let origin:HTTPSOrigin
     private let replacement:String?
     private let network:SourceScriptNetwork
+    private let authorization:SourceAuthorizationLease?
     private var saved:[String:ChapterContent]=[:]
     private var bytes=0
     private var calls=0
@@ -108,14 +111,15 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
     private var saveError:Error?
     func sinkFailure()->Error?{lock.lock();defer{lock.unlock()};return saveError}
     var additionalMethods:[String]{["cacheContent"]+network.additionalMethods}
-    init(chapters:[ChapterRecord],base:URL,origin:HTTPSOrigin,replacement:String?,network:SourceScriptNetwork,onSave:(@Sendable (ChapterRecord,ChapterContent)throws->Void)?){
-        self.chapters=chapters;self.base=base;self.origin=origin;self.replacement=replacement;self.network=network;self.onSave=onSave
+    init(chapters:[ChapterRecord],base:URL,origin:HTTPSOrigin,replacement:String?,network:SourceScriptNetwork,authorization:SourceAuthorizationLease?,onSave:(@Sendable (ChapterRecord,ChapterContent)throws->Void)?){
+        self.chapters=chapters;self.base=base;self.origin=origin;self.replacement=replacement;self.network=network;self.authorization=authorization;self.onSave=onSave
     }
     func snapshot()->[String:ChapterContent]{lock.lock();defer{lock.unlock()};return saved}
     func invoke(_ request:String)->String{ScriptEnvelope.fail("Controlled invocation required")}
     func invoke(_ request:String,control:ScriptCallControl)->String{
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else{return ScriptEnvelope.fail("Invalid callback")}
         guard name=="cacheContent" else{return network.invoke(request,control:control)}
+        guard authorization?.isActive(capability:.script) ?? true else{return ScriptEnvelope.fail("NETWORK_DENIED")}
         lock.lock();defer{lock.unlock()}
         do{
             guard saveError==nil else{throw SearchFailure.permission}
@@ -139,6 +143,7 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
             let next=bytes+text.utf8.count
             guard text.utf8.count<=512*1024,next<=4*1024*1024,!control.isCancelled else{throw SearchFailure.limit}
             let value=ChapterContent(title:chapter.title,text:text)
+            guard authorization?.isActive(capability:.script) ?? true else{return ScriptEnvelope.fail("NETWORK_DENIED")}
             if let onSave{
                 do{try onSave(chapter,value)}
                 catch{saveError=error;throw error}

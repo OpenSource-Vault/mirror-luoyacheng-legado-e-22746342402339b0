@@ -4,7 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public enum NetworkError: Error { case invalidURL, invalidResponse, httpStatus(Int), bodyTooLarge, invalidConfiguration, authorizationDenied }
+public enum NetworkError: Error { case invalidURL, invalidResponse, httpStatus(Int), bodyTooLarge, invalidConfiguration, authorizationDenied, authorizationQuota }
 public enum RequestMethod: String, Sendable { case get = "GET", post = "POST", head = "HEAD" }
 
 public struct SourceRequest: Sendable {
@@ -54,6 +54,7 @@ public actor SourceHTTPClient {
     private let sourceID: String?
     private let loginOrigin:HTTPSOrigin?
     private var restored = false
+    private var invalidated = false
     private var active = 0
     public init(rate: RatePolicy? = nil, cookiesEnabled: Bool = true, maxConcurrent: Int = 4, maxBytes: Int = 16 * 1024 * 1024, protocolClasses: [AnyClass]? = nil, sourceID: String? = nil, cookieVault: (any CookieVault)? = nil, loginOrigin:HTTPSOrigin?=nil) {
         let config = URLSessionConfiguration.ephemeral
@@ -76,6 +77,7 @@ public actor SourceHTTPClient {
     }
     deinit { session.invalidateAndCancel() }
     private func restoreCookies() throws {
+        guard !invalidated else{throw NetworkError.authorizationDenied}
         guard !restored else { return }
         if let vault {
             guard let sourceID, !sourceID.isEmpty, let cookieStorage else { throw NetworkError.invalidConfiguration }
@@ -106,6 +108,17 @@ public actor SourceHTTPClient {
         try restoreCookies()
         return loginOrigin.filtered(cookieStorage.cookies ?? [])
     }
+    /// Permanently retire an old-generation client, including active requests.
+    /// A new generation must use a new client, never restore this jar.
+    public func invalidateAndClearCookies()throws{
+        invalidated=true
+        session.invalidateAndCancel()
+        if let cookieStorage{
+            for cookie in cookieStorage.cookies ?? []{cookieStorage.deleteCookie(cookie)}
+        }
+        restored=true
+        if let vault,let sourceID{try vault.remove(sourceID:sourceID)}
+    }
     public func clearCookies() throws {
         guard active == 0 else { throw NetworkError.invalidConfiguration }
         if let vault, let sourceID { try vault.remove(sourceID: sourceID) }
@@ -114,9 +127,24 @@ public actor SourceHTTPClient {
         }
         restored = true
     }
-    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false, responseLimit:Int?=nil,authorizationCheck:(@Sendable ()->Bool)?=nil) async throws -> SourceResponse {
+    /// Required-lease entry for all migrated book-source network calls.
+    public func performAuthorized(_ input:SourceRequest,authorization:SourceAuthorizationLease,capability:SourceAuthorizationCapability = .page,acceptHTTPError:Bool=false,responseLimit:Int?=nil,additionalCheck:(@Sendable ()->Bool)?=nil)async throws->SourceResponse{
+        try await performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:{
+            authorization.allows(input,capability:capability) && (additionalCheck?() ?? true)
+        },reserve:{
+            do{return try authorization.reserveRequest(input,capability:capability)}
+            catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+            catch{throw NetworkError.authorizationDenied}
+        })
+    }
+    // Legacy host API: explicitly separate from the mandatory book-source path.
+    // Direct user-confirmed non-source downloads and existing fixtures still use it.
+    public func perform(_ input:SourceRequest,acceptHTTPError:Bool=false,responseLimit:Int?=nil,authorizationCheck:(@Sendable ()->Bool)?=nil)async throws->SourceResponse{
+        try await performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:authorizationCheck,reserve:nil)
+    }
+    private func performCore(_ input:SourceRequest,acceptHTTPError:Bool,responseLimit:Int?,authorizationCheck:(@Sendable ()->Bool)?,reserve:(@Sendable ()throws->SourceRequestReservation)?)async throws->SourceResponse{
         func checkAuthorization()throws{
-            guard authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
+            guard !invalidated,authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
         }
         try checkAuthorization()
         guard let scheme = input.url.scheme?.lowercased(), ["http", "https"].contains(scheme),
@@ -143,6 +171,10 @@ public actor SourceHTTPClient {
         }
         let data: Data
         let response: URLResponse
+        try Task.checkCancellation()
+        try checkAuthorization()
+        let reservation=try reserve?()
+        defer{reservation?.release()}
         try checkAuthorization()
         #if canImport(Darwin)
         let (bytes, metadata) = try await session.bytes(for: request)

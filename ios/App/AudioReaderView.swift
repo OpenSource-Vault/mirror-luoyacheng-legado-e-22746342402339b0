@@ -201,7 +201,8 @@ import VideoCore
             defer{task=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
                 let loaded=try await AudioLoader(transport:transport).loadWithTrack(plan)
                 let data=loaded.data
                 if let track=loaded.track{lyrics=try? TimedText(data:Data(track.utf8),format:.lrc)}

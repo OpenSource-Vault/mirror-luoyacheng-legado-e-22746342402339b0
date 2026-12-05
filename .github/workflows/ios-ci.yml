@@ -2,7 +2,7 @@ name: iOS CI
 run-name: iOS stage ${{ inputs.stage || 'requested' }} · ${{ github.sha }}
 on:
   push:
-    branches: [legado-E-iOS]
+    branches: [legado-E-iOS, legado-E-iOS-e1-validation]
     paths: ['.github/ios-ci-request']
   workflow_dispatch:
     inputs:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/legado-E-iOS'
+    if: github.ref == 'refs/heads/legado-E-iOS' || github.ref == 'refs/heads/legado-E-iOS-e1-validation'
     runs-on: macos-15
     timeout-minutes: 45
     outputs:
@@ -46,6 +46,9 @@ jobs:
             DEVICE=true
           fi
           case "$STAGE" in A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
+          if [[ "$GITHUB_REF" == refs/heads/legado-E-iOS-e1-validation && "$STAGE" != E ]]; then
+            echo 'Validation branch is restricted to stage E.' >&2; exit 1
+          fi
           case "$DEVICE" in true|false) ;; *) echo 'Invalid device option' >&2; exit 1 ;; esac
           if [[ "$STAGE" == F && "$DEVICE" != true ]]; then
             echo 'Stage F requires ARM64 device build.' >&2
@@ -105,7 +108,7 @@ jobs:
           retention-days: 7
   publish-candidate:
     needs: build
-    if: needs.build.result == 'success' && needs.build.outputs.stage == 'F'
+    if: github.ref == 'refs/heads/legado-E-iOS' && needs.build.result == 'success' && needs.build.outputs.stage == 'F'
     runs-on: ubuntu-latest
     permissions:
       contents: write

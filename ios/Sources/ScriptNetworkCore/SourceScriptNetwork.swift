@@ -43,7 +43,12 @@ public struct SourceHTTPTransport:ScriptHTTPTransport {
     public init(client:SourceHTTPClient) { self.client=client;self.authorization=nil }
     private let authorization:SourceAuthorizationLease?
     public init(client:SourceHTTPClient,authorization:SourceAuthorizationLease) {self.client=client;self.authorization=authorization}
-    public func send(_ request:SourceRequest) async throws -> SourceResponse { try await client.perform(request,acceptHTTPError:true,authorizationCheck:{authorization?.allows(request,capability:.login) ?? true}) }
+    public func send(_ request:SourceRequest) async throws -> SourceResponse {
+        if let authorization{
+            return try await client.performAuthorized(request,authorization:authorization,capability:.login,acceptHTTPError:true)
+        }
+        return try await client.perform(request,acceptHTTPError:true)
+    }
 }
 private final class ResponseBox:@unchecked Sendable {
     private let lock=NSLock()
@@ -155,6 +160,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                 }
             case NetworkError.bodyTooLarge:code="NETWORK_BODY_LIMIT"
             case NetworkError.authorizationDenied:code="NETWORK_DENIED"
+            case NetworkError.authorizationQuota:code="NETWORK_QUOTA"
             case NetworkError.httpStatus:code="NETWORK_HTTP_STATUS"
             default:code="NETWORK_FAILED"
             }
