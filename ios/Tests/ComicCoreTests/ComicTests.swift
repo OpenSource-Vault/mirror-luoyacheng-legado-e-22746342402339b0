@@ -22,6 +22,18 @@ final class ComicTests:XCTestCase{
         XCTAssertThrowsError(try self.plan(rule:"@js:result"))
         XCTAssertThrowsError(try self.plan(paid:true))
     }
+    func testManifestDigestAndPageRestore()throws{
+        let plan=try plan()
+        let a=try XCTUnwrap(URL(string:"https://example.test/a")),b=try XCTUnwrap(URL(string:"https://example.test/b"))
+        let hash=try plan.manifestDigest([a,b])
+        XCTAssertNotEqual(hash,try plan.manifestDigest([b,a]))
+        XCTAssertEqual(hash,try plan.manifestDigest([a,b]))
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("chapter"),"index":.integer(0)])
+        let saved=ReadingPosition(chapterURL:chapter.url,chapterIndex:0,chapterTitle:"",offset:1,contentDigest:hash)
+        XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:2),1)
+        XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:"different",count:2),0)
+        XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:1),0)
+    }
     func testHTMLAndImage()throws{
         let plan=try plan(rule:"@CSS:img@src")
         let response=SourceResponse(data:Data("<img src='/a.png'><img src='/b.png'>".utf8),url:plan.request.url,status:200,contentType:"text/html",charset:nil)

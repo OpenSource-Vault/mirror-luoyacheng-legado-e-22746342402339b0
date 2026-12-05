@@ -53,6 +53,12 @@ final class CleanupPagingReviewTests:XCTestCase {
         XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"其他",sourceName:"源",sourceURL:"https://other.test").text,"A")
         XCTAssertThrowsError(try CleanupPreferences.importCompatible(#"{"pattern":"a","isRegex":false,"scopeSource":true}"#))
     }
+    func testSubscriptionReplacementIdempotence()throws{
+        let raw=#"{"name":"clean","pattern":"ad","replacement":"","isRegex":false}"#
+        let a=try CleanupPreferences.importCompatible(raw),b=try CleanupPreferences.importCompatible(raw)
+        XCTAssertNotEqual(a[0].id,b[0].id)
+        XCTAssertEqual(try CleanupPreferences.appendingUnique(b,to:a),a)
+    }
     func testBoundedRegexCleanup()throws{
         let rules=try CleanupPreferences.importCompatible(#"{"name":"id","pattern":"ID:([0-9]{1,3})","replacement":"[$1]","isRegex":true}"#)
         var prefs=CleanupPreferences();prefs.rules=rules

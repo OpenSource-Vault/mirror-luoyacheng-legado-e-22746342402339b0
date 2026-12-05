@@ -33,6 +33,21 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
     public var conversion:ChineseConversion = .original
     public var rules:[LiteralReplacement]=[]
     public init(){}
+    /// Subscribed rules receive fresh UUIDs on decode. Compare semantics rather
+    /// than identity; preserve locally configured rule order and UUIDs.
+    public static func appendingUnique(_ incoming:[LiteralReplacement],to current:[LiteralReplacement])throws->[LiteralReplacement]{
+        guard current.count<=64,incoming.count<=64,(current+incoming).allSatisfy(\.valid) else{throw CleanupError.limit}
+        func key(_ rule:LiteralReplacement)->LiteralReplacement{
+            var value=rule;value.id=UUID(uuidString:"00000000-0000-0000-0000-000000000000")!
+            return value
+        }
+        var result=current
+        for item in incoming where !result.contains(where:{key($0)==key(item)}){
+            guard result.count<64 else{throw CleanupError.limit}
+            result.append(item)
+        }
+        return result
+    }
     public static func decode(_ data:Data)->Self{
         guard data.count<=256*1024,let value=try? JSONDecoder().decode(Self.self,from:data),
               value.rules.count<=64,value.rules.allSatisfy(\.valid) else{return Self()}

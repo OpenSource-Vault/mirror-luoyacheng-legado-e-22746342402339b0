@@ -15,6 +15,7 @@ import AudioCore
     private var voice="zh-CN"
     private var speed:Double=1
     private var callback:((Int)->Void)?
+    private var lastReported=0
     override init(){super.init();synthesizer.delegate=self}
     func start(text:String,at offset:Int,voice:String,speed:Double,onPosition:@escaping(Int)->Void){
         stop()
@@ -31,7 +32,7 @@ import AudioCore
         while cursor<segments.count,segments[cursor].text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{cursor+=1}
         guard cursor<segments.count else{stop();status="本章朗读结束";return}
         let segment=segments[cursor]
-        offset=segment.offset;callback?(offset)
+        offset=segment.offset;lastReported=offset;callback?(offset)
         let item=AVSpeechUtterance(string:segment.text)
         item.voice=AVSpeechSynthesisVoice(language:voice)
         item.rate=max(AVSpeechUtteranceMinimumSpeechRate,min(AVSpeechUtteranceMaximumSpeechRate,AVSpeechUtteranceDefaultSpeechRate*Float(speed)))
@@ -43,9 +44,18 @@ import AudioCore
     }
     func stop(){
         let hadAudio=running
+        if running{callback?(offset)}
         active=nil;running=false;paused=false;callback=nil
         synthesizer.stopSpeaking(at:.immediate)
         if hadAudio{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
+    }
+    nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,willSpeakRangeOfSpeechString characterRange:NSRange,utterance:AVSpeechUtterance){
+        Task{@MainActor [weak self] in
+            guard let self,self.active===utterance,self.running,self.segments.indices.contains(self.cursor),
+                  let next=self.segments[self.cursor].readingOffset(at:characterRange.location) else{return}
+            self.offset=next
+            if next-self.lastReported>=64{self.lastReported=next;self.callback?(next)}
+        }
     }
     nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didFinish utterance:AVSpeechUtterance){
         Task{@MainActor [weak self] in
@@ -81,8 +91,9 @@ import AudioCore
                     let offset=began ? speech.offset:start
                     began=true;speech.start(text:text,at:offset,voice:voice,speed:speed,onPosition:onPosition)
                 }}
+                if speech.running{Text("朗读位置：\(speech.offset) / \(text.utf16.count)").font(.caption.monospacedDigit())}
                 Text(speech.status).font(.caption)
-                Text("朗读当前章节的显示正文；语音依赖设备系统语音，按段保存阅读位置。关闭此界面停止朗读。").font(.caption)
+                Text("朗读当前章节的显示正文；语音依赖设备系统语音，跟随系统朗读范围，按有限间隔保存阅读位置。关闭此界面停止朗读。").font(.caption)
             }
         }.navigationTitle("语音朗读").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in

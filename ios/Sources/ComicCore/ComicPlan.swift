@@ -18,7 +18,7 @@ public struct ComicPlan:Sendable{
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission)throws{
         guard source.kind == .book,source.enabled,source.bookType == .image,book.isComic,
               book.origin==source.url,chapter.bookURL==book.id,
-              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
+              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
               let url=URL(string:chapter.requestURL),case .object(let rules)=source.fields["ruleContent"],
               let rule=rules["content"]?.string else{throw SearchFailure.unsupported}
         for key in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs","subContent"]{
@@ -49,6 +49,16 @@ public struct ComicPlan:Sendable{
     public func imageRequest(_ url:URL)throws->SourceRequest{
         guard permission.origin.allows(url) else{throw SearchFailure.permission}
         return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+    }
+    public func manifestDigest(_ urls:[URL])throws->String{
+        guard !urls.isEmpty,urls.count<=40,urls.allSatisfy({permission.origin.allows($0)}) else{throw SearchFailure.permission}
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        var data=identity;data.append(0);data.append(try encoder.encode(urls.map(\.absoluteString)))
+        return SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
+    }
+    public static func restoredPage(_ saved:ReadingPosition?,chapter:ChapterRecord,digest:String,count:Int)->Int{
+        guard count>0,let saved,saved.valid,saved.chapterURL==chapter.url,saved.contentDigest==digest else{return 0}
+        return min(saved.offset,count-1)
     }
     public func cacheKey(_ url:URL)->String{
         var data=identity;data.append(0);data.append(contentsOf:url.absoluteString.utf8)

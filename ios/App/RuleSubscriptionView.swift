@@ -14,6 +14,10 @@ import ContentCore
     @AppStorage("reader.rulesub.rss.v1") private var rssAddress=""
     @AppStorage("reader.rulesub.replace.v1") private var replacementAddress=""
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
+    @AppStorage("reader.rulesub.catalog.v1") private var catalogData=Data()
+    @State private var catalog:[RuleSubscriptionRecord]=[]
+    @State private var subscriptionName=""
+    @State private var selectedID:UUID?
     @State private var type=0
     @State private var address=""
     @State private var preview:SourceUpdatePreview?
@@ -27,14 +31,22 @@ import ContentCore
     @State private var message=""
     var body:some View{
         Form{
+            Section("已保存订阅（\(catalog.count)）"){
+                ForEach(catalog){record in
+                    Button{select(record)}label:{VStack(alignment:.leading){Text(record.name);Text(record.url).font(.caption).lineLimit(1);if let date=record.lastApplied{Text("最近应用 "+date.formatted()).font(.caption2)}}}.disabled(work != nil || saving)
+                }.onDelete{offsets in var next=catalog;next.remove(atOffsets:offsets);persist(next)}
+                Text("删除订阅配置不会删除已导入的规则。").font(.caption)
+            }.disabled(work != nil || saving)
             Section("规则订阅"){
                 Picker("类型",selection:$type){Text("书源").tag(0);Text("RSS 源").tag(1);Text("替换规则").tag(3)}
                     .disabled(work != nil || saving)
                 TextField("HTTPS JSON 地址",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .disabled(work != nil || saving)
+                TextField("订阅名称（可选）",text:$subscriptionName).disabled(work != nil || saving)
+                Button("保存订阅地址"){saveSubscription()}.disabled(address.isEmpty || work != nil || saving)
                 Button("获取更新并预览"){load()}.disabled(address.isEmpty || work != nil || saving)
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                Text("保存最近使用的地址；仅手动刷新。预览后必须确认应用，不执行订阅脚本。").font(.caption)
+                Text("可保存最多64个订阅；仅手动刷新。预览后必须确认应用，不执行订阅脚本。").font(.caption)
             }
             if let preview{
                 Section("预览"){
@@ -55,10 +67,25 @@ import ContentCore
             if appliedCleanup != nil{Button("撤销本次替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("规则订阅")
-        .task{address=bookAddress}
-        .onChange(of:type){_,value in reset();address=value==0 ? bookAddress:value==1 ? rssAddress:replacementAddress}
+        .task{address=bookAddress;do{catalog=try RuleSubscriptionCatalog.decode(catalogData)}catch{message="订阅配置损坏，未覆盖原数据"}}
+        .onChange(of:type){_,_ in reset()}
         .onChange(of:address){_,_ in reset()}
         .onDisappear{work?.cancel()}
+    }
+    private func select(_ record:RuleSubscriptionRecord){
+        reset();selectedID=record.id;type=record.type;address=record.url;subscriptionName=record.name
+    }
+    private func persist(_ records:[RuleSubscriptionRecord]){
+        do{_ = try RuleSubscriptionCatalog.decode(catalogData);let data=try RuleSubscriptionCatalog.encode(records);catalogData=data;catalog=records}
+        catch{message="订阅配置无法保存"}
+    }
+    private func saveSubscription(applied:Bool=false){
+        let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard let url=URL(string:raw),HTTPSOrigin(url) != nil else{message="需要有效 HTTPS 地址";return}
+        let name=subscriptionName.trimmingCharacters(in:.whitespacesAndNewlines)
+        let record=RuleSubscriptionRecord(name:name.isEmpty ? (url.host ?? raw):name,url:raw,type:type,lastApplied:applied ? Date():nil)
+        do{let next=try RuleSubscriptionCatalog.save(record,in:RuleSubscriptionCatalog.decode(catalogData));persist(next)}
+        catch{message="订阅配置无效、重复或超过限制"}
     }
     private func reset(){preview=nil;replacement=[];expectedCleanup=nil}
     private func load(){
@@ -96,17 +123,17 @@ import ContentCore
             defer{saving=false}
             do{
                 let result=try await repository.applySourceUpdate(value,mode:mode)
-                onSave(result.records);reset();message="新增 \(result.inserted) · 更新 \(result.replaced) · 跳过 \(result.skipped)"
+                onSave(result.records);saveSubscription(applied:true);reset();message="新增 \(result.inserted) · 更新 \(result.replaced) · 跳过 \(result.skipped)"
             }catch{reset();message="未应用：来源已变更或写入失败，请重新预览"}
         }
     }
     private func applyReplacement(){
         guard !replacement.isEmpty,let expectedCleanup,expectedCleanup==cleanupData else{reset();message="本地规则已变更，请重新预览";return}
         var draft=CleanupPreferences.decode(cleanupData)
-        guard draft.rules.count+replacement.count<=64 else{message="超过64条限制";return}
-        draft.rules+=replacement
+        do{draft.rules=try CleanupPreferences.appendingUnique(replacement,to:draft.rules)}catch{message="规则超限或无效";return}
+        guard draft.rules != CleanupPreferences.decode(cleanupData).rules else{reset();message="规则已存在，无需重复追加";return}
         guard let data=try? JSONEncoder().encode(draft),data.count<=256*1024 else{message="规则超限";return}
-        previousCleanup=cleanupData;cleanupData=data;appliedCleanup=data;reset();message="已追加，可在本页撤销"
+        previousCleanup=cleanupData;cleanupData=data;appliedCleanup=data;saveSubscription(applied:true);reset();message="已追加，可在本页撤销"
     }
     private func rollbackReplacement(){
         guard let previousCleanup,let appliedCleanup,cleanupData==appliedCleanup else{message="规则已被修改，拒绝覆盖";return}

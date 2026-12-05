@@ -5,6 +5,11 @@ public struct SpeechSegment:Equatable,Sendable{
     public let text:String
     public let offset:Int
     public var end:Int{offset+text.utf16.count}
+    public func readingOffset(at location:Int)->Int?{
+        let ns=text as NSString
+        guard location>=0,location<ns.length else{return nil}
+        return offset+ns.rangeOfComposedCharacterSequence(at:location).location
+    }
 }
 public enum SpeechSegments{
     /// Partition visible text without losing any UTF-16 offsets or splitting a grapheme.

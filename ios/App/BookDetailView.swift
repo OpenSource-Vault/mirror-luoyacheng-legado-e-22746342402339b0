@@ -387,7 +387,9 @@ import LocalBookCore
                 if let source=activeSource,source.bookType == .audio{
                     NavigationLink("继续听书"){audioDestination(source,index:(latestBook ?? book).chapterIndex,resume:true)}
                 }
-            }else if book.isComic{Text("选择章节进入漫画阅读").font(.caption)}
+            }else if book.isComic{
+                if let source=activeSource,source.bookType == .image{NavigationLink("继续漫画"){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:(latestBook ?? book).chapterIndex,source:source,transport:transport,repository:repository,resume:true)}}
+            }
             else if book.isLocalBook{
                 NavigationLink("继续阅读"){textDestination(nil,index:book.chapterIndex,resume:true)}
             }else if let source=activeSource,source.bookType == .text{
@@ -408,7 +410,7 @@ import LocalBookCore
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isComic{
             if let source=activeSource,source.bookType == .image{
-                NavigationLink(chapter.title){ComicReaderView(book:book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport)}
+                NavigationLink(chapter.title){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isLocalBook{
             NavigationLink(chapter.title){textDestination(nil,index:chapter.index)}

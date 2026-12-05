@@ -43,6 +43,14 @@ final class AudioTests:XCTestCase{
         let ns=raw as NSString,start=ns.rangeOfComposedCharacterSequence(at:8).location
         XCTAssertEqual(try SpeechSegments.make(raw,start:8).map(\.text).joined(),ns.substring(from:start))
     }
+    func testSpeechRangeSnapsToGrapheme()throws{
+        let text="甲👨‍👩‍👧‍👦乙"
+        let segment=try XCTUnwrap(SpeechSegments.make(text).first)
+        XCTAssertEqual(segment.readingOffset(at:0),0)
+        XCTAssertEqual(segment.readingOffset(at:3),1)
+        XCTAssertNil(segment.readingOffset(at:text.utf16.count))
+        XCTAssertNil(segment.readingOffset(at:-1))
+    }
     func testAudioSearchIdentity()throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","bookSourceType":1,"searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"},"ruleBookInfo":{"name":"$.name","tocUrl":"$.toc"},"ruleToc":{"chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"}}"#.utf8))[0]
         let permission=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))

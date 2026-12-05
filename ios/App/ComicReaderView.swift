@@ -6,6 +6,7 @@ import SourceCore
 import NetworkCore
 import BookSearchCore
 import ComicCore
+import StorageCore
 
 @MainActor struct ComicReaderView:View{
     let book:LibraryRecord
@@ -13,10 +14,19 @@ import ComicCore
     let initialIndex:Int
     let source:SourceDocument
     let transport:AnonymousSearchTransport
+    let repository:SourceRepository
+    var resume=false
     @State private var position=0
     @State private var images:[Data]=[]
     @State private var total=0
     @State private var page=0
+    @State private var visiblePage:Int?
+    @State private var initialized=false
+    @State private var current:LibraryRecord?
+    @State private var restored:ReadingPosition?
+    @State private var digest:String?
+    @State private var saves:Task<LibraryRecord?,Never>?
+    @State private var lastSaved:Int?
     @State private var vertical=true
     @State private var zoom=1.0
     @State private var work:Task<Void,Never>?
@@ -44,14 +54,26 @@ import ComicCore
         .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
         .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}message:{Text("只读取同源 HTTPS 图片，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
         .confirmationDialog("清除漫画临时缓存？",isPresented:$clearConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{do{try await cache.clear();status="漫画缓存已清除"}catch{status="清除失败"}}}}
-        .task{position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0}
-        .onDisappear{work?.cancel()}
+        .task{
+            guard !initialized else{return};initialized=true
+            position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
+            current=try? await repository.libraryBook(id:book.id)
+            if resume,let saved=current?.readingPosition,let index=chapters.firstIndex(where:{$0.url==saved.chapterURL && $0.fields["isVolume"] != .bool(true)}){
+                position=index;restored=saved
+            }
+        }
+        .onChange(of:page){_,value in if !vertical{save(value)}}
+        .onChange(of:visiblePage){_,value in if vertical,let value{page=value;save(value)}}
+        .onChange(of:vertical){_,value in if value{visiblePage=page}else if let visiblePage{page=visiblePage}}
+        .onDisappear{work?.cancel();save(page)}
     }
     @ViewBuilder private var reader:some View{
         if images.isEmpty{
             ContentUnavailableView("尚未加载图片",systemImage:"photo.on.rectangle",description:Text("确认书源后加载本章"))
         }else if vertical{
-            ScrollView{LazyVStack(spacing:4){ForEach(images.indices,id:\.self){index in imageView(images[index])}}}
+            ScrollView{
+                LazyVStack(spacing:4){ForEach(images.indices,id:\.self){index in imageView(images[index]).id(index)}}.scrollTargetLayout()
+            }.scrollPosition(id:$visiblePage,anchor:.top)
         }else{
             TabView(selection:$page){ForEach(images.indices,id:\.self){index in imageView(images[index]).tag(index)}}.tabViewStyle(.page(indexDisplayMode:.automatic))
             Text("\(page+1) / \(images.count)").font(.caption)
@@ -66,12 +88,29 @@ import ComicCore
         else{Text("图片无法显示")}
     }
     private func change(_ delta:Int){
-        guard chapters.indices.contains(position+delta),work==nil else{return}
-        position+=delta;images=[];page=0;total=0;zoom=1;status=""
+        guard work==nil else{return}
+        var target=position+delta
+        while chapters.indices.contains(target),chapters[target].fields["isVolume"] == .bool(true){target+=delta}
+        guard chapters.indices.contains(target) else{return}
+        save(page);digest=nil;lastSaved=nil;restored=nil
+        position=target;images=[];page=0;visiblePage=nil;total=0;zoom=1;status=""
+    }
+    private func save(_ value:Int){
+        guard let baseline=current,let chapter,let digest,images.indices.contains(value),lastSaved != value else{return}
+        lastSaved=value
+        let reading=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:value,contentDigest:digest)
+        let previous=saves
+        saves=Task{@MainActor in
+            let expected:LibraryRecord
+            if let previous{guard let updated=await previous.value else{return nil};expected=updated}else{expected=baseline}
+            do{let updated=try await repository.updateReading(expected:expected,position:reading,bookmark:nil);current=updated;return updated}
+            catch{status="阅读进度保存冲突，请重新进入";return nil}
+        }
     }
     private func load(){
         guard work==nil,let chapter else{return}
-        images=[];page=0;total=0;status="读取图片列表"
+        let prior=restored ?? digest.map{ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:page,contentDigest:$0)}
+        digest=nil;lastSaved=nil;images=[];page=0;visiblePage=nil;total=0;status="读取图片列表"
         work=Task{@MainActor in
             defer{work=nil}
             do{
@@ -88,7 +127,10 @@ import ComicCore
                     guard bytes<=16*1024*1024 else{throw SearchFailure.limit}
                     images.append(data);status="已加载 \(images.count)/\(total)"
                 }
-                status="加载完成"
+                let hash=try plan.manifestDigest(urls)
+                let target=ComicPlan.restoredPage(prior,chapter:chapter,digest:hash,count:urls.count)
+                page=target;visiblePage=target;restored=nil;digest=hash;save(target)
+                status="加载完成 · 第 \(target+1) 页"
             }catch is CancellationError{status="已暂停，保留已加载图片"}
             catch{status="加载中止：图片或书源规则不支持，或超过限制"}
         }
