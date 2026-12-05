@@ -153,3 +153,6 @@ E04 单书进度文件与 WebDAV 新文件上传回读校验、下载预览、�
 
 
 2026-12-05：CI #79 277/277 tests、XcodeGen 成功，模拟器失败（ReaderSettingsTransferView.swift @State 多声明），ARM64 跳过。修复声明；用户授权剩余功能延期至 F 后；增加延期清单、F 状态、RC.2/build 26 及自动门禁、候选打包和独立未签名预发行。F 入口等待实际 CI。真机及原版等效未验收。
+
+
+2026-12-05：CI #80 Swift 全量 277/277、XcodeGen 成功；模拟器失败（EPUBOriginalPreviewView.swift:28 catch 隐式 error 遮蔽 State，无法给 Error 赋值 String），ARM64、打包及 publish 跳过；修复为 self.error。用户提供新的阅读 read 图标：512×512 RGBA 原图裁到主体并延展边缘，保留文字、灰色、书页和书签；独立 404×404 不透明高质量 WebP 源（Git blob da55f8083b717ebf70e310913fc9d1c65a1bd226），构建生成 1024×1024 RGB PNG，不添加白色画布或圆角遮罩，不再从 Android 图标生成。F 门禁校验固定图标源及 PNG 尺寸/色型。重新统一 CI；真机与发行仍以实际结果为准。

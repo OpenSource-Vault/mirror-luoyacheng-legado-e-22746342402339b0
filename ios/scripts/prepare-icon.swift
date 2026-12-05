@@ -11,21 +11,20 @@ guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
     throw IconError.input
 }
-// Use a supported 32-bit RGB layout without alpha; AppKit 24-bit drawing contexts
-// are not reliably supported. Preserve artwork and aspect ratio.
+// The user-provided artwork has already been cropped and edge-extended to
+// a full-bleed opaque square. iOS applies its own corner mask at display time.
+guard image.width == image.height,image.width >= 256 else { throw IconError.input }
+// Use a supported 32-bit RGB layout without alpha.
 guard let space = CGColorSpace(name: CGColorSpace.sRGB),
       let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8,
                               bytesPerRow: 4096, space: space,
                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
     throw IconError.context
 }
-context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+context.setFillColor(red: 0.31, green: 0.31, blue: 0.31, alpha: 1)
 context.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-let scale = min(1024.0 / CGFloat(image.width), 1024.0 / CGFloat(image.height))
-let width = CGFloat(image.width) * scale
-let height = CGFloat(image.height) * scale
 context.interpolationQuality = .high
-context.draw(image, in: CGRect(x: (1024-width)/2, y: (1024-height)/2, width: width, height: height))
+context.draw(image, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
 try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
 guard let rendered = context.makeImage(),
       let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString, 1, nil) else {
@@ -33,4 +32,4 @@ guard let rendered = context.makeImage(),
 }
 CGImageDestinationAddImage(destination, rendered, nil)
 guard CGImageDestinationFinalize(destination) else { throw IconError.output }
-print("Original icon converted to 1024x1024 RGB PNG")
+print("User-provided full-bleed icon converted to 1024x1024 RGB PNG")

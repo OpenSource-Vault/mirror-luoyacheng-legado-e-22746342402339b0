@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Reuse original artwork; normalize only dimensions and alpha for iOS asset catalog.
-swift scripts/prepare-icon.swift ../app/src/main/res/mipmap-xxxhdpi/ic_launcher.png App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+# Always use the dedicated full-bleed iOS artwork supplied by the user.
+# Never regenerate from Android assets (which include their own padding/mask).
+swift scripts/prepare-icon.swift Branding/ReaderIcon.webp App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 xcodegen generate --spec project.yml

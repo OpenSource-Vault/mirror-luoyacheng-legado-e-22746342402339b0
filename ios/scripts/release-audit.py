@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Static release checks and build evidence, not a real-device test."""
 import json
+import hashlib
+import struct
 import os
 from pathlib import Path
 import re
@@ -13,6 +15,12 @@ assert "ReaderReleaseChannel: rc.2" in project
 assert "CURRENT_PROJECT_VERSION: 26" in project
 assert "NSAllowsArbitraryLoads" not in project
 assert 'TARGETED_DEVICE_FAMILY: "1,2"' in project
+icon_source = (root / "Branding/ReaderIcon.webp").read_bytes()
+assert hashlib.sha1(b"blob " + str(len(icon_source)).encode() + b"\0" + icon_source).hexdigest() == "da55f8083b717ebf70e310913fc9d1c65a1bd226", "Unexpected iOS icon source"
+icon = (root / "App/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
+assert icon[:8] == b"\x89PNG\r\n\x1a\n" and icon[12:16] == b"IHDR"
+width, height, depth, color = struct.unpack(">IIBB", icon[16:26])
+assert (width, height, depth, color) == (1024, 1024, 8, 2), "AppIcon must be 1024x1024 RGB, without alpha"
 dependencies = [line for line in package.splitlines() if ".package(url:" in line]
 assert len(dependencies) == 3 and all("exact:" in line or "revision:" in line for line in dependencies)
 for name in ["Kanna-MIT.txt", "QuickJS-MIT.txt", "QuickJS-Swift-MIT.txt", "ZIPFoundation-MIT.txt"]:

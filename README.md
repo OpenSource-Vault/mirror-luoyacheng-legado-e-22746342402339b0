@@ -40,7 +40,7 @@ RC.1 已完成预发行；RC.2 在 F 自动化门禁通过后发布独立未签�
 
 22 个独立 Swift 核心模块，源码位于 [ios/Sources](ios/Sources)，界面位于 [ios/App](ios/App)。详见 [架构](ios/docs/ARCHITECTURE.md) 与 [路线图](ios/docs/ROADMAP.md)。
 
-开发分支 legado-E-iOS。原 Android [main](../../tree/main) 保留，基准提交 8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c。应用名称“阅读”，沿用原版图标。
+开发分支 legado-E-iOS。原 Android [main](../../tree/main) 保留，基准提交 8b87c5aba4df91c39a3a0939a68a1180b9f2ee1c。应用名称“阅读”，采用用户提供的阅读 read 图标（无外部留边，iOS 系统圆角）。
 
 [GPL-3.0](LICENSE)，保留 Legado-E 及上游 Legado 贡献者归属；第三方许可证见 [ios/docs/licenses](ios/docs/licenses)。候选发行对应源码由相同 tag 提供。未声称上游官方背书。
 

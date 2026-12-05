@@ -25,7 +25,7 @@ import StorageCore
                 guard let data=try await repository.originalEPUB(bookID:bookID) else{throw EPUBError.invalid}
                 let result=try await Task.detached(priority:.userInitiated){try EPUBOriginalPreview(data:data)}.value
                 try Task.checkCancellation();preview=result
-            }catch{error="原文件不存在、格式不支持或超限"}
+            }catch{self.error="原文件不存在、格式不支持或超限"}
         }
     }
 }
