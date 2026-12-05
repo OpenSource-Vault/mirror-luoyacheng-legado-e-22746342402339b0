@@ -26,6 +26,21 @@ private final class ScriptLoginHTTPFixture:URLProtocol,@unchecked Sendable{
     }
     override func stopLoading(){}
 }
+private final class CredentialHTTPFixture:URLProtocol,@unchecked Sendable{
+    override class func canInit(with request:URLRequest)->Bool{true}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        guard let url=request.url,url.host=="books.example.test",url.path=="/book",
+              request.value(forHTTPHeaderField:"Authorization")=="Bearer fixture-token",
+              let response=HTTPURLResponse(url:url,statusCode:200,httpVersion:nil,headerFields:["Content-Type":"text/plain"]) else{
+            client?.urlProtocol(self,didFailWithError:URLError(.badServerResponse));return
+        }
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:Data("authorized".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading(){}
+}
 final class LoginTests:XCTestCase {
     let base=URL(string:"https://books.example.test")!
     func policy(_ id:String="a")throws->LoginPolicy { try LoginPolicy(sourceID:id,sourceURL:base,loginURL:base.appendingPathComponent("login")) }
@@ -34,6 +49,33 @@ final class LoginTests:XCTestCase {
         if secure { fields[.secure]="TRUE" }
         if persistent { fields[.expires]=Date(timeIntervalSinceNow:3600) }
         return try XCTUnwrap(HTTPCookie(properties:fields))
+    }
+    func testManualCredentialPersistenceAndIsolation()async throws{
+        let vault=MemoryVault(),p=try policy(),other=try policy("other")
+        let registry=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self])
+        try await registry.saveManualCredential(kind:.bearer,value:"fixture-token",for:p,persist:true)
+        let configured=try await registry.hasManualCredential(for:p)
+        let isolated=try await registry.hasManualCredential(for:other)
+        XCTAssertTrue(configured);XCTAssertFalse(isolated)
+        let reopened=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self])
+        let result=try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p)
+        XCTAssertEqual(try result.text(),"authorized")
+        do{_ = try await reopened.performAuthenticated(SourceRequest(url:URL(string:"https://other.test/book")!),for:p);XCTFail("cross origin")}catch WebLoginError.denied{}
+        do{_ = try await reopened.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book"),headers:["authorization":"injected"]),for:p);XCTFail("overridden credential")}catch WebLoginError.denied{}
+        do{try await reopened.saveManualCredential(kind:.bearer,value:"bad\r\nheader",for:p,persist:true);XCTFail("injection")}catch WebLoginError.denied{}
+        try await reopened.clearManualCredential(for:p)
+        let fresh=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self])
+        let cleared=try await fresh.hasManualCredential(for:p)
+        XCTAssertFalse(cleared)
+        do{_ = try await fresh.performAuthenticated(SourceRequest(url:base.appendingPathComponent("book")),for:p);XCTFail("empty session")}catch WebLoginError.notReady{}
+        try await fresh.saveManualCredential(kind:.apiKey,value:"temporary",for:p,persist:false)
+        let temporary=try await fresh.hasManualCredential(for:p)
+        XCTAssertTrue(temporary)
+        let notSaved=try await LoginRegistry(vault:vault).hasManualCredential(for:p)
+        XCTAssertFalse(notSaved)
+        try await fresh.clear(p)
+        let removed=try await fresh.hasManualCredential(for:p)
+        XCTAssertFalse(removed)
     }
     func testOriginBoundary() throws {
         let policy=try policy()

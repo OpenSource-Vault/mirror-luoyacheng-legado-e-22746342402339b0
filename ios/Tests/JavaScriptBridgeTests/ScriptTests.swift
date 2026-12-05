@@ -35,6 +35,11 @@ final class ScriptTests:XCTestCase {
         let value=try await runtime.evaluate(#"[java.base64Decode(java.base64Encode("中文")),java.hexEncodeToString("abc"),java.encodeURI("a &中"),java.bytesToStr(java.strToBytes("阅读"))]"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array([.string("中文"),.string("616263"),.string("a+%26%E4%B8%AD"),.string("阅读")]))
     }
+    func testChapterNumberContract()async throws{
+        let result=try await ScriptRuntime().evaluate(#"['前言','第１２章 标题','第十二章 标题','第一千零二十五章','第一千二章','第一零二五章','第未知章','第一章 第二章',null].map(x=>java.toNumChapter(x))"#,utilities:JavaUtilityBridge())
+        XCTAssertEqual(result,.array([.string("前言"),.string("第12章"),.string("第12章"),.string("第1025章"),.string("第1200章"),.string("第1025章"),.string("第-1章"),.string("第1章"),.null]))
+        XCTAssertEqual(try JavaUtilities.toNumChapter("第九十九亿章"),"第-1章")
+    }
     func testJavaURLContract()async throws{
         let value=try await ScriptRuntime().evaluate(#"java.toURL('../book?q=a+b&q=%E4%B8%AD&flag&x=1%2F2','https://example.test:443/a/page')"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.object(["host":.string("example.test"),"origin":.string("https://example.test:443"),"pathname":.string("/book"),"searchParams":.object(["q":.string("中"),"x":.string("1/2")])]))

@@ -268,7 +268,7 @@ public actor ScriptRuntime {
       if (!response.ok) throw new Error(response.error);
       return response.value;
     };
-    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
+    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
     const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
     const wrap = r => Object.freeze({body:()=>r.body,code:()=>r.code,statusCode:()=>r.code,url:()=>r.url,

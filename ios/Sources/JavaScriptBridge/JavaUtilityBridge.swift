@@ -56,6 +56,10 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
             let base=args.count>1 && args[1] != .null ? try str(1):nil
             let fields=try JavaUtilities.urlFields(str(0),base:base)
             return .object(["host":.string(fields.host),"origin":.string(fields.origin),"pathname":.string(fields.pathname),"searchParams":fields.searchParams.map{.object($0.mapValues{.string($0)})} ?? .null])
+        case "toNumChapter":
+            guard args.count==1 else{throw JavaUtilityError.invalidInput}
+            if args[0] == .null{return .null}
+            return .string(try JavaUtilities.toNumChapter(str(0)))
         case "randomUUID":return .string(JavaUtilities.randomUUID())
         case "md5Encode":return .string(try JavaUtilities.md5(str(0)))
         case "sha256":return .string(try JavaUtilities.sha256(str(0)))
