@@ -72,3 +72,19 @@ public enum ShelfQuery{
         }
     }
 }
+
+/// The foreground schedule uses a persisted per-book attempt time, not a timer
+/// that fires while iOS has suspended the application.
+public enum ShelfRefreshPolicy{
+    public static func due(_ books:[LibraryRecord],now:Date,intervalHours:Int=12,limit:Int=10)->[LibraryRecord]{
+        guard [6,12,24].contains(intervalHours),(1...20).contains(limit),now.timeIntervalSince1970.isFinite else{return []}
+        let cutoff=now.timeIntervalSince1970-Double(intervalHours*3600)
+        return Array(books.filter{
+            !$0.isLocalBook && $0.fields["canUpdate"] != .bool(false) &&
+            Double($0.fields["readerLastAutoRefreshAttempt"]?.int ?? 0)<=cutoff
+        }.sorted{
+            let a=$0.fields["readerLastAutoRefreshAttempt"]?.int ?? 0,b=$1.fields["readerLastAutoRefreshAttempt"]?.int ?? 0
+            return a==b ? $0.id<$1.id:a<b
+        }.prefix(limit))
+    }
+}

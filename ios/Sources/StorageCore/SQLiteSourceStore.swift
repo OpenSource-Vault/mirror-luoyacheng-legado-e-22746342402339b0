@@ -651,6 +651,27 @@ extension SQLiteSourceStore {
             }
         }
     }
+    public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{
+        guard now.timeIntervalSince1970.isFinite,(0...4_102_444_800).contains(now.timeIntervalSince1970) else{throw ReadingStateError.invalid}
+        return try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard let current,!current.isLocalBook,current.fields["canUpdate"] != .bool(false) else{throw ReadingStateError.conflict}
+            let job=try statement(db,"SELECT 1 FROM offline_jobs WHERE book_id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return sqlite3_step(stmt)==SQLITE_ROW
+            }
+            guard !job else{throw ReadingStateError.conflict}
+            var fields=current.fields
+            fields["readerLastAutoRefreshAttempt"] = .integer(Int64(now.timeIntervalSince1970))
+            let updated=LibraryRecord(fields:fields)
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,bookID)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+            return updated
+        }}
+    }
     public func chapters(bookID: String) throws -> [ChapterRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_chapters WHERE book_id=? ORDER BY ordinal") { stmt in
@@ -701,6 +722,7 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store;self.scriptStorage=store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
     public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{try store.mergeFeed(expected:expected,incoming:incoming)}
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}

@@ -37,7 +37,7 @@ public struct SearchPermission:Sendable {
         SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source)
     }
     public func allows(_ request:SourceRequest)->Bool {
-        origin.allows(request.url) && (request.method == .get || (allowPOST && request.method == .post))
+        origin.allows(request.url) && (request.method == .get || (allowScriptNetwork && request.method == .head) || (allowPOST && request.method == .post))
     }
 }
 public struct SearchHit:Identifiable,Equatable,Sendable {

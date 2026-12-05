@@ -86,3 +86,5 @@ CI 47427167327（ea6a8de）：单元测试、XcodeGen、模拟器与 ARM64 构�
 新增有界多段选择器/JS 管线（最多8段，全部预校验，链内共用变量会话和预算；不等同原版全部语法、Rhino 持久对象或 Android API）。新增多段和非法授权测试。待集成 CI。
 
 对照上游 JsExtensions.kt，补齐 head/post 显式 timeout 重载，保留原权限与上限。尚未实现全部 Java / Android 接口。
+
+修复授权脚本 HEAD 请求在页面权限适配器中被错误拒绝；仍限定同源、显式脚本网络授权，POST 权限不变。新增测试。

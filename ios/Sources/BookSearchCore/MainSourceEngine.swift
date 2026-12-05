@@ -14,7 +14,7 @@ struct AuthorizedScriptTransport:ScriptHTTPTransport {
     let permission:SearchPermission
     let transport:any BookPageTransport
     func send(_ request:SourceRequest)async throws->SourceResponse{
-        let grant=SearchPermission(sourceID:permission.sourceID,origin:permission.origin,allowPOST:permission.allowPOST)
+        let grant=SearchPermission(sourceID:permission.sourceID,origin:permission.origin,allowPOST:permission.allowPOST,allowScriptNetwork:permission.allowScriptNetwork)
         return try await transport.fetchPage(request,source:source,permission:grant)
     }
 }

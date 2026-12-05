@@ -42,6 +42,21 @@ final class BookShelfTests:XCTestCase {
         try store.changeShelfGroups(ids:["a"],groups:["旧组"],change:.remove)
         XCTAssertEqual(try store.book(id:"a")?.shelfGroups,["新组"])
     }
+    func testForegroundRefreshDuePolicy()throws{
+        let now=Date(timeIntervalSince1970:100_000)
+        let a=LibraryRecord(fields:["bookUrl":.string("a")])
+        let b=LibraryRecord(fields:["bookUrl":.string("b"),"readerLastAutoRefreshAttempt":.integer(99_999)])
+        let c=LibraryRecord(fields:["bookUrl":.string("c"),"canUpdate":.bool(false)])
+        XCTAssertEqual(ShelfRefreshPolicy.due([b,c,a],now:now,intervalHours:6),[a])
+        XCTAssertTrue(ShelfRefreshPolicy.due([a],now:now,intervalHours:1).isEmpty)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        try store.addBookWithChapters(a,chapters:[ChapterRecord(fields:["bookUrl":.string("a"),"url":.string("one"),"index":.integer(0)])])
+        let attempted=try store.markAutoRefreshAttempt(bookID:"a",now:now)
+        XCTAssertEqual(attempted.fields["readerLastAutoRefreshAttempt"],.integer(100_000))
+        XCTAssertTrue(ShelfRefreshPolicy.due([attempted],now:now,intervalHours:6).isEmpty)
+    }
     func testAtomicInsertAndNoOverwrite()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

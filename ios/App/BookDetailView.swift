@@ -141,6 +141,12 @@ import LocalBookCore
     @State private var moving=false
     @State private var targetGroup=""
     @State private var batchRefresh=false
+    @State private var autoRefreshSettings=false
+    @AppStorage("reader.shelf.autoRefresh.enabled") private var autoRefreshEnabled=false
+    @AppStorage("reader.shelf.autoRefresh.hours") private var autoRefreshHours=12
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var autoRefreshTask:Task<Void,Never>?
+    @State private var autoRefreshStatus=""
     @State private var groupChange:ShelfGroupChange = .replace
     @State private var editing:LibraryRecord?
     @State private var jobs:[OfflineJob]=[]
@@ -167,7 +173,25 @@ import LocalBookCore
                 Button("移除分组"){groupChange = .remove;moveSelected()}
                 Button("取消",role:.cancel){}
             }message:{Text("仅修改所选书籍的分组，不改变进度和缓存。")}
-            .onAppear{Task{await reload()}}
+            .sheet(isPresented:$autoRefreshSettings){
+                NavigationStack{Form{
+                    Toggle("书架前台自动更新",isOn:$autoRefreshEnabled)
+                    Picker("检查间隔",selection:$autoRefreshHours){
+                        Text("6小时").tag(6);Text("12小时").tag(12);Text("24小时").tag(24)
+                    }
+                    Text("开启即授权在书架前台访问启用的书源；仅匿名静态规则，不运行 JS、不使用登录会话。每批最多10本，跳过正在下载的书籍。退出书架或切换后台即停止。").font(.caption)
+                    Text(autoRefreshStatus).font(.caption)
+                    Button("完成"){autoRefreshSettings=false}
+                }.navigationTitle("自动更新")}
+            }
+            .onAppear{Task{await reload();startAutoRefresh()}}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil}
+            .onChange(of:scenePhase){_,phase in
+                if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
+            }
+            .onChange(of:autoRefreshEnabled){_,enabled in
+                if enabled{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
+            }
             .refreshable{await reload()}
     }
     private var shelfList:some View{
@@ -213,6 +237,7 @@ import LocalBookCore
         Menu{
             Button("导入 TXT"){importing=true}
             Button("导入 EPUB"){importingEPUB=true}
+            Button("自动更新设置"){autoRefreshSettings=true}
             Button("批量更新目录"){batchRefresh=true}.disabled(selecting ? selection.isEmpty:visible.isEmpty)
             Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}
         }label:{Image(systemName:"plus").accessibilityLabel("书架管理")}
@@ -238,6 +263,38 @@ import LocalBookCore
             if book.isVideo{Text("视频").font(.caption)}
             Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
             if !book.shelfGroups.isEmpty{Text(book.shelfGroups.joined(separator:" · ")).font(.caption2)}
+        }
+    }
+    private func startAutoRefresh(){
+        guard autoRefreshEnabled,scenePhase == .active,autoRefreshTask==nil else{return}
+        autoRefreshTask=Task{@MainActor in
+            defer{if !Task.isCancelled{autoRefreshTask=nil}}
+            while !Task.isCancelled && autoRefreshEnabled && scenePhase == .active{
+                do{
+                    let current=try await repository.libraryBooks(),active=Set(try await repository.offlineJobs().map(\.bookID))
+                    let eligible=current.filter{book in !active.contains(book.id) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}
+                    let due=ShelfRefreshPolicy.due(eligible,now:Date(),intervalHours:autoRefreshHours)
+                    var success=0,failed=0
+                    for book in due{
+                        try Task.checkCancellation()
+                        guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting,
+                              let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
+                              let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{break}
+                        do{
+                            let baseline=try await repository.markAutoRefreshAttempt(bookID:book.id,now:Date())
+                            let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin))
+                            let detail=try await plan.load(using:transport)
+                            try Task.checkCancellation()
+                            try await repository.refreshBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters)
+                            success+=1
+                        }catch is CancellationError{throw CancellationError()}
+                        catch{failed+=1}
+                    }
+                    if !due.isEmpty{autoRefreshStatus="本批成功 \(success) · 失败 \(failed)";await reload()}
+                    try await Task.sleep(nanoseconds:900_000_000_000)
+                }catch is CancellationError{return}
+                catch{autoRefreshStatus="自动更新已停止";return}
+            }
         }
     }
     private func moveSelected(){

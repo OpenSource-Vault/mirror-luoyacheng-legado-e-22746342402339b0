@@ -235,6 +235,14 @@ final class StageBTests:XCTestCase{
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name<js>result",list:false,permission:grant))
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name",list:false,permission:permission(src)))
     }
+    func testHeadRequiresScriptNetworkGrant()throws{
+        let src=try source(),denied=try permission(src)
+        let request=SourceRequest(url:URL(string:"https://books.example.test/book")!,method:.head)
+        XCTAssertThrowsError(try StaticPageRequest.validate(request,source:src,permission:denied))
+        let granted=SearchPermission(sourceID:src.id,origin:denied.origin,allowScript:true,allowScriptNetwork:true)
+        XCTAssertEqual(try StaticPageRequest.validate(request,source:src,permission:granted).method,.head)
+        XCTAssertThrowsError(try StaticPageRequest.validate(SourceRequest(url:URL(string:"https://other.test/book")!,method:.head),source:src,permission:granted))
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)
