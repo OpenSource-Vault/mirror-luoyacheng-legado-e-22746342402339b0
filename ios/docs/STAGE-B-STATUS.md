@@ -82,3 +82,5 @@ CI 47423792249（7b6e8c7）单元测试、XcodeGen、模拟器与 ARM64 构建�
 后续补充：匿名脚本网络桥兼容 ajax(url,timeout)、connect/get(url,headers,timeout) 的毫秒参数，仍受原有权限、次数与10秒上限；不扩大访问范围。完整 Java/Android 对象、动态登录、共享作用域仍未等效。
 
 CI 47427167327（ea6a8de）：单元测试、XcodeGen、模拟器与 ARM64 构建成功。后续换源保留多分组字段，不影响原版 group 字段；未宣布 B 完整兼容。
+
+新增有界多段选择器/JS 管线（最多8段，全部预校验，链内共用变量会话和预算；不等同原版全部语法、Rhino 持久对象或 Android API）。新增多段和非法授权测试。待集成 CI。

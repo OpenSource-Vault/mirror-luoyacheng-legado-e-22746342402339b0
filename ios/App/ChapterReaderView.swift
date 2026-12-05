@@ -120,7 +120,7 @@ import CoreText
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
-        .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book)}
+        .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))})}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
         .sheet(isPresented:$annotationSheet){
             if let content,let chapter,let digest{

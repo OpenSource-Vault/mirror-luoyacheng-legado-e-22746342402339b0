@@ -227,6 +227,14 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(nodes.count,2)
         XCTAssertTrue(nodes.first?.contains("b")==true)
     }
+    func testMultiStageRulePreflightAndEvaluation()async throws{
+        let src=try source(),grant=try permission(src).grantingScript(true)
+        let session=OnlineRuleSession(source:src,permission:grant)
+        let result=try await session.strings("$.name<js>JSON.stringify({next:result.toUpperCase()})</js>$.next<js>result+'!'</js>",in:#"{"name":"abc"}"#)
+        XCTAssertEqual(result,["ABC!"])
+        XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name<js>result",list:false,permission:grant))
+        XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name",list:false,permission:permission(src)))
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

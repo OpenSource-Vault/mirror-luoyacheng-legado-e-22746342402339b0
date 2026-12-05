@@ -152,3 +152,20 @@ extension LibraryRecord{
         return results
     }
 }
+
+/// Reanchor only exact, unique quotations in an explicitly selected chapter.
+/// Keep the original archived note intact; a title match alone is insufficient.
+public enum AnnotationMigration{
+    public static func candidate(_ item:ArchivedReadingNote,text:String,chapter:ChapterRecord,digest:String)throws->ReadingAnnotation?{
+        guard !item.quote.isEmpty,item.quote.utf8.count<=4096,text.utf8.count<=512*1024 else{return nil}
+        let ns=text as NSString
+        let first=ns.range(of:item.quote,options:.literal)
+        guard first.location != NSNotFound,first.length>0,ns.rangeOfComposedCharacterSequences(for:first)==first else{return nil}
+        // Start one code unit after the match starts to detect overlapping repeats.
+        let start=first.location+1
+        if start<ns.length,ns.range(of:item.quote,options:.literal,range:NSRange(location:start,length:ns.length-start)).location != NSNotFound{return nil}
+        let position=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:first.location,contentDigest:digest)
+        let annotation=ReadingAnnotation(position:position,length:first.length,quote:item.quote,note:item.note)
+        return annotation.valid ? annotation:nil
+    }
+}

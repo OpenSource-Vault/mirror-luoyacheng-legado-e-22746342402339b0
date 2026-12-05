@@ -4,6 +4,20 @@ import SigmaCore
 import StorageCore
 
 final class ReaderAnnotationTests:XCTestCase{
+    func testUniqueQuoteMigration()throws{
+        let position=ReadingPosition(chapterURL:"old",chapterIndex:0,chapterTitle:"一",offset:0,contentDigest:String(repeating:"a",count:64))
+        let old=ReadingAnnotation(position:position,length:2,quote:"正文",note:"笔记")
+        let raw=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode([old]))
+        let book=LibraryRecord(fields:["bookUrl":.string("new"),"readerArchivedAnnotations":.array([.object(["origin":.string("old"),"annotations":raw])])])
+        let item=try XCTUnwrap(book.archivedReadingNotes.first)
+        let chapter=ChapterRecord(fields:["bookUrl":.string("new"),"url":.string("next"),"index":.integer(2),"title":.string("新章")])
+        let digest=String(repeating:"b",count:64)
+        let result=try XCTUnwrap(AnnotationMigration.candidate(item,text:"😀正文结尾",chapter:chapter,digest:digest))
+        XCTAssertEqual(result.position.offset,2)
+        XCTAssertEqual(result.note,"笔记")
+        XCTAssertNil(try AnnotationMigration.candidate(item,text:"正文正文",chapter:chapter,digest:digest))
+        XCTAssertNil(try AnnotationMigration.candidate(item,text:"无匹配",chapter:chapter,digest:digest))
+    }
     func testAnnotationPersistenceAndValidation()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
