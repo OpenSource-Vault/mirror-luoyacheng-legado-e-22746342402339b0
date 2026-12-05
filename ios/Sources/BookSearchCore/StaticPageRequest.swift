@@ -45,7 +45,9 @@ public enum StaticPageRequest {
             }else if let text=raw.string { decoded=try JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)) }
             else { decoded=raw }
             guard case .object(let headers)=decoded else { throw SearchFailure.unsupported }
+            var names=Set<String>()
             for (name,value) in headers {
+                guard names.insert(name.lowercased()).inserted else{throw SearchFailure.permission}
                 guard let text=value.string else { throw SearchFailure.unsupported }
                 if !request.headers.keys.contains(where:{$0.caseInsensitiveCompare(name) == .orderedSame}) {
                     request.headers[name]=text

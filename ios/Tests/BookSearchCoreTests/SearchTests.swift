@@ -60,6 +60,13 @@ final class SearchTests:XCTestCase {
         let disabled=try source(enabled:false)
         XCTAssertThrowsError(try SearchPlan(source:disabled,keyword:"x",permission:permission(disabled)))
     }
+    func testDuplicateSourceHeaderCaseRejected()throws{
+        let duplicate=try source(header:["Accept":"a","accept":"b"])
+        XCTAssertThrowsError(try SearchPlan(source:duplicate,keyword:"x",permission:permission(duplicate)))
+        let override=try source(search:#"/search,{"headers":{"accept":"b"}}"#,header:["Accept":"a"])
+        let plan=try SearchPlan(source:override,keyword:"x",permission:permission(override))
+        XCTAssertEqual(plan.request.headers,["accept":"b"])
+    }
     func testPOSTPermission()throws {
         let source=try source(search:#"/search,{"method":"POST","body":"q={{key}}"}"#)
         XCTAssertThrowsError(try SearchPlan(source:source,keyword:"x",permission:permission(source)))

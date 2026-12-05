@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
-  "baseIOSCommit": "41eeb1651949d658624f614b83f0b6ec011f8a30",
+  "baseIOSCommit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
   "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
   "entries": [
     {
@@ -84,7 +84,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -93,7 +93,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Nullable Hutool string overload still unresolved; strict decoder differs on malformed input"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -120,7 +126,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testOriginalBlankBase64ByteArrayContract",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -128,7 +134,13 @@
       "gaps": [
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testOriginalBlankBase64ByteArrayContract",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -155,7 +167,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -163,7 +175,13 @@
       "gaps": [
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -190,7 +208,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -198,7 +216,13 @@
       "gaps": [
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -586,7 +610,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -595,7 +619,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -615,7 +645,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -624,7 +654,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -644,7 +680,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -653,7 +689,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -956,7 +998,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testEncodingOverloadVectors",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections"
@@ -964,7 +1006,13 @@
       "gaps": [
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "e94e23faf5df637c9a085c81f556a9a11ec9d3d1",
+        "run": 47550627611,
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "note": "Synthetic fixture only, not full overload parity"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -1309,10 +1357,23 @@
       ],
       "iosEntry": "上下文桥接",
       "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "overloads": [
+        {
+          "signature": "getString(ruleStr: String?, mContent: Any? = null, isUrl: Boolean = false): String"
+        },
+        {
+          "signature": "getString(ruleStr: String?, unescape: Boolean): String"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testHTML4GetStringOverload"
+      },
+      "gaps": [
+        "SourceRule list overload, NativeObject behavior, URL and selector differential pending"
+      ]
     },
     {
       "owner": "AnalyzeRule.kt",

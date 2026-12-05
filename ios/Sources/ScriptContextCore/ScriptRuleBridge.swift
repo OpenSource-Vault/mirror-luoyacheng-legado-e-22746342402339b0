@@ -16,12 +16,18 @@ enum ScriptRuleBridge{
         if list && args.count != 1{throw RuleError.unsupported("node overload")}
         let defaultInput=context.src == .null ? context.result:context.src
         let input:JSONValue
+        var unescape=true
         if args.count>=2,args[1] != .null{
-            if case .bool(let value)=args[1]{
-                guard value,args.count==2 else{throw RuleError.unsupported("unescape overload")}
+            if name=="getString",args.count==2,case .bool(let value)=args[1]{
+                unescape=value
                 input=defaultInput
             }else{input=args[1]}
         }else{input=defaultInput}
+        func finish(_ value:String)throws->String{
+            let result=unescape ? try HTML4Entities.decode(value):value
+            guard result.utf8.count<=512*1024,!control.isCancelled else{throw RuleError.limitExceeded}
+            return result
+        }
         var resolve=false
         if args.count==3{
             guard case .bool(let value)=args[2] else{throw RuleError.unsupported("URL flag")}
@@ -33,7 +39,7 @@ enum ScriptRuleBridge{
         if !list,case .object(let fields)=input,rule.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,127}$"#,options:.regularExpression) != nil{
             guard try JSONEncoder().encode(input).count<=512*1024 else{throw RuleError.limitExceeded}
             let item=fields[rule] ?? .null
-            let value:String
+            var value:String
             func scalar(_ item:JSONValue)throws->String{
                 switch item{
                 case .null:return ""
@@ -59,6 +65,7 @@ enum ScriptRuleBridge{
                     guard items.count<=5000 else{throw RuleError.limitExceeded}
                     value=try items.map(scalar).joined(separator:",")
                 }else{value=try scalar(item)}
+                value=try finish(value)
                 values=[value]
             }
             guard !control.isCancelled,values.count<=5000,value.utf8.count<=512*1024 else{throw RuleError.limitExceeded}
@@ -84,7 +91,7 @@ enum ScriptRuleBridge{
         guard text.utf8.count<=512*1024 else{throw RuleError.limitExceeded}
         try BoundedOnlineSelector.validate(rule,list:list)
         let lower=rule.lowercased(),json=lower.hasPrefix("@json:") || rule.hasPrefix("$")
-        let values=list ? try RuleEngine().elements(rule,in:text):try RuleEngine().strings(rule,in:text,baseURL:context.baseURL,resolveURLs:resolve)
+        let values=list ? try RuleEngine().elements(rule,in:text):try RuleEngine().strings(rule,in:text,baseURL:context.baseURL,resolveURLs:resolve && name != "getString")
         guard !control.isCancelled,values.count<=5000,values.reduce(0,{$0+$1.utf8.count})<=512*1024 else{throw RuleError.limitExceeded}
         if list{
             let items=values.map{value -> JSONValue in
@@ -93,6 +100,17 @@ enum ScriptRuleBridge{
             }
             return name=="getElement" ? items.first ?? .null:.array(items)
         }
-        return name=="getString" ? .string(values.joined(separator:"\n")):.array(values.map{.string($0)})
+        if name=="getString"{
+            if resolve{
+                // The upstream single URL selector chooses a single value, not a URL list.
+                let raw=try finish(values.first ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                if raw.isEmpty{return .string(context.baseURL?.absoluteString ?? "")}
+                guard let url=URL(string:raw,relativeTo:context.baseURL)?.absoluteURL,
+                      ["https","http"].contains(url.scheme?.lowercased() ?? ""),url.host != nil,url.user==nil,url.password==nil else{return .string("")}
+                return .string(url.absoluteString)
+            }
+            return .string(try finish(values.joined(separator:"\n")))
+        }
+        return .array(values.map{.string($0)})
     }
 }

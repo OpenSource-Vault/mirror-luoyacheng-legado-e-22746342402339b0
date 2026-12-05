@@ -10,7 +10,7 @@ import NetworkCore
 import RuleEngine
 import JavaCompat
 
-public enum ScriptNetworkError:Error { case denied,quota,invalid,timeout }
+public enum ScriptNetworkError:Error { case denied,quota,invalid,timeout,httpStatus }
 /// Host grants exact HTTPS origins, never a wildcard. No grants by default.
 /// This is not a DNS/IP firewall; the host must grant only trusted public origins.
 public struct ScriptNetworkPolicy: Sendable {
@@ -54,6 +54,16 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
     private let baseURL:URL?
     private let lock=NSLock()
     private var remaining:Int
+    private var revoked=false
+    /// Host-only, permanent for this instance. A fresh explicit grant requires
+    /// a new bridge. In-flight transports are cancelled on the next poll.
+    public func revoke(){
+        lock.lock();defer{lock.unlock()};revoked=true
+    }
+    private func checkGrant()throws{
+        lock.lock();defer{lock.unlock()}
+        guard !revoked else{throw ScriptNetworkError.denied}
+    }
     public init(policy:ScriptNetworkPolicy,transport:any ScriptHTTPTransport,baseURL:URL?=nil) {
         self.policy=policy;self.transport=transport;self.baseURL=baseURL;remaining=policy.maxRequests
     }
@@ -61,6 +71,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
     public func invoke(_ request:String,control:ScriptCallControl)->String {
         do {
             guard !control.isCancelled else { throw ScriptNetworkError.timeout }
+            try checkGrant()
             let (name,args)=try ScriptEnvelope.decode(request)
             if name=="getZipByteArrayContent" || name=="getZipStringContent"{
                 guard (name=="getZipByteArrayContent" ? args.count==2:(2...3).contains(args.count)),let input=args[0].string,let path=args[1].string else{throw ScriptNetworkError.invalid}
@@ -70,7 +81,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                     let req=try makeRequest("get",[.string(input),.null])
                     try reserve(1)
                     let response=try send(req,control:control)
-                    guard (200..<300).contains(response.status) else{throw ScriptNetworkError.invalid}
+                    guard (200..<300).contains(response.status) else{throw ScriptNetworkError.httpStatus}
                     bytes=try JavaUtilities.zipContent(response.data,path:path)
                 }else{bytes=try JavaUtilities.zipContent(input,path:path)}
                 guard !control.isCancelled else{throw ScriptNetworkError.timeout}
@@ -112,7 +123,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             try reserve(1)
             let response=try send(input,control:control,timeoutMilliseconds:timeout)
             if name=="ajax" {
-                guard (200..<300).contains(response.status) else { throw ScriptNetworkError.invalid }
+                guard (200..<300).contains(response.status) else { throw ScriptNetworkError.httpStatus }
                 return ScriptEnvelope.ok(.string(try response.text()))
             }
             return ScriptEnvelope.ok(try responseValue(response))
@@ -125,6 +136,9 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             case ScriptNetworkError.quota:code="NETWORK_QUOTA"
             case ScriptNetworkError.invalid:code="NETWORK_INVALID"
             case ScriptNetworkError.timeout:code="NETWORK_TIMEOUT"
+            case ScriptNetworkError.httpStatus:code="NETWORK_HTTP_STATUS"
+            case is RuleError:code="NETWORK_INVALID"
+            case is DecodingError:code="NETWORK_INVALID"
             case is CancellationError:code="NETWORK_CANCELLED"
             case let failure as URLError:
                 switch failure.code {
@@ -141,6 +155,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
     }
     private func reserve(_ count:Int)throws {
         lock.lock();defer{lock.unlock()}
+        guard !revoked else{throw ScriptNetworkError.denied}
         guard count<=remaining else { throw ScriptNetworkError.quota }
         remaining-=count
     }
@@ -153,7 +168,14 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             request=try StaticRequestRule.compile(url,key:"",page:1,baseURL:baseURL)
             if args.count==2 {
                 guard name=="connect" else { throw ScriptNetworkError.invalid }
-                request.headers.merge(try headers(args[1])){_,new in new}
+                let overrides=try headers(args[1])
+                // A request-level override must replace a default regardless of case.
+                var names=Set<String>()
+                for (name,value) in overrides{
+                    guard names.insert(name.lowercased()).inserted else{throw ScriptNetworkError.invalid}
+                    request.headers=request.headers.filter{$0.key.caseInsensitiveCompare(name) != .orderedSame}
+                    request.headers[name]=value
+                }
             }
         case "get","head","post":
             guard let resolved=URL(string:url,relativeTo:baseURL)?.absoluteURL else { throw ScriptNetworkError.invalid }
@@ -172,7 +194,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
         var seen=Set<String>()
         for (name,value) in request.headers {
             let lower=name.lowercased()
-            guard safe.contains(lower),seen.insert(lower).inserted,value.utf8.count<=2048,!value.contains("\r"),!value.contains("\n") else { throw ScriptNetworkError.denied }
+            guard safe.contains(lower),seen.insert(lower).inserted,value.utf8.count<=2048,!value.contains("\r"),!value.contains("\n"),!value.contains("\0") else { throw ScriptNetworkError.denied }
             if lower=="referer" {
                 guard let target=URL(string:value),policy.allows(SourceRequest(url:target)) else { throw ScriptNetworkError.denied }
             }
@@ -189,19 +211,23 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
     }
     private func send(_ request:SourceRequest,control:ScriptCallControl,timeoutMilliseconds:Int=10_000)throws->SourceResponse {
         guard !control.isCancelled else { throw ScriptNetworkError.timeout }
+        try checkGrant()
         let box=ResponseBox(),signal=DispatchSemaphore(value:0),transport=self.transport
         let task=Task.detached {
-            do { box.set(.success(try await transport.send(request))) }
+            do { try self.checkGrant();box.set(.success(try await transport.send(request))) }
             catch { box.set(.failure(error)) }
             signal.signal()
         }
         let deadline=DispatchTime.now() + .milliseconds(timeoutMilliseconds)
         while signal.wait(timeout:.now() + .milliseconds(15)) == .timedOut {
+            do{try checkGrant()}catch{task.cancel();throw error}
             if control.isCancelled || DispatchTime.now()>=deadline { task.cancel();throw ScriptNetworkError.timeout }
         }
         guard !control.isCancelled,let value=box.get() else { task.cancel();throw ScriptNetworkError.timeout }
+        try checkGrant()
         let result=try value.get()
-        guard result.data.count<=256*1024,policy.allows(SourceRequest(url:result.url)) else { throw ScriptNetworkError.denied }
+        guard result.data.count<=256*1024 else{throw NetworkError.bodyTooLarge}
+        guard policy.allows(SourceRequest(url:result.url)) else { throw ScriptNetworkError.denied }
         return result
     }
     private func responseValue(_ result:SourceResponse)throws->JSONValue {

@@ -97,6 +97,29 @@ final class ScriptIntegrationTests:XCTestCase {
         let other=try await session.evaluate("java.get('x')",context:SourceScriptContext(book:["bookUrl":.string("other")]))
         XCTAssertEqual(other,.string("source"))
     }
+    func testHTML4GetStringOverload()async throws{
+        let session=SourceScriptSession(sourceID:"fixture")
+        let context=SourceScriptContext(result:.object(["value":.string("&lt;b&gt; &amp;amp; &euro; &#x1F600; &apos; &unknown;")]),baseURL:base)
+        let value=try await session.evaluate(#"[java.getString('value'),java.getString('value',false),java.getString('value',true),java.getString('$.missing',{},true)]"#,context:context)
+        XCTAssertEqual(value,.array([.string("<b> &amp; € 😀 &apos; &unknown;"),.string("&lt;b&gt; &amp;amp; &euro; &#x1F600; &apos; &unknown;"),.string("<b> &amp; € 😀 &apos; &unknown;"),.string(base.absoluteString)]))
+    }
+    func testNetworkStatusHeadersAndRevocation()async throws{
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        let result=try await session.evaluate(#"""
+        const errors=[];
+        try{java.ajax('/missing')}catch(e){errors.push(e.message)}
+        try{java.get('/a',{Accept:'a',accept:'b'})}catch(e){errors.push(e.message)}
+        try{java.get('/a',{Accept:'a\u0000b'})}catch(e){errors.push(e.message)}
+        errors.push(java.connect('/a,{"headers":{"Accept":"a"}}',{accept:'b'}).body())
+        errors
+        """#,context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(result,.array([.string("NETWORK_HTTP_STATUS"),.string("NETWORK_DENIED"),.string("NETWORK_DENIED"),.string("body:/a")]))
+        network.revoke()
+        let denied=try await session.evaluate("try{java.ajax('/a')}catch(e){e.message}",context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(denied,.string("NETWORK_DENIED"))
+        let count=await fixture.count();XCTAssertEqual(count,2)
+    }
     func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
         for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {
             let url=try XCTUnwrap(URL(string:raw))

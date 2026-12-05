@@ -1,2 +1,2 @@
 E
-Batch 28 checkpoint: charset and encoding overloads, variable and blank URL fixtures, machine-readable bridge coverage report. No release.
+Batch 29 checkpoint: HTML4 getString overloads, source header consistency, redacted network status and instance revocation. Tests/build only, no release.
