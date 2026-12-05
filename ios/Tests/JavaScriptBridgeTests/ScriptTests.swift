@@ -36,6 +36,11 @@ final class ScriptTests:XCTestCase {
         let value=try await runtime.evaluate(#"[java.base64Decode(java.base64Encode("中文")),java.hexEncodeToString("abc"),java.encodeURI("a &中"),java.bytesToStr(java.strToBytes("阅读"))]"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array([.string("中文"),.string("616263"),.string("a+%26%E4%B8%AD"),.string("阅读")]))
     }
+    func testZipTextCharset()throws{
+        XCTAssertEqual(try JavaUtilities.zipText(Data([0xEF,0xBB,0xBF,65])),"A")
+        XCTAssertEqual(try JavaUtilities.zipText(Data([0xFF,0xFE,65,0])),"A")
+        XCTAssertEqual(try JavaUtilities.zipText(Data([0xE9]),charset:"ISO-8859-1"),"é")
+    }
     func testLocalZIPBridge()async throws{
         let archive=try Archive(accessMode:.create),data=Data("abc".utf8)
         try archive.addEntry(with:"dir/a.txt",type:.file,uncompressedSize:Int64(data.count),compressionMethod:.none){position,size in

@@ -21,6 +21,7 @@ import VideoCore
     @State private var file:URL?
     @State private var stream:HLSLoopback?
     @State private var confirmStream=false
+    @State private var streamVariant=0
     private var loaded:Bool{file != nil || stream != nil}
     @State private var position=0
     @State private var task:Task<Void,Never>?
@@ -59,6 +60,8 @@ import VideoCore
                 Text("定时评论（JSON / XML）").font(.caption)
                 TimedTextPanel(time:seconds,track:$comments,formats:[.json,.xml])
                 chapterControls
+                Stepper("HLS 清晰度序号：\(streamVariant+1)",value:$streamVariant,in:0...15).disabled(task != nil)
+                Text("按播放列表中的顺序选择；超出可选数量则选最后一项，不代表按画质排序。").font(.caption)
                 Button("HLS 点播（同源、未加密 TS）"){confirmStream=true}.disabled(task != nil)
                 Text(message).font(.caption)
                 Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，HLS 入口支持同源未加密 MPEG-TS 点播；不支持直播、DRM 或付费内容。").font(.caption).foregroundStyle(.secondary)
@@ -127,7 +130,7 @@ import VideoCore
                 let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
                 if streaming{
                     let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
-                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin)
+                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,variant:streamVariant)
                     pendingStream=media
                     let local=try await media.start()
                     let asset=AVURLAsset(url:local)

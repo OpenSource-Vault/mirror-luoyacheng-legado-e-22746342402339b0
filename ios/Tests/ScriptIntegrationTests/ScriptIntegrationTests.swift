@@ -17,6 +17,15 @@ private actor Fixture:ScriptHTTPTransport {
 }
 final class ScriptIntegrationTests:XCTestCase {
     let base=URL(string:"https://example.test")!
+    func testAjaxTestAllAuthorized()async throws{
+        let fixture=Fixture()
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        let session=SourceScriptSession(sourceID:"test")
+        let value=try await session.evaluate("java.ajaxTestAll(['/a','/b'],500,false).map(x=>x.body())",context:SourceScriptContext(baseURL:base),additional:network)
+        XCTAssertEqual(value,.array([.string("body:/a"),.string("body:/b")]))
+        let count=await fixture.count()
+        XCTAssertEqual(count,2)
+    }
     func testContextAndLibrary() async throws {
         let session=SourceScriptSession(sourceID:"a")
         let context=SourceScriptContext(result:.string("正文"),key:"词",page:3,book:["name":.string("书"),"password":.string("secret")],chapter:["title":.string("章")],source:["bookSourceName":.string("源"),"header":.string("secret")],baseURL:base)

@@ -26,7 +26,7 @@ import BookSearchCore
     private init(client:SourceHTTPClient,origin:HTTPSOrigin,headers:[String:String],playlist:HLSMediaPlaylist,digest:String){
         self.client=client;self.origin=origin;self.headers=headers;self.playlist=playlist;self.digest=digest
     }
-    static func prepare(request:SourceRequest,origin:HTTPSOrigin)async throws->HLSLoopback{
+    static func prepare(request:SourceRequest,origin:HTTPSOrigin,variant:Int=0)async throws->HLSLoopback{
         guard request.method == .get,request.body==nil,origin.allows(request.url),
               request.headers.keys.allSatisfy({["accept","accept-language","user-agent","referer"].contains($0.lowercased())}) else{throw SearchFailure.permission}
         let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:3,maxBytes:12*1024*1024,loginOrigin:origin)
@@ -37,7 +37,7 @@ import BookSearchCore
         switch try HLSPlaylist.parse(first.data,base:first.url,origin:origin){
         case .media(let value):media=value
         case .master(let variants):
-            guard let url=variants.first else{throw SearchFailure.invalidResponse}
+            let url=try HLSPlaylist.variant(variants,choice:variant)
             let next=try await client.perform(SourceRequest(url:url,headers:request.headers),responseLimit:512*1024)
             guard next.status==200,origin.allows(next.url),case .media(let value)=try HLSPlaylist.parse(next.data,base:next.url,origin:origin) else{throw SearchFailure.unsupported}
             identity.append(Data(next.url.absoluteString.utf8));identity.append(next.data);media=value

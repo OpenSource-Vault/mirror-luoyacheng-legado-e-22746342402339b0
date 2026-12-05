@@ -16,6 +16,14 @@ final class VideoTests:XCTestCase{
         let dref=box("dref",Data([0,0,0,0,0,0,0,1])+url)
         return box("ftyp",Data("isom0000".utf8))+box("moov",box("trak",box("mdia",box("minf",box("dinf",dref)))))+box("mdat",Data([1,2,3]))
     }
+    func testMasterVariantSelection()throws{
+        let base=URL(string:"https://example.test/master.m3u8")!,origin=try XCTUnwrap(HTTPSOrigin(base))
+        let raw="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh.m3u8\n"
+        guard case .master(let list)=try HLSPlaylist.parse(Data(raw.utf8),base:base,origin:origin) else{XCTFail("master");return}
+        XCTAssertEqual(try HLSPlaylist.variant(list,choice:1).lastPathComponent,"high.m3u8")
+        XCTAssertEqual(try HLSPlaylist.variant(list,choice:5).lastPathComponent,"high.m3u8")
+        XCTAssertThrowsError(try HLSPlaylist.variant(list,choice:-1))
+    }
     func testClearHLSPlaylistAndBoundaries()throws{
         let base=URL(string:"https://example.test/media/index.m3u8")!,origin=try XCTUnwrap(HTTPSOrigin(base))
         let raw="#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:4.5,\nfirst.ts\n#EXTINF:3,\nsecond.ts\n#EXT-X-ENDLIST\n"

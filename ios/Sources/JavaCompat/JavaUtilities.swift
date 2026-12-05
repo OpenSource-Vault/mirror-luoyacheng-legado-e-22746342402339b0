@@ -103,6 +103,16 @@ public enum JavaUtilities {
         guard crc==match.checksum,data.count==Int(match.uncompressedSize) else{throw JavaUtilityError.invalidInput}
         return data
     }
+    public static func zipText(_ data:Data,charset:String?=nil)throws->String{
+        if let charset{return try text(data,charset:charset)}
+        if data.starts(with:[0xEF,0xBB,0xBF]){return try text(Data(data.dropFirst(3)))}
+        if data.starts(with:[0xFF,0xFE]){return try text(Data(data.dropFirst(2)),charset:"UTF-16LE")}
+        if data.starts(with:[0xFE,0xFF]){return try text(Data(data.dropFirst(2)),charset:"UTF-16BE")}
+        for encoding in ["UTF-8","GB18030","Big5"]{
+            if let value=try? text(data,charset:encoding){return value}
+        }
+        throw JavaUtilityError.unsupportedEncoding
+    }
     public static func formEncode(_ text: String, charset: String = "UTF-8") throws -> String {
         let data = try bytes(text,charset:charset)
         let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._*".utf8)

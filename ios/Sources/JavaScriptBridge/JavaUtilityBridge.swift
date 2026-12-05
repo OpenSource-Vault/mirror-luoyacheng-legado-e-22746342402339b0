@@ -48,6 +48,10 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "hexDecodeToString":return .string(try JavaUtilities.text(JavaUtilities.unhex(str(0))))
         case "hexDecodeToByteArray":return signed(try JavaUtilities.unhex(str(0)))
         case "getZipByteArrayContent":return signed(try JavaUtilities.zipContent(str(0),path:str(1)))
+        case "getZipStringContent":
+            guard (2...3).contains(args.count) else{throw JavaUtilityError.invalidInput}
+            return .string(try JavaUtilities.zipText(JavaUtilities.zipContent(str(0),path:str(1)),charset:args.count==3 ? try str(2):nil))
+        case "log":guard args.count==1 else{throw JavaUtilityError.invalidInput};return args[0]
         case "encodeURI":return .string(try JavaUtilities.formEncode(str(0),charset:str(1,"UTF-8")))
         case "t2s":return .string(try JavaUtilities.convertChinese(str(0),simplified:true))
         case "s2t":return .string(try JavaUtilities.convertChinese(str(0),simplified:false))

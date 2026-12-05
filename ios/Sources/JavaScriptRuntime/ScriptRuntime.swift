@@ -280,7 +280,7 @@ public actor ScriptRuntime {
       if (!response.ok) throw new Error(response.error);
       return response.value;
     };
-    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','getZipByteArrayContent','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
+    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','getZipByteArrayContent','getZipStringContent','log','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
     const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
     const wrap = r => Object.freeze({body:()=>r.body,code:()=>r.code,statusCode:()=>r.code,url:()=>r.url,
@@ -288,7 +288,7 @@ public actor ScriptRuntime {
         isSuccessful:()=>r.code>=200&&r.code<300});
     for (const name of [...new Set([...names,...extra])]) Object.defineProperty(tools, name, {value:(...args)=>{
         const value=call(name,args);
-        if (name==='ajaxAll') return value.map(wrap);
+        if (name==='ajaxAll' || name==='ajaxTestAll') return value.map(wrap);
         if (['connect','head','post'].includes(name) || (name==='get' && args.length>=2)) return wrap(value);
         return value;
     },enumerable:true});

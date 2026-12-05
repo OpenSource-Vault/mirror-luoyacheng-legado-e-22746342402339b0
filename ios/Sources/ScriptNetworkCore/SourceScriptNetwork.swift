@@ -48,7 +48,7 @@ private final class ResponseBox:@unchecked Sendable {
 /// Per-evaluation quota. The synchronous Rhino-compatible API waits on the
 /// QuickJS serial dispatch queue, never the UI actor; the transport is async.
 public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable {
-    public let additionalMethods=["ajax","ajaxAll","connect","get","head","post","getZipByteArrayContent"]
+    public let additionalMethods=["ajax","ajaxAll","ajaxTestAll","connect","get","head","post","getZipByteArrayContent","getZipStringContent"]
     private let policy:ScriptNetworkPolicy
     private let transport:any ScriptHTTPTransport
     private let baseURL:URL?
@@ -62,8 +62,9 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
         do {
             guard !control.isCancelled else { throw ScriptNetworkError.timeout }
             let (name,args)=try ScriptEnvelope.decode(request)
-            if name=="getZipByteArrayContent"{
-                guard args.count==2,let input=args[0].string,let path=args[1].string else{throw ScriptNetworkError.invalid}
+            if name=="getZipByteArrayContent" || name=="getZipStringContent"{
+                guard (name=="getZipByteArrayContent" ? args.count==2:(2...3).contains(args.count)),let input=args[0].string,let path=args[1].string else{throw ScriptNetworkError.invalid}
+                if args.count==3,args[2].string==nil{throw ScriptNetworkError.invalid}
                 let bytes:Data
                 if input.lowercased().hasPrefix("https://") || input.lowercased().hasPrefix("http://"){
                     let req=try makeRequest("get",[.string(input),.null])
@@ -73,7 +74,17 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                     bytes=try JavaUtilities.zipContent(response.data,path:path)
                 }else{bytes=try JavaUtilities.zipContent(input,path:path)}
                 guard !control.isCancelled else{throw ScriptNetworkError.timeout}
+                if name=="getZipStringContent"{return ScriptEnvelope.ok(.string(try JavaUtilities.zipText(bytes,charset:args.count==3 ? args[2].string:nil)))}
                 return ScriptEnvelope.ok(.array(bytes.map{.integer(Int64(Int8(bitPattern:$0)))}))
+            }
+            if name=="ajaxTestAll"{
+                guard (2...3).contains(args.count),case .array(let urls)=args[0],urls.count<=6,let timeout=args[1].int,timeout>0,
+                      args.count==2 || args[2] == .bool(false) else{throw ScriptNetworkError.invalid}
+                let requests=try urls.map{try makeRequest("connect",[$0])}
+                try reserve(requests.count)
+                var results:[JSONValue]=[]
+                for request in requests{results.append(try responseValue(send(request,control:control,timeoutMilliseconds:min(10_000,timeout))))}
+                return ScriptEnvelope.ok(.array(results))
             }
             if name=="ajaxAll" {
                 guard (1...2).contains(args.count),case .array(let urls)=args[0],urls.count<=6,

@@ -8,6 +8,10 @@ import BookSearchCore
 public enum HLSPlaylist:Sendable{
     case master([URL])
     case media(HLSMediaPlaylist)
+    public static func variant(_ urls:[URL],choice:Int)throws->URL{
+        guard (0...15).contains(choice),!urls.isEmpty else{throw SearchFailure.invalidResponse}
+        return urls[min(choice,urls.count-1)]
+    }
     public static func parse(_ bytes:Data,base:URL,origin:HTTPSOrigin)throws->Self{
         guard origin.allows(base),bytes.count<=512*1024,
               let text=String(data:bytes,encoding:.utf8),!text.contains("\0") else{throw SearchFailure.invalidResponse}
@@ -23,7 +27,7 @@ public enum HLSPlaylist:Sendable{
             var variants:[URL]=[],waiting=false
             for line in lines.dropFirst() where !line.isEmpty{
                 if line.hasPrefix("#EXT-X-STREAM-INF:"){
-                    guard !waiting,!line.contains("AUDIO="),!line.contains("SUBTITLES="),!line.contains("VIDEO="),!line.contains("CLOSED-CAPTIONS=") || line.contains("CLOSED-CAPTIONS=NONE") else{throw SearchFailure.unsupported}
+                    guard !waiting,!line.contains("AUDIO="),!line.contains("SUBTITLES="),!line.contains("VIDEO="),(!line.contains("CLOSED-CAPTIONS=") || line.contains("CLOSED-CAPTIONS=NONE")) else{throw SearchFailure.unsupported}
                     waiting=true
                 }else if line.hasPrefix("#"){
                     guard !waiting,line.hasPrefix("#EXT-X-VERSION:") || line=="#EXT-X-INDEPENDENT-SEGMENTS" || !line.hasPrefix("#EXT") else{throw SearchFailure.unsupported}

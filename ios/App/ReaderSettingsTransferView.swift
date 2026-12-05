@@ -5,6 +5,7 @@ import TypographyCore
 import SourceCore
 import ContentCore
 import DiagnosticsCore
+import AudioCore
 
 private struct ReaderSettingsFile:FileDocument{
     static var readableContentTypes:[UTType]{[.json]}
@@ -24,11 +25,13 @@ private struct ReaderSettingsArchive:Codable,Equatable{
     let accent:String
     let subscriptions:[RuleSubscriptionRecord]
     let tasks:[ScheduledRuleTask]
+    let speechPresets:[HTTPSpeechPreset]?
     func checked()throws->Self{
         guard version==1,reading==reading.validated,cleanup.rules.count<=64,cleanup.rules.allSatisfy(\.valid),
               AppAppearance(rawValue:appearance) != nil,AppAccent(rawValue:accent) != nil else{throw SourceEditError.invalid}
         _=try RuleSubscriptionCatalog.encode(subscriptions)
         _=try RuleTaskSchedule.encode(tasks)
+        _=try HTTPSpeechPresets.encode(speechPresets ?? [])
         guard tasks.allSatisfy({task in subscriptions.contains{$0.id==task.subscriptionID && $0.url==task.url && $0.type==task.type}}) else{throw SourceEditError.invalid}
         return self
     }
@@ -43,6 +46,7 @@ private struct ReaderSettingsArchive:Codable,Equatable{
     @AppStorage("reader.ruleTasks.paused.v1") private var paused=false
     @AppStorage("reader.ruleTasks.background.v1") private var background=false
     @AppStorage("reader.cleanup.rollback.v1") private var rollback=Data()
+    @AppStorage("reader.tts.presets.v1") private var speechData=Data()
     @State private var document:ReaderSettingsFile?
     @State private var pending:ReaderSettingsArchive?
     @State private var expected:ReaderSettingsArchive?
@@ -60,6 +64,7 @@ private struct ReaderSettingsArchive:Codable,Equatable{
                     LabeledContent("替换规则",value:String(pending.cleanup.rules.count))
                     LabeledContent("订阅",value:String(pending.subscriptions.count))
                     LabeledContent("任务",value:String(pending.tasks.count))
+                    LabeledContent("朗读引擎",value:String(pending.speechPresets?.count ?? 0))
                     Button("替换当前设置",role:.destructive){confirm=true}
                     Button("取消"){self.pending=nil;expected=nil}
                 }
@@ -83,7 +88,7 @@ private struct ReaderSettingsArchive:Codable,Equatable{
     private func snapshot()throws->ReaderSettingsArchive{
         let settings=reading.isEmpty ? ReadingPreferences():try JSONDecoder().decode(ReadingPreferences.self,from:reading)
         let rules=cleanup.isEmpty ? CleanupPreferences():try JSONDecoder().decode(CleanupPreferences.self,from:cleanup)
-        return try ReaderSettingsArchive(version:1,reading:settings.validated,cleanup:rules,appearance:appearance.rawValue,accent:accent.rawValue,subscriptions:RuleSubscriptionCatalog.decode(subscriptions),tasks:RuleTaskSchedule.decode(tasks)).checked()
+        return try ReaderSettingsArchive(version:1,reading:settings.validated,cleanup:rules,appearance:appearance.rawValue,accent:accent.rawValue,subscriptions:RuleSubscriptionCatalog.decode(subscriptions),tasks:RuleTaskSchedule.decode(tasks),speechPresets:HTTPSpeechPresets.decode(speechData)).checked()
     }
     private func export(){
         do{let bytes=try JSONEncoder().encode(snapshot());guard bytes.count<=2*1024*1024 else{throw SourceEditError.invalid};document=ReaderSettingsFile(bytes);exporting=true}
@@ -94,9 +99,11 @@ private struct ReaderSettingsArchive:Codable,Equatable{
         do{
             let r=try JSONEncoder().encode(pending.reading),c=try JSONEncoder().encode(pending.cleanup)
             let s=try RuleSubscriptionCatalog.encode(pending.subscriptions)
+            let speech=try pending.speechPresets.map{try HTTPSpeechPresets.encode($0)}
             let t=try RuleTaskSchedule.encode(pending.tasks.map{task in var copy=task;copy.enabled=false;copy.lastAttempt=nil;copy.lastSuccess=nil;copy.result=nil;return copy})
             guard let a=AppAppearance(rawValue:pending.appearance),let color=AppAccent(rawValue:pending.accent) else{throw SourceEditError.invalid}
             paused=true;background=false;reading=r;cleanup=c;rollback=Data();subscriptions=s;tasks=t;appearance=a;accent=color
+            if let speech{speechData=speech}
             self.pending=nil;self.expected=nil;message="设置已恢复；自动任务保持关闭"
         }catch{message="设置恢复失败"}
     }
