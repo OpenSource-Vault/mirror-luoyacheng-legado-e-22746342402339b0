@@ -17,6 +17,7 @@ import UniformTypeIdentifiers
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
     var switchFrom:LibraryRecord?=nil
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
     @State private var switchIndex:Int?=nil
     @State private var switchConfirm=false
     @State private var detail:BookDetail?
@@ -147,7 +148,7 @@ import UniformTypeIdentifiers
             do{let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
                 try Task.checkCancellation()
                 try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters)
-                saved=true;status="换源成功，请返回书架刷新"
+                saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source)
             }catch{status="换源失败：书名作者不一致、目标已存在或原记录已修改；原记录未被替换"}
         }
     }
@@ -583,7 +584,7 @@ import UniformTypeIdentifiers
         AudioReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,repository:repository,resume:resume)
     }
     private func textDestination(_ source:SourceDocument?,index:Int,resume:Bool=false)->some View{
-        ChapterReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume)
+        OriginalReaderSession(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume)
     }
     private func refreshTOC(allowScript:Bool){
         guard refreshing==nil,let baseline=latestBook,let source=activeSource,
@@ -641,7 +642,7 @@ private struct OriginalBookCover:View{
                 if current.isVideo,let source{VideoReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isAudio,let source{AudioReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isComic,let source{ComicReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
-                else if current.isTextBook || current.isLocalBook{ChapterReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
+                else if current.isTextBook || current.isLocalBook{OriginalReaderSession(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
                 else{SavedTOCView(book:current,repository:repository,records:records,transport:transport,cache:cache)}
             }else if ready{SavedTOCView(book:current ?? book,repository:repository,records:records,transport:transport,cache:cache)}
             else if !error.isEmpty{Text(error)}

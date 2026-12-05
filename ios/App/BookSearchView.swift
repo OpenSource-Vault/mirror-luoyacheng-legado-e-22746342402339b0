@@ -13,6 +13,7 @@ import SigmaCore
     let transport:AnonymousSearchTransport
     var switchFrom:LibraryRecord?=nil
     var initialSourceID:String?=nil
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
     @State private var initialized=false
     @State private var mediaType:BookSourceType = .text
     @State private var sort:SearchResultSort = .relevance
@@ -99,7 +100,7 @@ import SigmaCore
                             BookDetailView(hit:group.primary,source:primary,transport:transport,repository:repository)
                         }else{List(group.editions){hit in
                             if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
-                                NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom)}label:{
+                                NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched)}label:{
                                     VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
                                 }
                             }else{Text("来源已停用或删除")}

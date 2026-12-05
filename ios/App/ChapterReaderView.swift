@@ -21,6 +21,21 @@ import CoreText
     let cache:ChapterCache
     let repository:SourceRepository
     var resume:Bool=false
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    @State private var switchSheet=false
+    @State private var switchSources:[SourceDocument]=[]
+    @State private var editingContent=false
+    @State private var inlineSelection=false
+    @State private var selectionRange=NSRange(location:0,length:0)
+    @State private var lookupWord=""
+    @State private var lookupSheet=false
+    @State private var selectedNote=""
+    @State private var noteSelection=false
+    @State private var selectedExcerpt:NSRange?
+    @State private var selectedCleanup=false
+    @State private var selectionReplacement=""
+    @AppStorage("reader.ccssne.replaceEnabled") private var replaceEnabled=true
+    @AppStorage("reader.ccssne.removeDuplicateTitle") private var removeDuplicateTitle=false
     @AppStorage("reader.preferences.v1") private var preferenceData=Data()
     @State private var preferences=ReadingPreferences()
     @State private var settings=false
@@ -85,23 +100,24 @@ import CoreText
             if let content,let rendered,pages.indices.contains(page){
                 if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
-                    ZStack{PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)}
-                        .clipped()
-                        .onChange(of:geo.size,initial:true){_,value in updateSize(value)}
-                        .contentShape(Rectangle())
-                        .onLongPressGesture(minimumDuration:0.45){
-                            guard layout.selectText else{return}
-                            autoReading=false
-                            dictionarySelection=(rendered.string as NSString).substring(with:pages[page].range)
+                    ZStack{
+                        if inlineSelection{
+                            OriginalInlineSelection(text:rendered.attributedSubstring(from:pages[page].range),selection:$selectionRange)
+                        }else{
+                            PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)
+                                .contentShape(Rectangle())
+                                .onLongPressGesture(minimumDuration:0.45){guard layout.selectText else{return};autoReading=false;readerMenuVisible=false;selectionRange=NSRange(location:0,length:0);inlineSelection=true}
+                                .simultaneousGesture(SpatialTapGesture().onEnded{value in
+                                    performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
+                                })
+                                .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
+                                    let distance=layout.animation == .scroll ? value.translation.height:value.translation.width
+                                    if distance < -CGFloat(layout.touchSlop){turn(1)}
+                                    else if distance > CGFloat(layout.touchSlop){turn(-1)}
+                                })
                         }
-                        .simultaneousGesture(SpatialTapGesture().onEnded{value in
-                            performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
-                        })
-                        .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
-                            let distance=layout.animation == .scroll ? value.translation.height:value.translation.width
-                            if distance < -CGFloat(layout.touchSlop){turn(1)}
-                            else if distance > CGFloat(layout.touchSlop){turn(-1)}
-                        })
+                    }.clipped().onChange(of:geo.size,initial:true){_,value in updateSize(value)}
+
                 }
                 if layout.footerVisible{tipBar(header:false)}
             }else if content != nil {
@@ -130,14 +146,20 @@ import CoreText
         .statusBarHidden(layout.hideStatusBar && !readerMenuVisible)
         .persistentSystemOverlays(layout.hideStatusBar && !readerMenuVisible ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
-        .overlay(alignment:.bottom){if readerMenuVisible{originalReadMenu}}
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+        .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible{originalReadMenu}}
+        .toolbar{
             if source != nil{
-                Button("刷新"){refresh=true;confirming=true}.disabled(work != nil)
-                if book.isTextBook{Button("离线缓存"){cacheSheet=true}.disabled(work != nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;confirming=true}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)}
             }
+            ToolbarItem(placement:.topBarTrailing){Menu{
             Button("添加书签"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
-            Button("替换净化"){cleanupSheet=true}
+            Button("编辑正文"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
+            Menu("本书翻页动画"){ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button(value.title){preferences.layout.animation=value}}}
+            Toggle("替换净化",isOn:$replaceEnabled)
+            Toggle("移除重复标题",isOn:$removeDuplicateTitle)
+            Button("有效替换规则"){cleanupSheet=true}
             Button("阅读设置"){settings=true}
             if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
@@ -147,6 +169,11 @@ import CoreText
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
+        .sheet(isPresented:$switchSheet){if let currentBook{NavigationStack{BookSearchView(records:switchSources,repository:repository,transport:transport,switchFrom:currentBook,onSwitched:{new,items,nextSource in switchSheet=false;onSwitched?(new,items,nextSource)})}}}
+        .sheet(isPresented:$editingContent){if let content{OriginalChapterEditView(title:currentBook?.chapterEdits[chapter?.url ?? ""]?.title ?? originalContent?.title ?? content.title,text:currentBook?.chapterEdits[chapter?.url ?? ""]?.text ?? originalContent?.text ?? content.text,hasEdit:currentBook?.chapterEdits[chapter?.url ?? ""] != nil){edit in saveChapterEdit(edit)}}}
+        .sheet(isPresented:$lookupSheet){OriginalDictionaryLookupView(word:lookupWord)}
+        .alert("摘录笔记",isPresented:$noteSelection){TextField("笔记",text:$selectedNote);Button("保存"){saveInlineAnnotation()};Button("取消",role:.cancel){selectedExcerpt=nil}}
+        .alert("添加替换规则",isPresented:$selectedCleanup){TextField("替换为（留空删除）",text:$selectionReplacement);Button("保存"){addSelectedCleanup()};Button("取消",role:.cancel){}}
         .sheet(isPresented:$settings){OriginalReaderBehaviorView(preferences:$preferences)}
         .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
@@ -230,11 +257,13 @@ import CoreText
             readCache()
         }
         .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
-        .onChange(of:page){_,_ in if layout.pageSlider{sliderPosition=Double(page)}}
+        .onChange(of:page){_,_ in inlineSelection=false;selectionRange=NSRange(location:0,length:0);if layout.pageSlider{sliderPosition=Double(page)}}
         .onChange(of:preferences){_,value in
             if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
             rebuild()
         }
+        .onChange(of:replaceEnabled){_,_ in applyCleanup()}
+        .onChange(of:removeDuplicateTitle){_,_ in applyCleanup()}
         .onChange(of:cleanup){_,value in
             if let data=try? JSONEncoder().encode(value){cleanupData=data}
             applyCleanup()
@@ -334,8 +363,8 @@ import CoreText
                     cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
                 }else{cached=nil}
                 try Task.checkCancellation()
-                originalContent=cached
-                if cached==nil,grantedNetwork,source != nil,!book.isLocalBook{
+                originalContent=cached ?? currentBook?.chapterEdits[chapter?.url ?? ""].map{ChapterContent(title:$0.title,text:$0.text)}
+                if cached==nil,currentBook?.chapterEdits[chapter?.url ?? ""]==nil,grantedNetwork,source != nil,!book.isLocalBook{
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin))
                     try Task.checkCancellation();originalContent=loaded;message="";applyCleanup();return
                 }
@@ -414,8 +443,12 @@ import CoreText
     }
     private func applyCleanup(){
         guard let originalContent else{return}
-        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? (book.isLocalEPUB ? "本地 EPUB":"本地 TXT"),sourceURL:book.origin ?? "")}
-        catch{content=originalContent;message="净化失败，已显示原文"}
+        let edit=currentBook?.chapterEdits[chapter?.url ?? ""]
+        var raw=edit.map{ChapterContent(title:$0.title,text:$0.text)} ?? originalContent
+        if removeDuplicateTitle,raw.text.hasPrefix(raw.title+"\n"){let body=String(raw.text.dropFirst(raw.title.count+1));if !body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{raw=ChapterContent(title:raw.title,text:body)}}
+        var active=cleanup;if !replaceEnabled{active.rules=[]}
+        do{content=try TextCleanup.apply(raw,preferences:active,bookTitle:book.title,sourceName:source?.name ?? (book.isLocalEPUB ? "本地 EPUB":"本地 TXT"),sourceURL:book.origin ?? "")}
+        catch{content=raw;message="净化失败，已显示原文"}
         acceptContent()
     }
     private func acceptContent(){
@@ -428,6 +461,59 @@ import CoreText
         if ns.length>0{anchor=ns.rangeOfComposedCharacterSequence(at:anchor).location}
         rebuild()
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private var inlineRange:NSRange?{
+        guard pages.indices.contains(page),let rendered,selectionRange.location != NSNotFound,selectionRange.length>0,
+              selectionRange.location<=pages[page].length,selectionRange.length<=pages[page].length-selectionRange.location else{return nil}
+        return (rendered.string as NSString).rangeOfComposedCharacterSequences(for:NSRange(location:pages[page].location+selectionRange.location,length:selectionRange.length))
+    }
+    private var selectedText:String{guard let inlineRange,let rendered else{return ""};return (rendered.string as NSString).substring(with:inlineRange)}
+    private var selectionMenu:some View{
+        HStack(spacing:14){
+            Button("复制"){UIPasteboard.general.string=selectedText;inlineSelection=false}.disabled(selectedText.isEmpty)
+            Button("字典"){lookupWord=selectedText;lookupSheet=true;inlineSelection=false}.disabled(selectedText.isEmpty || selectedText.utf8.count>128)
+            Button("摘录"){selectedExcerpt=inlineRange;selectedNote="";noteSelection=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>4096)
+            Button("净化"){selectionReplacement="";selectedCleanup=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>1024)
+            Button("取消"){inlineSelection=false}
+        }.font(.subheadline).padding(12).background(.regularMaterial)
+    }
+    private func saveInlineAnnotation(){
+        guard let selectedExcerpt,let rendered,let chapter,let digest else{return}
+        let quote=(rendered.string as NSString).substring(with:selectedExcerpt)
+        let pos=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:selectedExcerpt.location,contentDigest:digest)
+        let item=ReadingAnnotation(position:pos,length:selectedExcerpt.length,quote:quote,note:selectedNote)
+        if item.valid{enqueue(position:nil,bookmark:.addAnnotation(item))}
+        self.selectedExcerpt=nil;inlineSelection=false
+    }
+    private func addSelectedCleanup(){
+        let text=selectedText
+        guard !text.isEmpty,cleanup.rules.count<64 else{return}
+        var rule=LiteralReplacement(name:String(text.prefix(30)),pattern:text,replacement:selectionReplacement)
+        rule.scope=book.title
+        if rule.valid{cleanup.rules.append(rule);replaceEnabled=true}
+        inlineSelection=false
+    }
+    private func prepareSwitch(){
+        guard work==nil,onSwitched != nil else{return}
+        autoReading=false;inlineSelection=false
+        Task{@MainActor in
+            if let saveTask{_ = await saveTask.value}
+            do{currentBook=try await repository.libraryBook(id:book.id);switchSources=try await repository.load();switchSheet=currentBook != nil}
+            catch{message=error.localizedDescription}
+        }
+    }
+    private func saveChapterEdit(_ edit:OriginalChapterEdit?){
+        guard let chapter,work==nil else{return}
+        autoReading=false
+        work=Task{@MainActor in
+            defer{work=nil}
+            if let saveTask{_ = await saveTask.value}
+            do{
+                guard let expected=currentBook else{throw ReadingStateError.conflict}
+                currentBook=try await repository.editChapter(expected:expected,url:chapter.url,edit:edit)
+                saveTask=nil;editingContent=false;inlineSelection=false;applyCleanup()
+            }catch{message=error.localizedDescription;editingContent=false}
+        }
     }
     private func menuTitle(_ item:ReaderMenuAction)->String{
         if item == .autoPage{return autoReading ? "停止自动翻页":"自动翻页（\(Int(preferences.controls.interval)) 秒）"}
@@ -478,7 +564,7 @@ import CoreText
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
         preloadTask?.cancel()
         if !keepAuto{autoReading=false}
-        position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+        inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
         guard let baseline=currentBook else{return}
