@@ -97,20 +97,20 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var profile:some View{
         List{
             Section{
-                NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","books.vertical")}
-                NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","books.vertical")}
-                Button{cleanup=(try? JSONDecoder().decode(CleanupPreferences.self,from:cleanupData)) ?? CleanupPreferences();showCleanup=true}label:{preference("替换净化","配置替换净化规则","arrow.left.arrow.right")}.buttonStyle(.plain)
-                preference("字典规则","配置字典规则","character.book.closed").foregroundStyle(.secondary).accessibilityHint("原版规则管理尚未移植")
+                NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","ic_cfg_source")}
+                NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
+                Button{cleanup=(try? JSONDecoder().decode(CleanupPreferences.self,from:cleanupData)) ?? CleanupPreferences();showCleanup=true}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}.buttonStyle(.plain)
+                NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
                 Menu{
                     Button("跟随系统"){appearance = .system}
                     Button("日间"){appearance = .light}
                     Button("夜间"){appearance = .dark}
-                }label:{preference("主题模式","选择主题模式","paintbrush")}.buttonStyle(.plain)
-                NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","用浏览器写源或看书","globe")}
+                }label:{preference("主题模式","选择主题模式","ic_cfg_theme")}.buttonStyle(.plain)
+                NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","用浏览器写源或看书","ic_cfg_web")}
             }
             Section("设置"){
-                NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","externaldrive")}
-                NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{preference("主题设置","与界面/颜色相关的一些设置","paintbrush")}
+                NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","ic_cfg_backup")}
+                NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{preference("主题设置","与界面/颜色相关的一些设置","ic_cfg_theme")}
                 NavigationLink{List{
                     NavigationLink("规则订阅"){RuleSubscriptionView(repository:repository){sources=$0}}
                     NavigationLink("定时任务"){RuleTaskCenterView(data:$taskData)}
@@ -120,14 +120,14 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     NavigationLink("离线规则调试"){RuleDebugView()}
                     NavigationLink("离线脚本调试"){ScriptDebugView()}
                     Toggle("暂停全部自动任务",isOn:$tasksPaused)
-                }.listStyle(.plain).navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","gearshape")}
+                }.listStyle(.plain).navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
             }
             Section("其它"){
-                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","bookmark")}
-                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","clock.arrow.circlepath")}
-                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","folder")}
-                NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","info.circle")}
-                Button{section = .shelf}label:{preference("退出","","rectangle.portrait.and.arrow.right")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","ic_history")}
+                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","ic_folder_outline")}
+                NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","ic_cfg_about")}
+                Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
         }.listStyle(.plain).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
@@ -136,10 +136,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:20){
-            Image(systemName:icon).font(.system(size:23)).foregroundStyle(.secondary).frame(width:26)
+            Image(icon).renderingMode(.template).resizable().scaledToFit().foregroundStyle(.secondary).frame(width:24,height:24)
             VStack(alignment:.leading,spacing:4){Text(title).font(.system(size:16)).foregroundStyle(.primary);if !summary.isEmpty{Text(summary).font(.system(size:14)).foregroundStyle(.secondary)}}
             Spacer(minLength:0)
-        }.frame(minHeight:summary.isEmpty ? 44:56,alignment:.leading)
+        }.frame(minHeight:summary.isEmpty ? 44:56,alignment:.leading).listRowSeparator(.hidden)
     }
     private var resourceSection:some View{
         Section("资源管理"){

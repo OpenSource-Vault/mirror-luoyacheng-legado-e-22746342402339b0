@@ -27,6 +27,7 @@ import CoreText
     @State private var directory=false
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
+    @State private var dictionarySelection:String?
     @State private var autoReading=false
     @State private var preloadTask:Task<Void,Never>?
     @State private var annotationSheet=false
@@ -74,6 +75,10 @@ import CoreText
                     PageSurface(text:rendered,span:pages[page])
                         .onChange(of:geo.size,initial:true){_,value in updateSize(value)}
                         .contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration:0.45){
+                            autoReading=false
+                            dictionarySelection=(rendered.string as NSString).substring(with:pages[page].range)
+                        }
                         .simultaneousGesture(SpatialTapGesture().onEnded{value in
                             performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
                         })
@@ -119,6 +124,7 @@ import CoreText
                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
+        .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
@@ -133,7 +139,7 @@ import CoreText
             guard autoReading else{return}
             while !Task.isCancelled{
                 do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
-                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,!confirming,work==nil,content != nil else{autoReading=false;return}
+                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,dictionarySelection==nil,!confirming,work==nil,content != nil else{autoReading=false;return}
                 if page+1<pages.count{turn(1)}
                 else if preferences.controls.crossChapter,chapters.indices.contains(position+1){
                     let next=chapters[position+1]
