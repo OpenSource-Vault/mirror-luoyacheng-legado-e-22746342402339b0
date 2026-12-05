@@ -100,3 +100,5 @@ CI 47478776554（d507b6e）仍在取消测试触发 JS_FreeRuntime GC 断言，�
 新增旧版动态 loginUi 离线渲染及 chars/default 兼容，按钮无动作按标签处理；不执行旧版任意登录动作。纯离线动态 header 可与显式授权的 Cookie 会话共同使用，仍拒绝敏感头。混合规则逐项检查取消和时限、恢复列表前缀由上层处理。CI 47479166622 已通过 Swift tests 和 XcodeGen，完整构建尚待确认。
 
 书源管理新增全量离线兼容性检查入口：识别非受支持HTTPS标识、非文本、mainJs、登录、动态头、远程库、JS字段和已知静态规则差异；不运行JS，不联网，不输出原代码或凭证。规则预检与实际加载状态分离；新增464条/6MiB以上合成集合导入及SQLite往返回归。待集中CI。
+
+CI 47479730616（a31a89e）：215/215 Swift tests 与 XcodeGen 成功，模拟器因 ChapterReaderView 的可选 origin 传入 String 参数失败。修正 nil 处理；在已验证的 bootstrap 中断隔离基础上重新引入可选 response-local 共享 VM（每次替换绑定与 host provider，首次库加载，取消/异常销毁；仅匿名无网络、无持久变量场景启用）。新增共享取消、库变更、host cache/变量回滚与隔离测试。未声明 Rhino 跨请求共享完全兼容；待本轮 CI。

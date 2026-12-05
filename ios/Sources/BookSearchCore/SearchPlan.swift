@@ -33,8 +33,8 @@ public struct SearchPermission:Sendable {
     public func grantingScript(_ enabled:Bool)->SearchPermission {
         SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage)
     }
-    func scriptSession(source:SourceDocument)->SourceScriptSession{
-        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source)
+    func scriptSession(source:SourceDocument,sharedScope:Bool=false)->SourceScriptSession{
+        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:sharedScope && allowScript && !allowLogin && !allowScriptNetwork)
     }
     public func allows(_ request:SourceRequest)->Bool {
         origin.allows(request.url) && (request.method == .get || (allowScriptNetwork && request.method == .head) || (allowPOST && request.method == .post))

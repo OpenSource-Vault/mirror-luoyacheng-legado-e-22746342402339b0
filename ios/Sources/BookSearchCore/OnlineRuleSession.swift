@@ -21,7 +21,7 @@ public actor OnlineRuleSession {
     private var library:String?
     private var network:SourceScriptNetwork?
     public init(source:SourceDocument,permission:SearchPermission,transport:(any BookPageTransport)?=nil){
-        self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source);self.transport=transport
+        self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source,sharedScope:true);self.transport=transport
     }
     public static func isScript(_ rule:String)->Bool{
         let value=rule.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()

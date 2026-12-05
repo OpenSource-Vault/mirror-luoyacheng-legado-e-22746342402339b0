@@ -23,6 +23,17 @@ final class ScriptIntegrationTests:XCTestCase {
         let output=try await session.evaluate("@js:[decorate(result),key,page,book.name,title,source.bookSourceName,typeof source.header,typeof book.password]",context:context,library:"function decorate(s){return s+'!'}")
         XCTAssertEqual(output,.array([.string("正文!"),.string("词"),.integer(3),.string("书"),.string("章"),.string("源"),.string("undefined"),.string("undefined")]))
     }
+    func testSharedContextRebindsHostState()async throws{
+        let session=SourceScriptSession(sourceID:"a",sharedScope:true)
+        let first=SourceScriptContext(result:.string("first"),source:["bookSourceUrl":.string("https://example.test")])
+        _=try await session.evaluate("globalThis.counter=1;cache.put('x','saved');source.put('key','value')",context:first)
+        let second=SourceScriptContext(result:.string("second"),source:first.source)
+        let next=try await session.evaluate("[++counter,result,cache.get('x'),source.get('key')]",context:second)
+        XCTAssertEqual(next,.array([.integer(2),.string("second"),.string("saved"),.string("value")]))
+        do{_ = try await session.evaluate("counter=99;source.put('key','bad');throw Error('stop')",context:second);XCTFail("expected error")}catch{}
+        let after=try await session.evaluate("[typeof counter,source.get('key'),cache.get('x')]",context:second)
+        XCTAssertEqual(after,.array([.string("undefined"),.string("value"),.string("saved")]))
+    }
     func testVariablesAndRollback() async throws {
         let session=SourceScriptSession(sourceID:"a")
         let other=SourceScriptSession(sourceID:"b")

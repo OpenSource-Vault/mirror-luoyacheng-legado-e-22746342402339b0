@@ -27,6 +27,22 @@ final class RuntimeHardeningTests: XCTestCase {
             XCTAssertEqual(recovered,.integer(42))
         }
     }
+    func testSharedScopeCancellationAndLibraryReset()async throws{
+        let runtime=ScriptRuntime(sharedScope:true),library="let calls=0;function next(){return ++calls}"
+        let first=try await runtime.evaluate("globalThis.memo=7;next()",library:library)
+        XCTAssertEqual(first,.integer(1))
+        let next=try await runtime.evaluate("[next(),memo,result]",bindings:["result":.string("new")],library:library)
+        XCTAssertEqual(next,.array([.integer(2),.integer(7),.string("new")]))
+        let pending=Task{try await runtime.evaluate("while(true){}",limits:ScriptLimits(milliseconds:3000),library:library)}
+        try await Task.sleep(nanoseconds:30_000_000);pending.cancel()
+        do{_ = try await pending.value;XCTFail("expected cancellation")}catch ScriptFailure.interrupted{}catch is CancellationError{}
+        let after=try await runtime.evaluate("[next(),typeof memo,typeof result]",library:library)
+        XCTAssertEqual(after,.array([.integer(1),.string("undefined"),.string("undefined")]))
+        let isolated=try await ScriptRuntime(sharedScope:true).evaluate("typeof memo")
+        XCTAssertEqual(isolated,.string("undefined"))
+        let changed=try await runtime.evaluate("typeof next",library:"let changed=1")
+        XCTAssertEqual(changed,.string("undefined"))
+    }
     func testMemoryLimitAndRecovery() async throws {
         let runtime=ScriptRuntime()
         do {

@@ -235,6 +235,17 @@ final class StageBTests:XCTestCase{
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name<js>result",list:false,permission:grant))
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name",list:false,permission:permission(src)))
     }
+    func testResponseScopedSharedFields()async throws{
+        let src=try source(),grant=try permission(src).grantingScript(true)
+        let session=OnlineRuleSession(source:src,permission:grant)
+        let a=try await session.strings("@js:globalThis.counter=1;result",in:"first")
+        XCTAssertEqual(a,["first"])
+        let b=try await session.strings("@js:++counter + ':' + result",in:"second")
+        XCTAssertEqual(b,["2:second"])
+        let other=OnlineRuleSession(source:src,permission:grant)
+        let isolated=try await other.strings("@js:typeof counter",in:"")
+        XCTAssertEqual(isolated,["undefined"])
+    }
     func testDynamicHeaderExplicitPureEvaluation()async throws{
         let original=try source()
         var fields=original.fields
