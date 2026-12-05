@@ -4,7 +4,19 @@ import RSSCore
 import SigmaCore
 import SourceCore
 import NetworkCore
+import BookSearchCore
 import StorageCore
+private actor FeedPagingFixture:BookPageTransport{
+    let pages:[String:String]
+    var paths:[String]=[]
+    init(_ pages:[String:String]){self.pages=pages}
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        paths.append(request.url.path)
+        guard permission.allows(request),let body=pages[request.url.path] else{throw SearchFailure.invalidResponse}
+        return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/xml",charset:nil)
+    }
+    func visited()->[String]{paths}
+}
 final class FeedTests:XCTestCase{
     private func source(_ raw:String = #"{"sourceUrl":"https://example.test/feed.xml","sourceName":"订阅"}"#)throws->SourceDocument{try SourceCodec.decode(Data(raw.utf8))[0]}
     private func parse(_ plan:FeedPlan,_ text:String)throws->[FeedArticle]{
@@ -34,6 +46,37 @@ final class FeedTests:XCTestCase{
         XCTAssertThrowsError(try parse(standard,"<html/>"))
         XCTAssertThrowsError(try parse(standard,"<rss/>"))
         XCTAssertTrue(try parse(standard,"<rss><channel/></rss>").isEmpty)
+    }
+    func testAtomPaginationAndOverlap()async throws{
+        let plan=try FeedPlan(source:source())
+        let fixture=FeedPagingFixture([
+            "/feed.xml":"<feed><link rel='next' href='/second'/><entry><id>1</id><title>一</title></entry></feed>",
+            "/second":"<feed><entry><id>1</id><title>重复</title></entry><entry><id>2</id><title>二</title></entry></feed>"
+        ])
+        let articles=try await plan.load(using:fixture)
+        XCTAssertEqual(articles.map(\.title),["一","二"])
+        let paths=await fixture.visited()
+        XCTAssertEqual(paths,["/feed.xml","/second"])
+    }
+    func testCustomPaginationAndUnsafeNext()async throws{
+        let plan=try FeedPlan(source:source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"$.items[*]","ruleTitle":"$.title","ruleNextPage":"$.next"}"#))
+        let fixture=FeedPagingFixture(["/feed":#"{"items":[{"title":"一"}],"next":"/two"}"#,"/two":#"{"items":[{"title":"二"}]}"#])
+        let articles=try await plan.load(using:fixture)
+        XCTAssertEqual(articles.map(\.title),["一","二"])
+        for next in ["/feed","https://other.test/two"]{
+            let body=String(decoding:try JSONSerialization.data(withJSONObject:["items":[["title":"一"]],"next":next]),as:UTF8.self)
+            let unsafe=FeedPagingFixture(["/feed":body])
+            do{_ = try await plan.load(using:unsafe);XCTFail("unsafe pagination")}catch{}
+            let paths=await unsafe.visited()
+            XCTAssertEqual(paths,["/feed"])
+        }
+    }
+    func testPaginationPageBudget()async throws{
+        let plan=try FeedPlan(source:source())
+        let fixture=FeedPagingFixture(["/feed.xml":"<feed><link rel='next' href='/2'/></feed>","/2":"<feed><link rel='next' href='/3'/></feed>","/3":"<feed><link rel='next' href='/4'/></feed>","/4":"<feed><link rel='next' href='/5'/></feed>"])
+        do{_ = try await plan.load(using:fixture);XCTFail("page budget")}catch SearchFailure.limit{}
+        let paths=await fixture.visited()
+        XCTAssertEqual(paths,["/feed.xml","/2","/3","/4"])
     }
     func testEditedSourceRejectsStaleRefresh()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

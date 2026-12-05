@@ -52,7 +52,7 @@ import RSSCore
             NavigationLink("订阅源管理"){SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}
         }label:{Image(systemName:"plus")}}}
         .sheet(isPresented:$adding){addView}
-        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("刷新"){refresh()}}message:{Text("匿名同源 HTTPS 请求，不执行脚本或自动加载外部图片。")}
+        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("刷新"){refresh()}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；不执行脚本或自动加载外部图片。任一页失败保留旧数据。")}
         .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
         .onAppear{Task{await reload()}}
         .onChange(of:sources){_,_ in

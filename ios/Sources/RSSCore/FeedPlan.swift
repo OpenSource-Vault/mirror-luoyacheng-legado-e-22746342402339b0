@@ -19,7 +19,7 @@ public struct FeedPlan:Sendable{
     public init(source:SourceDocument)throws{
         guard source.kind == .rss,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         // No dynamic listing, login, injected script or web view execution.
-        for name in ["ruleNextPage","loginUrl","loginCheckJs","injectJs","preloadJs","startHtml","startJs","shouldOverrideUrlLoading"]{
+        for name in ["loginUrl","loginCheckJs","injectJs","preloadJs","startHtml","startJs","shouldOverrideUrlLoading"]{
             if let value=source.fields[name],value != .null,value != .string(""){throw SearchFailure.unsupported}
         }
         var rules:[String:String]=[:]
@@ -28,8 +28,12 @@ public struct FeedPlan:Sendable{
                 try OnlineSelector.validate(value,list:name=="ruleArticles");rules[name]=value
             }
         }
+        if let next=source.fields["ruleNextPage"]?.string,!next.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+            try OnlineSelector.validate(next,list:false)
+            rules["ruleNextPage"]=next
+        }
         if rules["ruleArticles"] != nil, rules["ruleTitle"]==nil{throw SearchFailure.unsupported}
-        if rules["ruleArticles"]==nil,!rules.isEmpty{throw SearchFailure.unsupported}
+        if rules["ruleArticles"]==nil,!rules.keys.filter({$0 != "ruleNextPage"}).isEmpty{throw SearchFailure.unsupported}
         var endpoint=url
         if let sort=source.fields["sortUrl"]?.string,!sort.isEmpty{
             guard source.fields["singleUrl"] == .bool(true),!sort.contains("{{"),!sort.contains(","),!sort.contains("\n"),
@@ -40,13 +44,14 @@ public struct FeedPlan:Sendable{
         permission=SearchPermission(sourceID:source.id,origin:origin)
         request=try StaticPageRequest.validate(SourceRequest(url:endpoint),source:source,permission:permission)
     }
-    public func parse(_ response:SourceResponse)throws->[FeedArticle]{
+    public func parse(_ response:SourceResponse)throws->[FeedArticle]{try parsePage(response).articles}
+    private func parsePage(_ response:SourceResponse)throws->(articles:[FeedArticle],next:String?){
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let text=try response.text()
         guard text.utf8.count<=512*1024,!text.contains("\0") else{throw SearchFailure.limit}
         let upper=text.uppercased()
         guard !upper.contains("<!DOCTYPE"),!upper.contains("<!ENTITY") else{throw SearchFailure.unsupported}
-        var entries:[RawEntry]=[]
+        var entries:[RawEntry]=[],next:String?
         if let list=rules["ruleArticles"]{
             let engine=RuleEngine(),nodes=try engine.elements(list,in:text)
             guard nodes.count<=200 else{throw SearchFailure.limit}
@@ -71,6 +76,12 @@ public struct FeedPlan:Sendable{
             parser.delegate=delegate
             guard parser.parse(),!delegate.invalid,delegate.recognized,delegate.validContainer else{throw SearchFailure.invalidResponse}
             entries=delegate.entries
+            next=delegate.nextLink
+        }
+        if let rule=rules["ruleNextPage"]{
+            let values=try RuleEngine().strings(rule,in:text).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+            guard values.count<=1 else{throw SearchFailure.invalidResponse}
+            next=values.first
         }
         var seen=Set<String>(),result:[FeedArticle]=[]
         func plain(_ raw:String)throws->String{
@@ -90,12 +101,38 @@ public struct FeedPlan:Sendable{
             guard article.valid else{throw SearchFailure.limit}
             if seen.insert(id).inserted{result.append(article)}
         }
-        return result
+        return (result,next)
     }
+    private func canonical(_ url:URL)->URL{
+        var parts=URLComponents(url:url,resolvingAgainstBaseURL:false)
+        parts?.fragment=nil
+        if parts?.port==443{parts?.port=nil}
+        return parts?.url ?? url
+    }
+    /// Confirmed refresh, at most four same-origin pages and 200 unique
+    /// articles. A failed page aborts the refresh before the store is changed.
     public func load(using transport:any BookPageTransport)async throws->[FeedArticle]{
-        let response=try await transport.fetchPage(request,source:source,permission:permission)
-        try Task.checkCancellation()
-        return try parse(response)
+        var current=request,visited=Set<URL>(),seen=Set<String>(),result:[FeedArticle]=[]
+        for page in 1...4{
+            try Task.checkCancellation()
+            let key=canonical(current.url)
+            guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
+            let response=try await transport.fetchPage(current,source:source,permission:permission)
+            try Task.checkCancellation()
+            let actual=canonical(response.url)
+            if actual != key,!visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
+            let parsed=try parsePage(response)
+            for article in parsed.articles where seen.insert(article.id).inserted{
+                guard result.count<200 else{throw SearchFailure.limit}
+                result.append(article)
+            }
+            guard let raw=parsed.next,!raw.isEmpty else{return result}
+            guard raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:response.url)?.absoluteURL,
+                  permission.origin.allows(url) else{throw SearchFailure.permission}
+            guard page<4 else{throw SearchFailure.limit}
+            current=try StaticPageRequest.validate(SourceRequest(url:canonical(url)),source:source,permission:permission)
+        }
+        throw SearchFailure.limit
     }
 }
 private struct RawEntry{
@@ -104,6 +141,7 @@ private struct RawEntry{
 private final class FeedXML:NSObject,XMLParserDelegate{
     var recognized=false,invalid=false
     var validContainer=false
+    var nextLink:String?
     var entries:[RawEntry]=[]
     private var stack:[String]=[]
     private var count=0
@@ -123,6 +161,10 @@ private final class FeedXML:NSObject,XMLParserDelegate{
             if !recognized{invalid=true;parser.abortParsing()}
         }
         if stack==["rss","channel"]{validContainer=true}
+        if (stack==["feed","link"] || stack==["rss","channel","link"]),attrs["rel"]=="next",let href=attrs["href"]{
+            if let nextLink,nextLink != href{invalid=true;parser.abortParsing();return}
+            nextLink=href
+        }
         if entry==nil,(stack==["rss","channel","item"] || stack==["feed","entry"]){
             entry=RawEntry();depth=stack.count;preferredBody=false;return
         }

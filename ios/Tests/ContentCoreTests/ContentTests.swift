@@ -37,6 +37,19 @@ final class ContentTests:XCTestCase{
         XCTAssertThrowsError(try plan(chapterURL:"https://other.test/chapter"))
         XCTAssertThrowsError(try plan(paid:true))
     }
+    func testLocalChapterIdentityDoesNotChangeNetworkAddress()throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let origin=try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url))))
+        let grant=SearchPermission(sourceID:source.id,origin:origin)
+        func chapter(_ character:String,_ index:Int)->ChapterRecord{
+            ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/same"),"title":.string(character),"index":.integer(Int64(index)),"readerChapterKey":.string("reader-chapter://sha256/"+String(repeating:character,count:64))])
+        }
+        let a=try ChapterContentPlan(source:source,book:book,chapter:chapter("a",0),permission:grant)
+        let b=try ChapterContentPlan(source:source,book:book,chapter:chapter("b",1),permission:grant)
+        XCTAssertEqual(a.request.url,b.request.url)
+        XCTAssertNotEqual(a.cacheKey,b.cacheKey)
+    }
     func testAuthorizedWebDOMChapter()async throws{
         let rule=["content":"@CSS:div.content@text","webJs":"document.querySelector('.content').textContent='网页正文';"]
         XCTAssertThrowsError(try plan(rule:rule))

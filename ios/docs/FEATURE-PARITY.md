@@ -22,7 +22,7 @@
 | D01 | 漫画、CDN、图像解码、缩放、横纵阅读 | ui/book/manga; help/glide | ComicCore / ComicReaderView | 部分 | 原图、位置、缩放 |
 | D02 | 听书、HTTP TTS、系统朗读、段落跟读、后台 | service/AudioPlayService.kt; service/HttpReadAloudService.kt | AudioCore / SpeechReaderView | 部分 | 流式播放、锁屏、引擎 |
 | D03 | 视频、浮窗、字幕、歌词、弹幕 | ui/video; help/gsyVideo | VideoCore / TimedTextPanel | 部分 | 授权流媒体及 PiP |
-| D04 | RSS/Atom、动态订阅、网页脚本、收藏、未读 | ui/rss; ui/main/rss; data/entities/RssSource.kt | RSSCore / FeedReaderView | 部分 | 分页、样式、原文 |
+| D04 | RSS/Atom、动态订阅、网页脚本、收藏、未读 | ui/rss; ui/main/rss; data/entities/RssSource.kt | RSSCore / FeedReaderView | 实现待验收（静态分页新增） | 分页、样式、原文 |
 | D05 | 规则订阅、多类型更新与冲突 | ui/rss/subscription; data/entities/RuleSub.kt | 待建 RuleSubscriptionCore | 缺口 | 版本、合并、恢复 |
 | D06 | 段评摘要、详情、回复、投票、删除 | data/entities/rule/ReviewRule.kt; api/controller/ReviewController.kt | ContentCore / ChapterReviewView | 部分 | 授权读写、显式确认 |
 | E01 | 定时任务、重启补跑、记录 | ui/autoTask; service/AutoTaskScheduler.kt | 待建 TaskSchedulerCore | 缺口 | 补跑、去重、系统限制 |
@@ -36,6 +36,6 @@
 
 ## B/C 强制阶段门槛
 
-B01–B08、C01–C07 必须逐项完成并具有可复现验收证据，方可将 B/C 标记为完成并启动 D。CI 成功不是完整功能等效证据。未通过真机验证、未解决原版差异不得提前关闭；所有不可等效的 Android API 需记录并向用户报告。不得用空实现或占位状态冒充完成。
+B01–B08、C01–C07 必须逐项完成并具有可复现验收证据，方可将 B/C 标记为完成。用户最新指令允许 D01–D06 开发先行；此为开发顺序例外，不豁免 B/C 或最终发行门槛。CI 成功不是完整功能等效证据。未通过真机验证、未解决原版差异不得提前关闭；所有不可等效的 Android API 需记录并向用户报告。不得用空实现或占位状态冒充完成。
 
 当前退出阻塞与设备验收要求见 [BC-EXIT-CHECKLIST.md](BC-EXIT-CHECKLIST.md)。

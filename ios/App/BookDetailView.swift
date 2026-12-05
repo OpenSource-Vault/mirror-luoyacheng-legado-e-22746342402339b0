@@ -398,7 +398,9 @@ import LocalBookCore
         }
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
-        if book.isVideo{
+        if chapter.fields["isVolume"] == .bool(true){
+            Label(chapter.title,systemImage:"folder").font(.headline).foregroundStyle(.secondary)
+        }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isAudio{
             if let source=activeSource,source.bookType == .audio{
