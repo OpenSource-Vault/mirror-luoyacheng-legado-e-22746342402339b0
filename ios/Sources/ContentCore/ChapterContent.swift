@@ -7,6 +7,7 @@ import SourceCore
 import NetworkCore
 import BookSearchCore
 import RuleEngine
+import WebLoginCore
 
 public struct ChapterContent:Codable,Equatable,Sendable {
     public let title:String
@@ -26,6 +27,7 @@ public struct ChapterContentPlan:Sendable {
     private let subContent:String?
     private let nextRule:String?
     private let replacementRule:String?
+    private let webScript:String?
     private let boundaries:Set<URL>
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,knownChapters:[ChapterRecord]?=nil)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text,
@@ -36,7 +38,14 @@ public struct ChapterContentPlan:Sendable {
         let rules:[String:JSONValue]
         if isMain{guard permission.allowScript else{throw SearchFailure.permission};rules=["content":.string("text")]}else{guard case .object(let fields)=source.fields["ruleContent"] else{throw SearchFailure.unsupported};rules=fields}
         guard let content=rules["content"]?.string,!content.isEmpty else{throw SearchFailure.unsupported}
-        for field in ["webJs","sourceRegex","imageDecode","payAction","callBackJs"] {
+        if let raw=rules["webJs"],raw != .null,raw != .string(""){
+            guard permission.allowScript,!permission.allowLogin,!permission.allowScriptNetwork,permission.scriptStorage==nil,
+                  let text=raw.string,text.utf8.count<=32*1024,!text.contains("\0") else{throw SearchFailure.permission}
+            let trimmed=text.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
+            webScript=lower.hasPrefix("@js:") ? String(trimmed.dropFirst(4)) :
+                (lower.hasPrefix("<js>") && lower.hasSuffix("</js>") ? String(trimmed.dropFirst(4).dropLast(5)):trimmed)
+        }else{webScript=nil}
+        for field in ["sourceRegex","imageDecode","payAction","callBackJs"] {
             if let value=rules[field],value != .null,value != .string("") {throw SearchFailure.unsupported}
         }
         try OnlineRuleSession.validate(content,list:false,permission:permission)
@@ -105,7 +114,7 @@ public struct ChapterContentPlan:Sendable {
         return ChapterContent(title:value.title,text:text)
     }
     public func parse(_ response:SourceResponse)throws->ChapterContent {
-        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
+        guard !MainSourceEngine.isMain(source),webScript==nil else{throw SearchFailure.unsupported}
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
         guard input.utf8.count<=512*1024 else{throw SearchFailure.limit}
@@ -131,7 +140,18 @@ public struct ChapterContentPlan:Sendable {
         let value=ChapterContent(title:String((resolvedTitle.isEmpty ? chapter.title:resolvedTitle).prefix(1024)),text:text)
         return nextRule == nil ? try finalize(value):value
     }
-    public func parseOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1,applyFinalReplacement:Bool=true)async throws->ChapterContent {
+    func renderedResponse(_ response:SourceResponse)async throws->SourceResponse{
+        guard let webScript else{return response}
+        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024,
+              let type=response.contentType?.lowercased(),type.contains("text/html") || type.contains("application/xhtml+xml") else{throw SearchFailure.invalidResponse}
+        let html=try await OfflineDOMRenderer.render(html:response.text(),script:webScript)
+        try Task.checkCancellation()
+        return SourceResponse(data:Data(html.utf8),url:response.url,status:response.status,contentType:"text/html",charset:"utf-8")
+    }
+    public func parseOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1,applyFinalReplacement:Bool=true)async throws->ChapterContent{
+        try await parsePreparedOnline(renderedResponse(response),transport:transport,session:session,page:page,applyFinalReplacement:applyFinalReplacement)
+    }
+    func parsePreparedOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1,applyFinalReplacement:Bool=true)async throws->ChapterContent {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let input=try response.text()
@@ -209,13 +229,14 @@ public struct ChapterLoader:Sendable {
             try Task.checkCancellation()
             let key=ChapterContentPlan.canonical(request.url)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
-            let response=try await transport.fetchPage(request,source:plan.source,permission:plan.permission)
+            let fetched=try await transport.fetchPage(request,source:plan.source,permission:plan.permission)
+            let response=try await plan.renderedResponse(fetched)
             try Task.checkCancellation()
             guard !plan.isOtherChapter(response.url) else{throw SearchFailure.invalidResponse}
             let actual=ChapterContentPlan.canonical(response.url)
             if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
             let session=OnlineRuleSession(source:plan.source,permission:plan.permission,transport:transport)
-            let value=try await plan.parseOnline(response,transport:transport,session:session,page:page,applyFinalReplacement:false)
+            let value=try await plan.parsePreparedOnline(response,transport:transport,session:session,page:page,applyFinalReplacement:false)
             if parts.isEmpty{title=value.title}
             guard !parts.contains(value.text) else{throw SearchFailure.invalidResponse}
             total+=value.text.utf8.count+2

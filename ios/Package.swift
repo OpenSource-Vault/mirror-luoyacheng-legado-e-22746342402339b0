@@ -37,7 +37,7 @@ let package = Package(
         .systemLibrary(name: "CSQLite", providers: [.apt(["libsqlite3-dev"])]),
         .target(name: "StorageCore", dependencies: ["CSQLite", "SourceCore", "SigmaCore"]),
         .target(name: "NetworkCore"),
-        .target(name: "ContentCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine",.product(name: "Kanna",package:"Kanna")]),
+        .target(name: "ContentCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine","WebLoginCore",.product(name: "Kanna",package:"Kanna")]),
         .target(name: "TypographyCore"),
         .target(name: "DiagnosticsCore"),
         .testTarget(name: "DiagnosticsCoreTests", dependencies: ["DiagnosticsCore","StorageCore","SigmaCore"]),

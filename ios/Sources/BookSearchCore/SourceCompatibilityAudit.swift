@@ -69,7 +69,10 @@ public enum SourceCompatibilityAudit{
                         findings.append("批量正文：需独立脚本授权及实测")
                     }else{rejected.append("ruleContent.contentBatch")}
                 }
-                for key in ["webJs","sourceRegex","imageDecode","payAction","callBackJs"]{
+                if let script=content["webJs"]?.string,!script.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                    findings.append("WebView 正文：仅授权离线 DOM 执行，不支持远程资源")
+                }
+                for key in ["sourceRegex","imageDecode","payAction","callBackJs"]{
                     if let rule=content[key]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
                         rejected.append("ruleContent."+key)
                     }

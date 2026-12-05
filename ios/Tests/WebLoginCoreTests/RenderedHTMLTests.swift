@@ -11,6 +11,12 @@ import WebLoginCore
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){failure=error;completion.fulfill()}
 }
 final class RenderedHTMLTests:XCTestCase {
+    @MainActor func testIsolatedDOMRenderer()async throws{
+        let html="<html><body><div id='content'>before</div><script>document.getElementById('content').textContent='inline';</script></body></html>"
+        let result=try await OfflineDOMRenderer.render(html:html,script:"document.getElementById('content').textContent += '-rule';")
+        XCTAssertTrue(result.contains(">inline-rule</div>"))
+        XCTAssertFalse(result.contains(">before</div>"))
+    }
     @MainActor func testLocalDynamicDOM() async throws {
         let config=WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
