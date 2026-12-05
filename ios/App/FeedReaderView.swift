@@ -25,6 +25,12 @@ import RSSCore
     @State private var batchConfirmation=false
     @State private var clearing=false
     @State private var adding=false
+    @State private var editing:SourceDocument?
+    @State private var layoutMode=0
+    @State private var favoriteClear=false
+    @State private var favoriteClearAll=false
+    @State private var initialPrompt=false
+    @State private var showHistory=false
     @State private var address=""
     @State private var name=""
     private var feeds:[SourceDocument]{sources.filter{$0.kind == .rss}}
@@ -33,33 +39,56 @@ import RSSCore
     private var visible:[FeedArticle]{
         let ids=Set(feeds.filter{source in (group.map{source.groups.contains($0)} ?? true) && (sourceID==nil || source.id==sourceID)}.map(\.id))
         return articles.filter{a in
-            ids.contains(a.sourceID) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) &&
+            ids.contains(a.sourceID) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) && (!showHistory || a.isRead) &&
             (keyword.isEmpty || a.title.localizedCaseInsensitiveContains(keyword) || a.body.localizedCaseInsensitiveContains(keyword))
         }
     }
     var body:some View{
         List{
-            filters
+            if initialSourceID==nil && initialFilter != "favorite"{filters}
             if !message.isEmpty{Text(message).font(.caption)}
             if visible.isEmpty{ContentUnavailableView("暂无文章",systemImage:"newspaper",description:Text("选择订阅源并确认刷新，或添加 RSS/Atom 地址。"))}
-            ForEach(visible){article in
-                NavigationLink{FeedArticleView(article:article,repository:repository)}label:{articleRow(article)}
-                    .swipeActions{
-                        Button(article.favorite ? "取消收藏":"收藏"){change(article,favorite:!article.favorite)}.tint(.orange)
-                        Button(article.isRead ? "未读":"已读"){change(article,read:!article.isRead)}.tint(.blue)
-                    }
-            }
-        }.navigationTitle(selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).navigationBarTitleDisplayMode(.inline).listStyle(.plain)
+            if layoutMode==2 && initialFilter != "favorite"{
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:10){
+                    ForEach(visible){article in articleLink(article)}
+                }.listRowSeparator(.hidden)
+            }else{ForEach(visible){article in articleLink(article)}}
+        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).navigationBarTitleDisplayMode(.inline).listStyle(.plain)
         .searchable(text:$keyword,prompt:"搜索已保存文章")
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("添加 RSS / Atom"){address="";name="";adding=true}
-            NavigationLink("订阅源管理"){SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}
-        }label:{Image(systemName:"plus")}}}
+        .toolbar{
+            if initialFilter=="favorite"{
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Button("全部"){group=nil}
+                    ForEach(groups,id:\.self){name in Button(name){group=name}}
+                }label:{Image(systemName:"folder")}}
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Button("删除选中分组",role:.destructive){favoriteClearAll=false;favoriteClear=true}.disabled(group==nil)
+                    Button("删除全部",role:.destructive){favoriteClearAll=true;favoriteClear=true}
+                }label:{Image(systemName:"ellipsis")}}
+            }else if let source=selected{
+                ToolbarItem(placement:.topBarTrailing){Button{if let work{work.cancel()}else{confirmation=true}}label:{Image(systemName:work==nil ? "arrow.clockwise":"stop.circle")}}
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    if let policy=try? LoginPolicy(source:source){NavigationLink("登录"){WebLoginView(policy:policy,registry:loginRegistry)}}
+                    Button("刷新"){confirmation=true}.disabled(work != nil)
+                    Button("编辑源"){editing=source}
+                    Button("切换布局"){switchLayout(source)}
+                    Button(showHistory ? "全部文章":"阅读记录"){showHistory.toggle()}
+                    Button("清除",role:.destructive){clearing=true}
+                }label:{Image(systemName:"ellipsis")}}
+            }else{
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Button("添加 RSS / Atom"){address="";name="";adding=true}
+                    NavigationLink("订阅源管理"){SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}
+                }label:{Image(systemName:"plus")}}
+            }
+        }
+        .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
+        .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
         .sheet(isPresented:$adding){addView}
         .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("静态规则刷新"){refresh()};Button("允许离线 JS 解析"){refresh(allowScript:true)}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；JS 仅解析响应，不授权脚本网络、登录或持久状态。任一页失败保留旧数据。")}
         .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
         .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
-        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter};Task{await reload()}}
+        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0))};Task{await reload();if !initialPrompt,selected?.enabled==true,articles.filter({$0.sourceID==sourceID}).isEmpty{initialPrompt=true;confirmation=true}}}
         .onChange(of:sources){_,_ in
             if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
             if let group,!groups.contains(group){self.group=nil}
@@ -89,15 +118,32 @@ import RSSCore
             }
         }
     }
+    private func articleLink(_ article:FeedArticle)->some View{
+        NavigationLink{FeedArticleView(article:article,repository:repository,source:feeds.first{$0.id==article.sourceID},transport:transport,loginRegistry:loginRegistry)}label:{articleRow(article)}
+            .swipeActions{
+                Button(article.favorite ? "取消收藏":"收藏"){change(article,favorite:!article.favorite)}.tint(.orange)
+                Button(article.isRead ? "未读":"已读"){change(article,read:!article.isRead)}.tint(.blue)
+            }
+    }
+    private func switchLayout(_ source:SourceDocument){
+        let value=(layoutMode+1)%3
+        var fields=source.fields;fields["articleStyle"] = .integer(Int64(value))
+        Task{@MainActor in do{sources=try await repository.save(SourceDocument(kind:.rss,fields:fields),expected:source);layoutMode=value}catch{message=error.localizedDescription}}
+    }
+    private func clearFavorites(){
+        let ids=Set(feeds.filter{source in favoriteClearAll || (group.map{source.groups.contains($0)} ?? false)}.map(\.id))
+        Task{@MainActor in do{try await repository.clearFeedFavorites(sourceIDs:ids);await reload()}catch{message=error.localizedDescription}}
+    }
     private func articleRow(_ article:FeedArticle)->some View{
         VStack(alignment:.leading,spacing:4){
+            if layoutMode != 0 && initialFilter != "favorite"{Image("image_rss_article").resizable().scaledToFill().frame(height:layoutMode==1 ? 220:180).clipped()}
             HStack{
                 if !article.isRead{Circle().fill(.blue).frame(width:7,height:7)}
-                Text(article.title).font(.headline)
+                Text(article.title).font(.system(size:layoutMode==2 ? 13:15)).foregroundStyle(article.isRead ? Color.secondary:Color.primary)
                 if article.favorite{Image(systemName:"star.fill").foregroundStyle(.orange)}
             }
             Text((feeds.first{$0.id==article.sourceID}?.name ?? "")+" · "+article.dateLabel).font(.caption).foregroundStyle(.secondary)
-            Text(article.body).font(.subheadline).lineLimit(2).foregroundStyle(.secondary)
+            if initialSourceID==nil && initialFilter != "favorite"{Text(article.body).font(.subheadline).lineLimit(2).foregroundStyle(.secondary)}
         }
     }
     private var addView:some View{
@@ -169,7 +215,13 @@ import RSSCore
 @MainActor private struct FeedArticleView:View{
     @State var article:FeedArticle
     let repository:SourceRepository
+    let source:SourceDocument?
+    let transport:AnonymousSearchTransport
+    let loginRegistry:LoginRegistry
     @State private var message=""
+    @State private var speech=false
+    @State private var confirmRefresh=false
+    @State private var work:Task<Void,Never>?
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:16){
@@ -180,8 +232,29 @@ import RSSCore
                 Text(message).font(.caption)
             }.padding()
         }.navigationTitle("文章")
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Button{favorite()}label:{Image(systemName:article.favorite ? "star.fill":"star")}}}
+        .toolbar{
+            ToolbarItem(placement:.topBarTrailing){Button{confirmRefresh=true}label:{Image(systemName:"arrow.clockwise")}.disabled(source?.enabled != true || work != nil)}
+            ToolbarItem(placement:.topBarTrailing){Button{favorite()}label:{Image(systemName:article.favorite ? "star.fill":"star")}}
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                if let link=article.link,let url=FeedArticle.externalURL(link){ShareLink(item:url);Link("在浏览器中打开",destination:url)}
+                else{ShareLink(item:article.title+"\n"+article.body)}
+                Button("朗读"){speech=true}.disabled(article.body.isEmpty)
+                if let source,let policy=try? LoginPolicy(source:source){NavigationLink("登录"){WebLoginView(policy:policy,registry:loginRegistry)}}
+            }label:{Image(systemName:"ellipsis")}}
+        }
+        .sheet(isPresented:$speech){SpeechReaderView(text:article.body,start:0){_ in}}
+        .confirmationDialog("重新读取该订阅源？",isPresented:$confirmRefresh,titleVisibility:.visible){Button("刷新"){refreshArticle()}}
+        .onDisappear{work?.cancel()}
         .task{do{try await repository.setFeedState(sourceID:article.sourceID,id:article.id,read:true,favorite:nil);article.isRead=true}catch{message="已读状态保存失败"}}
+    }
+    private func refreshArticle(){
+        guard let source,work==nil else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{let values=try await FeedPlan(source:source).load(using:transport);try Task.checkCancellation();try await repository.mergeFeed(expected:source,incoming:values)
+                if let fresh=try await repository.feedArticles().first(where:{$0.sourceID==article.sourceID && $0.id==article.id}){article=fresh;message="已刷新"}else{message="文章未出现在最新订阅列表"}
+            }catch is CancellationError{}catch{message=error.localizedDescription}
+        }
     }
     private func favorite(){
         let value = !article.favorite

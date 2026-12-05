@@ -6,10 +6,16 @@ import BookSearchCore
 import WebLoginCore
 
 @MainActor struct ExploreView:View {
-    let records:[SourceDocument]
+    @Binding var records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
-    private var eligible:[SourceDocument]{records.filter{$0.kind == .book && $0.enabled && $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
+    let loginRegistry:LoginRegistry
+    @State private var editing:SourceDocument?
+    @State private var searching:SourceDocument?
+    @State private var loggingIn:SourceDocument?
+    @State private var deleting:SourceDocument?
+    @State private var error:String?
+    private var eligible:[SourceDocument]{SourceQuery(kind:.book,enabled:.enabled,sort:.priority).apply(to:records).filter{$0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
     @State private var selectedID=""
     @State private var categoryID=""
     @State private var dynamic:[ExploreCategory]=[]
@@ -25,7 +31,7 @@ import WebLoginCore
     @State private var keyword=""
     @State private var group:String?=nil
     private var shown:[SourceDocument]{eligible.filter{source in
-        (group.map{source.groups.contains($0)} ?? true) && (keyword.isEmpty || source.name.localizedCaseInsensitiveContains(keyword))
+        (group.map{source.groups.contains($0)} ?? true) && (keyword.isEmpty || (keyword.hasPrefix("group:") ? source.groups.contains(String(keyword.dropFirst(6))):source.name.localizedCaseInsensitiveContains(keyword)))
     }}
     var body:some View{
         ScrollView{
@@ -42,20 +48,27 @@ import WebLoginCore
                             if selectedID==source.id,work != nil{ProgressView()}
                             Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
                         }.padding(.horizontal,10).padding(.vertical,12).background(Color(uiColor:.secondarySystemBackground))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).contextMenu{
+                        Button("编辑"){editing=source}
+                        Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
+                        if (try? LoginPolicy(source:source)) != nil{Button("登录"){loggingIn=source}}
+                        Button("搜索"){searching=source}
+                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";if ExploreCategory.usesScript(source){confirm=true}}
+                        Button("删除",role:.destructive){deleting=source}
+                    }
                     if selectedID==source.id{
                         if ExploreCategory.usesScript(source),categories.isEmpty{
                             Button(work != nil ? "取消":"加载分类"){if let work{work.cancel()}else{confirm=true}}.padding(8)
                         }
                         if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:90),spacing:6)],alignment:.leading,spacing:6){
+                        OriginalExploreFlow(spacing:6){
                             ForEach(categories){item in
                                 NavigationLink{
                                     CategoryBooksView(source:source,category:item,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
                                         .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
                                 }label:{
                                     Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
-                                        .padding(.horizontal,8).padding(.vertical,7).frame(maxWidth:.infinity)
+                                        .padding(.horizontal,12).padding(.vertical,7)
                                         .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:3))
                                 }.buttonStyle(.plain)
                             }
@@ -68,10 +81,15 @@ import WebLoginCore
         .toolbar{
             ToolbarItem(placement:.principal){TextField("搜索",text:$keyword).textFieldStyle(.plain).font(.subheadline)}
             ToolbarItem(placement:.topBarTrailing){Menu{
-                Button("全部"){group=nil}
-                ForEach(SourceQuery.groups(in:records,kind:.book),id:\.self){name in Button(name){group=name}}
+                Button("全部"){group=nil;keyword=""}
+                ForEach(Array(Set(eligible.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=nil;keyword="group:"+name}}
             }label:{Image(systemName:"square.stack")}}
         }
+        .sheet(item:$editing){source in SourceFieldEditor(kind:.book,original:source,repository:repository){records=$0}}
+        .sheet(item:$searching){source in NavigationStack{BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)}}
+        .sheet(item:$loggingIn){source in if let policy=try? LoginPolicy(source:source){NavigationStack{WebLoginView(policy:policy,registry:loginRegistry)}}}
+        .confirmationDialog("删除发现源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}}message:{Text("同时删除对应书源："+(deleting?.name ?? ""))}
+        .alert("发现",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID=""}
         .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
             Button("允许离线计算"){prepare()}
@@ -79,6 +97,7 @@ import WebLoginCore
         }
         .onDisappear{work?.cancel()}
     }
+    private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
     private func prepare(network:Bool=false){
         guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url),work==nil else{return}
         dynamic=[];message="计算中"
@@ -112,11 +131,21 @@ import WebLoginCore
     @State private var grid=false
     @State private var settingsExpanded=false
     @State private var loadedPage:Int?
+    @State private var initialPrompt=false
     var body:some View {
         List{
-            requestSection
+            if settingsExpanded{requestSection}
             resultSection
-        }.listStyle(.insetGrouped)
+            if work != nil{HStack{ProgressView();Button("取消"){work?.cancel()}}}
+            else if loadedPage != nil,!hits.isEmpty{Button("加载更多"){page=min(100,(loadedPage ?? 1)+1);confirm=true}.disabled((loadedPage ?? 0)>=100)}
+            if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
+        }.listStyle(.plain)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+            Button("刷新"){page=1;confirm=true}.disabled(work != nil)
+            Button(grid ? "列表":"宫格"){grid.toggle()}
+            Button("访问设置"){settingsExpanded.toggle()}
+        }label:{Image(systemName:"ellipsis")}}}
+        .onAppear{if !initialPrompt{initialPrompt=true;confirm=true}}
         .confirmationDialog("访问此可信书源分类？",isPresented:$confirm,titleVisibility:.visible){Button(MainSourceEngine.isMain(source) ? "允许 JS 并加载":"加载"){load()}}
         .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;message="书源已更新，请重新加载"}
         .onDisappear{work?.cancel()}
@@ -186,8 +215,28 @@ import WebLoginCore
                     result=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
                 try Task.checkCancellation()
-                hits=result;loadedPage=current;message="加载完成"
+                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":"加载完成"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
+    }
+}
+
+private struct OriginalExploreFlow:Layout{
+    var spacing:CGFloat=6
+    private func positions(_ proposal:ProposedViewSize,_ subviews:Subviews)->(CGSize,[CGPoint]){
+        let width=proposal.width ?? 320
+        var x:CGFloat=0,y:CGFloat=0,row:CGFloat=0,maxWidth:CGFloat=0
+        var points:[CGPoint]=[]
+        for item in subviews{
+            let size=item.sizeThatFits(ProposedViewSize(width:width,height:nil))
+            if x>0 && x+size.width>width{x=0;y+=row+spacing;row=0}
+            points.append(CGPoint(x:x,y:y));maxWidth=max(maxWidth,x+size.width);row=max(row,size.height);x+=size.width+spacing
+        }
+        return (CGSize(width:proposal.width ?? maxWidth,height:y+row),points)
+    }
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ()) -> CGSize{positions(proposal,subviews).0}
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()){
+        let (_,points)=positions(ProposedViewSize(width:bounds.width,height:nil),subviews)
+        for (index,item) in subviews.enumerated(){item.place(at:CGPoint(x:bounds.minX+points[index].x,y:bounds.minY+points[index].y),anchor:.topLeading,proposal:ProposedViewSize(width:bounds.width,height:nil))}
     }
 }

@@ -27,7 +27,7 @@ import StorageCore
         _fields=State(initialValue:original?.fields ?? [urlKey:.string(""),nameKey:.string(""),"enabled":.bool(false)])
     }
     private var identity:String{kind == .book ? "bookSourceUrl":"sourceUrl"}
-    private var common:[String]{kind == .book ? ["bookSourceName","bookSourceUrl","bookSourceGroup","bookSourceType","enabled","enabledExplore","customOrder","searchUrl","exploreUrl","header","loginUrl","loginUi","loginCheckJs","concurrentRate","jsLib","mainJs","bookSourceComment"] : ["sourceName","sourceUrl","sourceGroup","enabled","header","loginUrl","loginUi","jsLib","sourceComment"]}
+    private var common:[String]{kind == .book ? ["bookSourceName","bookSourceUrl","bookSourceGroup","bookSourceType","enabled","enabledExplore","customOrder","searchUrl","exploreUrl","header","loginUrl","loginUi","loginCheckJs","concurrentRate","jsLib","mainJs","bookSourceComment"] : ["sourceName","sourceUrl","sourceIcon","sourceGroup","sourceComment","enabled","variableComment","jsLib","enabledCookieJar","concurrentRate","header","loginUrl","loginUi","loginCheckJs","coverDecodeJs","sortUrl","singleUrl","articleStyle","ruleArticles","ruleNextPage","ruleTitle","rulePubDate","ruleDescription","ruleImage","ruleLink","ruleContent","contentWhitelist","contentBlacklist","shouldOverrideUrlLoading","style","enableJs","loadWithBaseUrl","injectJs","lastUpdateTime","customOrder"]}
     private var ruleGroups:[String:[String]]{kind == .book ? [
         "ruleSearch":["bookList","name","author","bookUrl","coverUrl","intro","kind","lastChapter","wordCount"],
         "ruleExplore":["bookList","name","author","bookUrl","coverUrl","intro","kind","lastChapter","wordCount"],

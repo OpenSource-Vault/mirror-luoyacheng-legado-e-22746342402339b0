@@ -687,6 +687,12 @@ extension SQLiteSourceStore {
             try writeFeed(db,sourceID:sourceID,articles:articles)
         }}
     }
+    public func clearFeedFavorites(sourceIDs:Set<String>)throws{
+        guard sourceIDs.count<=4096 else{throw StorageError("RSS source limit")}
+        try withDatabase{db in try transaction(db){
+            for id in sourceIDs{var articles=try feedRows(db,sourceID:id);for i in articles.indices{articles[i].favorite=false};try writeFeed(db,sourceID:id,articles:articles)}
+        }}
+    }
     public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{
         try withDatabase{db in try transaction(db){
             let articles=try feedRows(db,sourceID:sourceID)
@@ -859,6 +865,7 @@ public actor SourceRepository {
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
     public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{try store.mergeFeed(expected:expected,incoming:incoming)}
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}
+    public func clearFeedFavorites(sourceIDs:Set<String>)throws{try store.clearFeedFavorites(sourceIDs:sourceIDs)}
     public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{try store.clearFeed(sourceID:sourceID,keepFavorites:keepFavorites)}
     public func offlineJob(bookID:String)throws->OfflineJob?{try store.offlineJob(bookID:bookID)}
     public func offlineJobs()throws->[OfflineJob]{try store.offlineJobs()}
