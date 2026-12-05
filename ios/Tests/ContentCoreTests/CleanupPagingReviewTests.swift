@@ -69,6 +69,22 @@ final class CleanupPagingReviewTests:XCTestCase {
         let decoded=CleanupPreferences.decode(try JSONEncoder().encode(prefs))
         XCTAssertTrue(decoded.rules.first?.usesRegex==true)
     }
+    func testOriginalReplacementMetadataRoundTrip()throws{
+        let raw=#"[{"id":42,"name":"净化","group":"广告,测试","pattern":"ad","replacement":"","isRegex":false,"isEnabled":true,"timeoutMillisecond":500,"order":2}]"#
+        let imported=try CleanupPreferences.importCompatible(raw)
+        XCTAssertEqual(imported[0].originalID,42)
+        XCTAssertEqual(imported[0].groups,["广告","测试"])
+        XCTAssertEqual(imported[0].timeoutMillisecond,500)
+        let data=try CleanupPreferences.exportOriginal(imported)
+        let again=try CleanupPreferences.importCompatible(String(decoding:data,as:UTF8.self))
+        XCTAssertEqual(again[0].originalID,42)
+        XCTAssertEqual(again[0].group,imported[0].group)
+        var changed=again[0];changed.enabled=false
+        let merged=try CleanupPreferences.mergingOriginal([changed],into:imported)
+        XCTAssertEqual(merged.count,1)
+        XCTAssertEqual(merged[0].id,imported[0].id)
+        XCTAssertFalse(merged[0].enabled)
+    }
     func testGrowthLimit()throws{
         var prefs=CleanupPreferences();prefs.rules=[LiteralReplacement(name:"grow",pattern:"a",replacement:String(repeating:"b",count:4096))]
         XCTAssertThrowsError(try TextCleanup.apply(ChapterContent(title:"",text:String(repeating:"a",count:1000)),preferences:prefs,bookTitle:"",sourceName:""))

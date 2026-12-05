@@ -1,60 +1,235 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// CCSSNE/legado aa8819f: item_replace_rule.xml, activity_replace_edit.xml,
+// replace_rule.xml, replace_rule_item.xml, replace_rule_sel.xml.
 import SwiftUI
 import ContentCore
+import NetworkCore
+import UniformTypeIdentifiers
 
-struct CleanupSettingsView:View {
+@MainActor struct CleanupSettingsView:View{
     @Binding var preferences:CleanupPreferences
     @Environment(\.dismiss) private var dismiss
     @State private var draft=CleanupPreferences()
-    @State private var raw=""
-    @State private var error=""
+    @State private var selection=Set<UUID>()
+    @State private var group:String?
+    @State private var editor:LiteralReplacement?
+    @State private var importing=false
+    @State private var network=false
+    @State private var address=""
+    @State private var qr=false
+    @State private var exporting=false
+    @State private var file=SourceJSONFile()
+    @State private var deleting=false
+    @State private var help=false
+    @State private var manageGroups=false
+    @State private var preview:[LiteralReplacement]=[]
+    @State private var previewOpen=false
+    @State private var importSelection=Set<UUID>()
+    @State private var importGroup=""
+    @State private var appendGroup=true
+    @State private var work:Task<Void,Never>?
+    @State private var error:String?
+    private var groups:[String]{Array(Set(draft.rules.flatMap(\.groups))).sorted()}
+    private var visible:[LiteralReplacement]{
+        guard let group else{return draft.rules}
+        return draft.rules.filter{group.isEmpty ? $0.groups.isEmpty:$0.groups.contains(group)}
+    }
+    var body:some View{
+        NavigationStack{
+            List{
+                ForEach(visible){rule in
+                    HStack(spacing:6){
+                        Button{if selection.contains(rule.id){selection.remove(rule.id)}else{selection.insert(rule.id)}}label:{
+                            HStack{Image(systemName:selection.contains(rule.id) ? "checkmark.square.fill":"square")
+                                Text(rule.name+(rule.groups.isEmpty ? "":" ("+rule.groups.joined(separator:",")+")")).lineLimit(1);Spacer(minLength:0)}
+                        }.buttonStyle(.borderless).foregroundStyle(.primary)
+                        Toggle("",isOn:Binding(get:{rule.enabled},set:{value in var changed=rule;changed.enabled=value;save(changed)})).labelsHidden().fixedSize()
+                        Button{editor=rule}label:{Image("ic_edit").renderingMode(.template).resizable().scaledToFit().frame(width:24,height:24).frame(width:36,height:36)}.buttonStyle(.borderless)
+                        Menu{
+                            Button("置顶"){move([rule.id],top:true)}
+                            Button("置底"){move([rule.id],top:false)}
+                            Button("删除",role:.destructive){selection=[rule.id];deleting=true}
+                        }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)}
+                    }.padding(.vertical,4)
+                }
+            }.listStyle(.plain).navigationTitle("替换净化").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Button("分组管理"){manageGroups=true}
+                    Button("全部"){setGroup(nil)}
+                    Button("未分组"){setGroup("")}
+                    ForEach(groups,id:\.self){name in Button(name){setGroup(name)}}
+                }label:{Image(systemName:"folder")}}
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Button("添加替换规则"){var rule=LiteralReplacement(name:"",pattern:"");rule.usesRegex=true;rule.androidScope=true;rule.group=group;rule.timeoutMillisecond=3000;editor=rule}
+                    Button("本地导入"){importing=true}
+                    Button("网络导入"){address="";network=true}
+                    Button("二维码导入"){qr=true}
+                    Button("帮助"){help=true}
+                }label:{Image(systemName:"ellipsis")}}
+            }
+            .safeAreaInset(edge:.bottom){
+                HStack{
+                    Button(!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选"){
+                        let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
+                    }
+                    Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("删除",role:.destructive){deleting=true}.disabled(selection.isEmpty)
+                    Menu{
+                        Button("启用选中"){setEnabled(true)}
+                        Button("禁用选中"){setEnabled(false)}
+                        Button("选中置顶"){move(selection,top:true)}
+                        Button("选中置底"){move(selection,top:false)}
+                        Button("导出选中"){export()}
+                    }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
+                }.padding(12).background(.regularMaterial)
+            }
+            .sheet(item:$editor){rule in OriginalReplaceEditor(rule:rule){new in save(new)}}
+            .sheet(isPresented:$manageGroups){OriginalReplaceGroupView(rules:$draft.rules,onChange:{commit()})}
+            .sheet(isPresented:$previewOpen){importPreview}
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText]){result in
+                do{
+                    let url=try result.get(),access=url.startAccessingSecurityScopedResource()
+                    defer{if access{url.stopAccessingSecurityScopedResource()}}
+                    let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max
+                    guard size<=256*1024 else{throw CleanupError.limit}
+                    let bytes=try Data(contentsOf:url)
+                    guard bytes.count<=256*1024,let raw=String(data:bytes,encoding:.utf8) else{throw CleanupError.limit}
+                    try prepare(raw)
+                }catch{self.error=error.localizedDescription}
+            }
+            .alert("网络导入",isPresented:$network){TextField("JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
+            .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
+            .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"replaceRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
+            .confirmationDialog("删除选中规则？",isPresented:$deleting,titleVisibility:.visible){Button("删除",role:.destructive){draft.rules.removeAll{selection.contains($0.id)};selection=[];commit()}}
+            .alert("帮助",isPresented:$help){Button("确定"){} }message:{Text("替换规则可限制书名或来源 URL、排除范围、作用于标题或正文。当前正则仍限有界语法，超时字段保留用于原版交换。")}
+            .alert("替换净化",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+            .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial)}}
+            .onDisappear{work?.cancel()}
+            .task{draft=preferences}
+        }
+    }
+    private var importPreview:some View{
+        NavigationStack{
+            List{
+                Section{
+                    TextField("分组",text:$importGroup)
+                    Toggle("追加分组",isOn:$appendGroup)
+                }
+                ForEach(preview){rule in
+                    Button{if importSelection.contains(rule.id){importSelection.remove(rule.id)}else{importSelection.insert(rule.id)}}label:{
+                        HStack{Image(systemName:importSelection.contains(rule.id) ? "checkmark.square.fill":"square");VStack(alignment:.leading){Text(rule.name.isEmpty ? rule.pattern:rule.name);Text(draft.rules.contains{$0.exportID==rule.exportID} ? "已存在":"新增").font(.caption).foregroundStyle(.secondary)};Spacer()}
+                    }.buttonStyle(.plain)
+                }
+            }.listStyle(.plain).navigationTitle("导入替换规则").toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){previewOpen=false}}
+                ToolbarItem(placement:.confirmationAction){Button("确定"){applyImport()}.disabled(importSelection.isEmpty)}
+            }.safeAreaInset(edge:.bottom){HStack{
+                Button(importSelection.count==preview.count ? "取消全选":"全选"){importSelection=importSelection.count==preview.count ? []:Set(preview.map(\.id))}
+                Spacer();Text("\(importSelection.count)/\(preview.count)")
+            }.padding().background(.regularMaterial)}
+        }
+    }
+    private func setGroup(_ value:String?){group=value;selection=[]}
+    private func commit(){
+        guard draft.rules.count<=64,draft.rules.allSatisfy(\.valid),let bytes=try? JSONEncoder().encode(draft),bytes.count<=256*1024 else{error="规则不完整或超过当前兼容限制";draft=preferences;return}
+        preferences=draft
+    }
+    private func save(_ rule:LiteralReplacement){
+        if let index=draft.rules.firstIndex(where:{$0.id==rule.id}){draft.rules[index]=rule}
+        else{draft.rules.append(rule)}
+        commit()
+    }
+    private func setEnabled(_ enabled:Bool){for index in draft.rules.indices where selection.contains(draft.rules[index].id){draft.rules[index].enabled=enabled};commit()}
+    private func move(_ ids:Set<UUID>,top:Bool){
+        let chosen=draft.rules.filter{ids.contains($0.id)},other=draft.rules.filter{!ids.contains($0.id)}
+        draft.rules=top ? chosen+other:other+chosen;commit()
+    }
+    private func export(){do{file=SourceJSONFile(data:try CleanupPreferences.exportOriginal(draft.rules.filter{selection.contains($0.id)}));exporting=true}catch{self.error=error.localizedDescription}}
+    private func prepare(_ raw:String)throws{
+        preview=try CleanupPreferences.importCompatible(raw)
+        importSelection=Set(preview.filter{rule in rule.originalID==nil || !draft.rules.contains{$0.exportID==rule.exportID}}.map(\.id))
+        importGroup="";appendGroup=true;previewOpen=true
+    }
+    private func applyImport(){
+        do{
+            let incoming=preview.filter{importSelection.contains($0.id)}.map{rule in
+                var next=rule
+                if !importGroup.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                    next.group=LiteralReplacement.splitGroups((appendGroup ? (rule.group ?? "")+",":"")+importGroup).joined(separator:",")
+                }
+                return next
+            }
+            draft.rules=try CleanupPreferences.mergingOriginal(incoming,into:draft.rules)
+            commit();previewOpen=false
+        }catch{self.error=error.localizedDescription;previewOpen=false}
+    }
+    private func importText(_ raw:String){
+        let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value.hasPrefix("{") || value.hasPrefix("["){do{try prepare(value)}catch{self.error=error.localizedDescription};return}
+        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效 JSON 或 HTTPS 地址";return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:256*1024,loginOrigin:origin).perform(SourceRequest(url:url))
+                try Task.checkCancellation();try prepare(response.text())
+            }catch is CancellationError{}catch{self.error=error.localizedDescription}
+        }
+    }
+}
+@MainActor private struct OriginalReplaceEditor:View{
+    @State var rule:LiteralReplacement
+    let onSave:(LiteralReplacement)->Void
+    @Environment(\.dismiss) private var dismiss
     var body:some View{
         NavigationStack{
             Form{
-                Section("简繁转换"){
-                    Picker("文字转换",selection:$draft.conversion){
-                        Text("原文").tag(ChineseConversion.original)
-                        Text("简体").tag(ChineseConversion.simplified)
-                        Text("繁体").tag(ChineseConversion.traditional)
-                    }
-                }
-                Section("文字替换（按列表顺序）"){
-                    ForEach($draft.rules){$rule in
-                        DisclosureGroup(rule.name.isEmpty ? "未命名":rule.name){
-                            TextField("名称",text:$rule.name)
-                            Toggle("有限正则表达式",isOn:$rule.usesRegex)
-                            TextField(rule.usesRegex ? "正则表达式":"查找文字",text:$rule.pattern)
-                            TextField("替换为（留空删除）",text:$rule.replacement)
-                            TextField("限定书名或来源（留空全局）",text:$rule.scope)
-                            TextField("排除范围",text:Binding(get:{rule.excludedScope ?? ""},set:{rule.excludedScope=$0}))
-                            if rule.androidScope==true{Text("原版导入范围：书名或书源URL包含匹配").font(.caption)}
-                            Toggle("启用",isOn:$rule.enabled)
-                            Toggle("作用于标题",isOn:$rule.title)
-                            Toggle("作用于正文",isOn:$rule.body)
-                        }
-                    }.onDelete{draft.rules.remove(atOffsets:$0)}.onMove{draft.rules.move(fromOffsets:$0,toOffset:$1)}
-                    Button("新增规则"){draft.rules.append(LiteralReplacement(name:"新规则",pattern:""))}.disabled(draft.rules.count>=64)
-                }
-                Section("导入原版兼容规则"){
-                    TextEditor(text:$raw).frame(minHeight:80)
-                    Button("解析并追加"){
-                        do{
-                            let items=try CleanupPreferences.importCompatible(raw)
-                            guard draft.rules.count+items.count<=64 else{throw CleanupError.limit}
-                            draft.rules+=items;raw="";error=""
-                        }catch{self.error="导入失败：需要明确 isRegex；不支持直接修改书源的 scopeSource；正则必须符合有界语法"}
-                    }.disabled(raw.isEmpty)
-                }
-                Section{Text("仅改变显示正文，原始章节缓存不变。替换改变字符位置时，将从章首恢复。支持有限捕获和有限重复的正则；不执行无界重复、回溯高风险表达式。").font(.caption)
-                    if !error.isEmpty{Text(error).foregroundStyle(.red)}
-                }
-            }.navigationTitle("正文净化").toolbar{
+                TextField("规则名称",text:$rule.name)
+                TextField("分组",text:Binding(get:{rule.group ?? ""},set:{rule.group=$0}))
+                Section("替换规则"){TextEditor(text:$rule.pattern).frame(minHeight:80).autocorrectionDisabled().textInputAutocapitalization(.never)}
+                Toggle("使用正则表达式",isOn:$rule.usesRegex)
+                Section("替换为"){TextEditor(text:$rule.replacement).frame(minHeight:60)}
+                Toggle("作用于标题",isOn:$rule.title)
+                Toggle("作用于正文",isOn:$rule.body)
+                TextField("作用范围",text:$rule.scope)
+                TextField("排除范围",text:Binding(get:{rule.excludedScope ?? ""},set:{rule.excludedScope=$0}))
+                TextField("超时时间（毫秒）",value:Binding(get:{rule.timeoutMillisecond ?? 3000},set:{rule.timeoutMillisecond=$0}),format:.number).keyboardType(.numberPad)
+                if !rule.valid{Text("请填写有效规则；当前只支持有界正则。").font(.caption).foregroundStyle(.secondary)}
+            }.navigationTitle("编辑替换规则").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
-                ToolbarItem(placement:.primaryAction){EditButton()}
-                ToolbarItem(placement:.confirmationAction){Button("应用"){
-                    guard draft.rules.allSatisfy(\.valid),let data=try? JSONEncoder().encode(draft),data.count<=256*1024 else{error="规则不完整或超出限制";return}
-                    preferences=draft;dismiss()
-                }}
-            }.task{draft=preferences}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){onSave(rule);dismiss()}.disabled(!rule.valid)}
+            }
         }
+    }
+}
+@MainActor private struct OriginalReplaceGroupView:View{
+    @Binding var rules:[LiteralReplacement]
+    let onChange:()->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected:String?
+    @State private var name=""
+    @State private var editing=false
+    private var groups:[String]{Array(Set(rules.flatMap(\.groups))).sorted()}
+    var body:some View{
+        NavigationStack{
+            List(groups,id:\.self){group in
+                HStack{Text(group);Spacer();Menu{
+                    Button("重命名"){selected=group;name=group;editing=true}
+                    Button("删除",role:.destructive){change(group,to:"")}
+                }label:{Image(systemName:"ellipsis")}}
+            }.navigationTitle("分组管理").toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){Button{selected=nil;name="";editing=true}label:{Image(systemName:"plus")}}
+            }
+            .alert("分组名称",isPresented:$editing){TextField("名称",text:$name);Button("确定"){if let selected{change(selected,to:name)}else{for i in rules.indices where rules[i].groups.isEmpty{rules[i].group=name};onChange()}};Button("取消",role:.cancel){}}
+        }
+    }
+    private func change(_ old:String,to new:String){
+        for i in rules.indices where rules[i].groups.contains(old){
+            rules[i].group=LiteralReplacement.splitGroups(rules[i].groups.filter{$0 != old}.joined(separator:",")+","+new).joined(separator:",")
+        };onChange()
     }
 }

@@ -13,6 +13,13 @@ public struct LiteralReplacement:Codable,Equatable,Sendable,Identifiable {
     public var body:Bool=true
     public var scope:String=""
     public var excludedScope:String?
+    // Original CCSSNE rule identity and editable metadata; optional for existing iOS settings.
+    public var originalID:Int64?
+    public var group:String?
+    public var timeoutMillisecond:Int64?
+    public var groups:[String]{Self.splitGroups(group ?? "")}
+    public static func splitGroups(_ raw:String)->[String]{var seen=Set<String>();return raw.split(whereSeparator:{",;，；".contains($0)}).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty && seen.insert($0).inserted}}
+    public var exportID:Int64{originalID ?? (Int64(id.uuidString.replacingOccurrences(of:"-",with:"").prefix(15),radix:16) ?? 0)}
     // Imported Android scope matches containment of book name or source URL.
     public var androidScope:Bool?
     // Optional for old JSON settings.
@@ -21,7 +28,7 @@ public struct LiteralReplacement:Codable,Equatable,Sendable,Identifiable {
     public init(name:String,pattern:String,replacement:String=""){self.name=name;self.pattern=pattern;self.replacement=replacement}
     public var valid:Bool{
         guard !pattern.isEmpty,pattern.utf8.count<=1024,replacement.utf8.count<=4096,
-              name.utf8.count<=256,scope.utf8.count<=1024,(excludedScope?.utf8.count ?? 0)<=1024,(title || body) else{return false}
+              name.utf8.count<=256,(group?.utf8.count ?? 0)<=4096,scope.utf8.count<=1024,(excludedScope?.utf8.count ?? 0)<=1024,(title || body) else{return false}
         if usesRegex{
             guard let groups=try? BoundedRegex.validate(pattern) else{return false}
             do{try BoundedRegex.validateReplacement(replacement,groups:groups)}catch{return false}
@@ -38,7 +45,7 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
     public static func appendingUnique(_ incoming:[LiteralReplacement],to current:[LiteralReplacement])throws->[LiteralReplacement]{
         guard current.count<=64,incoming.count<=64,(current+incoming).allSatisfy(\.valid) else{throw CleanupError.limit}
         func key(_ rule:LiteralReplacement)->LiteralReplacement{
-            var value=rule;value.id=UUID(uuidString:"00000000-0000-0000-0000-000000000000")!
+            var value=rule;value.id=UUID(uuidString:"00000000-0000-0000-0000-000000000000")!;value.originalID=nil
             return value
         }
         var result=current
@@ -53,6 +60,40 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
               value.rules.count<=64,value.rules.allSatisfy(\.valid) else{return Self()}
         return value
     }
+    /// Export original rule fields, rather than the private iOS preferences schema.
+    public static func exportOriginal(_ rules:[LiteralReplacement])throws->Data{
+        guard rules.count<=64,rules.allSatisfy(\.valid) else{throw CleanupError.limit}
+        struct Android:Encodable{
+            let id:Int64
+            let name:String
+            let group:String?
+            let pattern:String
+            let replacement:String
+            let scope:String?
+            let scopeTitle:Bool
+            let scopeContent:Bool
+            let excludeScope:String?
+            let isEnabled:Bool
+            let isRegex:Bool
+            let timeoutMillisecond:Int64
+            let order:Int
+        }
+        let values=rules.enumerated().map{index,rule in
+            Android(id:rule.exportID,name:rule.name,group:rule.group,pattern:rule.pattern,replacement:rule.replacement,scope:rule.scope.isEmpty ? nil:rule.scope,scopeTitle:rule.title,scopeContent:rule.body,excludeScope:rule.excludedScope,isEnabled:rule.enabled,isRegex:rule.usesRegex,timeoutMillisecond:rule.timeoutMillisecond ?? 3000,order:index)
+        }
+        let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]
+        return try encoder.encode(values)
+    }
+    public static func mergingOriginal(_ incoming:[LiteralReplacement],into current:[LiteralReplacement])throws->[LiteralReplacement]{
+        var result=current
+        for var rule in incoming{
+            if let originalID=rule.originalID,let index=result.firstIndex(where:{$0.exportID==originalID}){
+                rule.id=result[index].id;result[index]=rule
+            }else{result.append(rule)}
+        }
+        guard result.count<=64,result.allSatisfy(\.valid) else{throw CleanupError.limit}
+        return result
+    }
     /// Import the original Android literal subset; reject unsupported regex or scope
     /// semantics instead of quietly changing the meaning of an imported rule.
     public static func importLiteral(_ raw:String)throws->[LiteralReplacement] {
@@ -60,6 +101,9 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
     }
     public static func importCompatible(_ raw:String,allowRegex:Bool=true)throws->[LiteralReplacement] {
         struct Android:Decodable {
+            let id:Int64?
+            let group:String?
+            let timeoutMillisecond:Int64?
             let name:String?
             let pattern:String
             let replacement:String?
@@ -71,6 +115,7 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
             let excludeScope:String?
             let scopeSource:Bool?
             let order:Int?
+            let sortOrder:Int?
         }
         let data=Data(raw.utf8)
         guard data.count<=256*1024 else{throw CleanupError.limit}
@@ -80,12 +125,13 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
         else{items=[try decoder.decode(Android.self,from:data)]}
         guard items.count<=64 else{throw CleanupError.limit}
         return try items.enumerated().sorted{
-            let a=$0.element.order ?? $0.offset,b=$1.element.order ?? $1.offset
+            let a=$0.element.order ?? $0.element.sortOrder ?? $0.offset,b=$1.element.order ?? $1.element.sortOrder ?? $1.offset
             return a==b ? $0.offset<$1.offset:a<b
         }.map{item in
             let value=item.element
             guard let isRegex=value.isRegex,(!isRegex || allowRegex),value.scopeSource != true else{throw CleanupError.unsupported}
             var rule=LiteralReplacement(name:value.name ?? "导入规则",pattern:value.pattern,replacement:value.replacement ?? "")
+            rule.originalID=value.id;rule.group=value.group;rule.timeoutMillisecond=value.timeoutMillisecond
             rule.usesRegex=isRegex
             rule.enabled=value.isEnabled ?? true;rule.title=value.scopeTitle ?? false;rule.body=value.scopeContent ?? true
             rule.scope=value.scope ?? "";rule.excludedScope=value.excludeScope;rule.androidScope=true
