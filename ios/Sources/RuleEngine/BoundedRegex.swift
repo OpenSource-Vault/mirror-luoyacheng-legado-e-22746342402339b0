@@ -63,4 +63,46 @@ public enum BoundedRegex {
             i+=1
         }
     }
+    /// The pure replacement-only form of Legado's whole-content rule.
+    /// No selector, JS, unbounded regex, or allocation beyond the output budget.
+    public static func wholeContentRule(_ raw:String)throws->(pattern:String,replacement:String,firstOnly:Bool){
+        let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard rule.hasPrefix("##"),rule.utf8.count<=512 else{throw RuleError.unsupported("whole-content replacement")}
+        let firstOnly=rule.hasSuffix("###")
+        let body=firstOnly ? String(rule.dropLast(3)):rule
+        let pieces=body.components(separatedBy:"##")
+        guard (2...3).contains(pieces.count),pieces[0].isEmpty,!firstOnly || pieces.count==3 else{throw RuleError.unsupported("whole-content replacement")}
+        let groups=try validate(pieces[1])
+        let replacement=pieces.count==3 ? pieces[2]:""
+        try validateReplacement(replacement,groups:groups)
+        return (pieces[1],replacement,firstOnly)
+    }
+    public static func replaceWholeContent(_ input:String,rule:String)throws->String{
+        let spec=try wholeContentRule(rule)
+        guard input.utf8.count<=512*1024 else{throw RuleError.limitExceeded}
+        let regex=try NSRegularExpression(pattern:spec.pattern),ns=input as NSString
+        var output="",cursor=0,bytes=0,count=0
+        func append(_ value:String)throws{
+            let size=value.utf8.count
+            guard size<=512*1024-bytes else{throw RuleError.limitExceeded}
+            output+=value;bytes+=size
+        }
+        while cursor<ns.length{
+            try Task.checkCancellation()
+            guard let match=regex.firstMatch(in:input,options:[.withTransparentBounds,.withoutAnchoringBounds],range:NSRange(location:cursor,length:ns.length-cursor)) else{break}
+            let range=match.range
+            guard range.length>0,range.location>=cursor else{throw RuleError.unsupported("empty replacement match")}
+            let replacement=regex.replacementString(for:match,in:input,offset:0,template:spec.replacement)
+            if spec.firstOnly{return replacement}
+            count+=1
+            guard count<=32768 else{throw RuleError.limitExceeded}
+            try append(ns.substring(with:NSRange(location:cursor,length:range.location-cursor)))
+            try append(replacement)
+            cursor=NSMaxRange(range)
+        }
+        if spec.firstOnly{return ""}
+        try append(ns.substring(from:cursor))
+        return output
+    }
+
 }

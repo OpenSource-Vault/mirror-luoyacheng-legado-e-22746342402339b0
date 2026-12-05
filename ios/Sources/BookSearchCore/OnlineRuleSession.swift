@@ -63,13 +63,13 @@ public actor OnlineRuleSession {
     public static func validate(_ rule:String,list:Bool,permission:SearchPermission)throws{
         _=try stages(rule,list:list,permission:permission)
     }
-    public func strings(_ rule:String,in input:String,baseURL:URL?=nil,resolveURLs:Bool=false,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil)async throws->[String]{
-        try await evaluate(rule,in:input,list:false,baseURL:baseURL,resolveURLs:resolveURLs,key:key,page:page,book:book,chapter:chapter)
+    public func strings(_ rule:String,in input:String,baseURL:URL?=nil,resolveURLs:Bool=false,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,nextChapterURL:String?=nil)async throws->[String]{
+        try await evaluate(rule,in:input,list:false,baseURL:baseURL,resolveURLs:resolveURLs,key:key,page:page,book:book,chapter:chapter,nextChapterURL:nextChapterURL)
     }
     public func elements(_ rule:String,in input:String,baseURL:URL?=nil,key:String="",page:Int=1,book:[String:JSONValue]?=nil)async throws->[String]{
-        try await evaluate(rule,in:input,list:true,baseURL:baseURL,resolveURLs:false,key:key,page:page,book:book,chapter:nil)
+        try await evaluate(rule,in:input,list:true,baseURL:baseURL,resolveURLs:false,key:key,page:page,book:book,chapter:nil,nextChapterURL:nil)
     }
-    private func evaluate(_ rule:String,in input:String,list:Bool,baseURL:URL?,resolveURLs:Bool,key:String,page:Int,book:[String:JSONValue]?,chapter:[String:JSONValue]?)async throws->[String]{
+    private func evaluate(_ rule:String,in input:String,list:Bool,baseURL:URL?,resolveURLs:Bool,key:String,page:Int,book:[String:JSONValue]?,chapter:[String:JSONValue]?,nextChapterURL:String?)async throws->[String]{
         try Task.checkCancellation()
         guard !active else{throw SearchFailure.limit}
         active=true;defer{active=false}
@@ -116,7 +116,7 @@ public actor OnlineRuleSession {
                 }
                 value=list ? .array(output.map{.string($0)}):.string(output.joined(separator:"\n"))
             case .script(let script):
-                let context=SourceScriptContext(result:value,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:.string(input))
+                let context=SourceScriptContext(result:value,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:.string(input),nextChapterURL:nextChapterURL)
                 value=try await session.evaluate(script,context:context,library:library ?? "",limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
             }
             guard try encoder.encode(value).count<=512*1024,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}

@@ -3,6 +3,7 @@ import Foundation
 import SourceCore
 import SigmaCore
 import NetworkCore
+import RuleEngine
 
 /// Static, non-executing preflight. This is not a source health probe.
 public enum SourceCompatibilityAudit{
@@ -35,7 +36,7 @@ public enum SourceCompatibilityAudit{
                 ("ruleExplore",["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"],["bookList"]),
                 ("ruleBookInfo",["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],["init"]),
                 ("ruleToc",["chapterList","chapterName","chapterUrl","nextTocUrl","isVolume","isVip","isPay","updateTime"],["chapterList"]),
-                ("ruleContent",["content","nextContentUrl"],[])
+                ("ruleContent",["content","title","subContent","nextContentUrl"],[])
             ]
             if let origin{
                 let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true)
@@ -49,6 +50,18 @@ public enum SourceCompatibilityAudit{
                         }
                         do{try OnlineRuleSession.validate(rule,list:lists.contains(key),permission:grant)}
                         catch{rejected.append(group+"."+key)}
+                    }
+                }
+            }
+            if case .object(let content)=source.fields["ruleContent"]{
+                if let rule=content["replaceRegex"]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                    count+=1
+                    do{_=try BoundedRegex.wholeContentRule(rule)}
+                    catch{rejected.append("ruleContent.replaceRegex")}
+                }
+                for key in ["webJs","sourceRegex","imageDecode","payAction","callBackJs","contentBatch"]{
+                    if let rule=content[key]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                        rejected.append("ruleContent."+key)
                     }
                 }
             }

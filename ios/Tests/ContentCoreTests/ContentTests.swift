@@ -37,6 +37,13 @@ final class ContentTests:XCTestCase{
         XCTAssertThrowsError(try plan(chapterURL:"https://other.test/chapter"))
         XCTAssertThrowsError(try plan(paid:true))
     }
+    func testSourceWholeContentReplacement()throws{
+        let plan=try plan(rule:["content":"$.body","replaceRegex":"##段##节"])
+        let response=SourceResponse(data:Data(#"{"body":"第一段\n第二段"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try plan.parse(response).text,"第一节\n\n第二节")
+        XCTAssertThrowsError(try self.plan(rule:["content":"$.body","replaceRegex":"##(a+)+##x"]))
+        XCTAssertThrowsError(try self.plan(rule:["content":"$.body","replaceRegex":"@js:result"]))
+    }
     func testAuthorizedScriptContent()async throws{
         let rules=["content":"@js:JSON.parse(result).body","title":"@js:JSON.parse(result).title"]
         XCTAssertThrowsError(try plan(rule:rules))

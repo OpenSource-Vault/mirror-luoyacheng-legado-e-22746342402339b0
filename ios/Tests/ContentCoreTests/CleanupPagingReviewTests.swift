@@ -67,6 +67,27 @@ final class CleanupPagingReviewTests:XCTestCase {
         var prefs=CleanupPreferences();prefs.rules=[LiteralReplacement(name:"grow",pattern:"a",replacement:String(repeating:"b",count:4096))]
         XCTAssertThrowsError(try TextCleanup.apply(ChapterContent(title:"",text:String(repeating:"a",count:1000)),preferences:prefs,bookTitle:"",sourceName:""))
     }
+    func testWholeContentReplacementAfterMergeAndSharedPagination()async throws{
+        let (original,book,chapters,grant)=try setup()
+        var fields=original.fields
+        fields["ruleContent"] = .object([
+            "content":.string("@js:globalThis.link=JSON.parse(result).next; JSON.parse(result).body"),
+            "nextContentUrl":.string("@js:link"),
+            "title":.string("@js:page===1 ? '标题' : '后页'"),
+            "replaceRegex":.string("##段\\n\\n第##段连接第")
+        ])
+        let source=SourceDocument(kind:.book,fields:fields)
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:grant.grantingScript(true),knownChapters:chapters)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let fixture=PagingFixture(),cache=ChapterCache(folder:folder)
+        let value=try await ChapterLoader(transport:fixture,cache:cache).load(plan)
+        XCTAssertEqual(value.title,"标题")
+        XCTAssertEqual(value.text,"第一段连接第二段")
+        let cached=try await cache.read(plan.cacheKey)
+        XCTAssertEqual(cached,value)
+        let paths=await fixture.requests();XCTAssertEqual(paths,["/one","/two"])
+    }
     func testPagingStopsAtNextChapter()async throws{
         let (source,book,chapters,permission)=try setup()
         let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:permission,knownChapters:chapters)
