@@ -1,9 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import CryptoKit
 import SourceCore
 import SigmaCore
 import NetworkCore
 import RuleEngine
+
+/// Normalize after merging pages, keeping exact overlap deduplication but
+/// distinguishing entries with the same URL and different metadata.
+public enum ChapterIdentity {
+    public static func normalize(_ items:[ChapterRecord])throws->[ChapterRecord]{
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        var seen=Set<Data>(),rows:[(ChapterRecord,Data)]=[],counts:[String:Int]=[:]
+        for item in items{
+            try Task.checkCancellation()
+            var fields=item.fields
+            fields.removeValue(forKey:"index");fields.removeValue(forKey:"readerChapterKey")
+            let signature=try encoder.encode(fields)
+            if seen.insert(signature).inserted{
+                rows.append((item,signature));counts[item.requestURL,default:0]+=1
+            }
+        }
+        return rows.enumerated().map{index,row in
+            var fields=row.0.fields
+            fields.removeValue(forKey:"readerChapterKey")
+            if counts[row.0.requestURL,default:0]>1{
+                let digest=SHA256.hash(data:row.1).map{String(format:"%02x",$0)}.joined()
+                fields["readerChapterKey"] = .string("reader-chapter://sha256/"+digest)
+            }
+            fields["index"] = .integer(Int64(index))
+            return ChapterRecord(fields:fields)
+        }
+    }
+}
 
 public struct BookDetail:Sendable {
     public let book:LibraryRecord
@@ -126,7 +155,7 @@ public struct BookDetailPlan:Sendable {
         var nodes=try engine.elements(list,in:input)
         guard nodes.count<=1000 else{throw SearchFailure.limit}
         if reverse{nodes.reverse()}
-        var output:[ChapterRecord]=[],seen=Set<String>()
+        var output:[ChapterRecord]=[]
         for item in nodes {
             try Task.checkCancellation()
             guard item.utf8.count<=64*1024 else{throw SearchFailure.limit}
@@ -136,13 +165,13 @@ public struct BookDetailPlan:Sendable {
             }
             let title=try field("chapterName")
             guard !title.isEmpty,let address=try engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true).first,
-                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url),seen.insert(address).inserted else {continue}
+                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url) else {continue}
             func flag(_ key:String)throws->JSONValue { .bool(["true","1"].contains(try field(key).lowercased())) }
             output.append(ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(address),"title":.string(String(title.prefix(1024))),
                 "index":.integer(Int64(output.count)),"isVolume":try flag("isVolume"),"isVip":try flag("isVip"),"isPay":try flag("isPay")]))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
-        return output
+        return try ChapterIdentity.normalize(output)
     }
     public func parseTOCOnline(_ response:SourceResponse,book:LibraryRecord,transport:(any BookPageTransport)?=nil)async throws->[ChapterRecord] {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
@@ -152,7 +181,7 @@ public struct BookDetailPlan:Sendable {
         var nodes=try await engine.elements(list,in:input,baseURL:response.url,book:book.fields)
         guard nodes.count<=1000 else{throw SearchFailure.limit}
         if reverse{nodes.reverse()}
-        var output:[ChapterRecord]=[],seen=Set<String>()
+        var output:[ChapterRecord]=[]
         for item in nodes {
             try Task.checkCancellation()
             guard item.utf8.count<=64*1024 else{throw SearchFailure.limit}
@@ -162,13 +191,13 @@ public struct BookDetailPlan:Sendable {
             }
             let title=try await field("chapterName")
             guard !title.isEmpty,let address=try await engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true,book:book.fields).first,
-                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url),seen.insert(address).inserted else {continue}
+                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url) else {continue}
             func flag(_ key:String)async throws->JSONValue { .bool(["true","1"].contains(try await field(key).lowercased())) }
             output.append(ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(address),"title":.string(String(title.prefix(1024))),
                 "index":.integer(Int64(output.count)),"isVolume":try await flag("isVolume"),"isVip":try await flag("isVip"),"isPay":try await flag("isPay")]))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
-        return output
+        return try ChapterIdentity.normalize(output)
     }
     private static func canonical(_ url:URL)->URL{
         var parts=URLComponents(url:url,resolvingAgainstBaseURL:false);parts?.fragment=nil
@@ -205,11 +234,7 @@ public struct BookDetailPlan:Sendable {
             pages.append(parsed)
             guard let next=try await nextTOC(tocResponse,book:book,transport:transport) else{
                 if reverseTOC{pages.reverse()}
-                var seen=Set<String>(),chapters:[ChapterRecord]=[]
-                for item in pages.flatMap({$0}) where seen.insert(item.url).inserted{
-                    var fields=item.fields;fields["index"] = .integer(Int64(chapters.count))
-                    chapters.append(ChapterRecord(fields:fields))
-                }
+                let chapters=try ChapterIdentity.normalize(pages.flatMap{$0})
                 var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))
                 return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
             }

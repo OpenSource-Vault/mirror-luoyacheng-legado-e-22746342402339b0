@@ -111,19 +111,20 @@ public enum MainSourceEngine {
         guard let tocURL=address(fields["tocUrl"]?.string,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission}
         let value=try await execute("getChapters(book)",source:source,permission:permission,context:SourceScriptContext(book:fields,source:source.fields,baseURL:tocURL),transport:transport)
         guard case .array(let rows)=try normalized(value),rows.count<=5000 else{throw SearchFailure.invalidResponse}
-        var chapters:[ChapterRecord]=[],seen=Set<String>()
+        var chapters:[ChapterRecord]=[]
         for row in rows{
-            guard case .object(let v)=row,let title=v["title"]?.string,!title.isEmpty,let url=address(v["url"]?.string,base:tocURL,permission:permission),seen.insert(url.absoluteString).inserted else{continue}
+            guard case .object(let v)=row,let title=v["title"]?.string,!title.isEmpty,let url=address(v["url"]?.string,base:tocURL,permission:permission) else{continue}
             func flag(_ key:String)->JSONValue{.bool(v[key] == .bool(true) || v[key] == .integer(1) || v[key] == .string("true"))}
             chapters.append(ChapterRecord(fields:["title":.string(String(title.prefix(1024))),"url":.string(url.absoluteString),"bookUrl":.string(hit.bookURL.absoluteString),"index":.integer(Int64(chapters.count)),"isVolume":flag("isVolume"),"isVip":flag("isVip"),"isPay":flag("isPay")]))
         }
+        chapters=try ChapterIdentity.normalize(chapters)
         guard !chapters.isEmpty else{throw SearchFailure.invalidResponse}
         fields["totalChapterNum"] = .integer(Int64(chapters.count))
         return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
     }
     public static func content(source:SourceDocument,book:[String:JSONValue],chapter:ChapterRecord,nextChapterURL:String?,permission:SearchPermission,transport:any BookPageTransport)async throws->String{
         guard chapter.fields["isPay"] != .bool(true),chapter.fields["isVip"] != .bool(true),let raw=book["bookUrl"]?.string,raw==chapter.bookURL,book["origin"]?.string==source.url,
-              let url=URL(string:chapter.url),permission.origin.allows(url) else{throw SearchFailure.permission}
+              let url=URL(string:chapter.requestURL),permission.origin.allows(url) else{throw SearchFailure.permission}
         let result=try await execute("getContent(chapter,book,nextChapterUrl)",source:source,permission:permission,context:SourceScriptContext(book:book,chapter:chapter.fields,source:source.fields,baseURL:url,nextChapterURL:nextChapterURL),transport:transport)
         guard let text=result.string,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
         return text

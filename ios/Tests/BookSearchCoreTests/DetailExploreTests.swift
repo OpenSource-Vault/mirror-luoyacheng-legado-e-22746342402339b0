@@ -50,6 +50,25 @@ final class DetailExploreTests:XCTestCase {
         XCTAssertEqual(chapters.map(\.title),["一","二"])
         XCTAssertEqual(chapters.map(\.index),[0,1])
     }
+    func testRepeatedURLDistinctChapterIdentity()async throws{
+        let source=try source(),hit=try hit(source)
+        let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))
+        let book=try plan.parseInfo(response(plan.request.url,#"{"name":"书名","toc":"/toc"}"#))
+        let request=try plan.tocRequest(book)
+        let fixture=response(request.url,#"{"chapters":[{"name":"二","url":"/same"},{"name":"一","url":"/same"},{"name":"一","url":"/same"},{"name":"三","url":"/unique"}]}"#)
+        let chapters=try plan.parseTOC(fixture,book:book)
+        XCTAssertEqual(chapters.map(\.title),["三","一","二"])
+        XCTAssertEqual(Set(chapters.map(\.url)).count,3)
+        XCTAssertEqual(chapters[0].url,chapters[0].requestURL)
+        XCTAssertEqual(chapters[1].requestURL,chapters[2].requestURL)
+        XCTAssertTrue(chapters[1].url.hasPrefix("reader-chapter://sha256/"))
+        XCTAssertEqual(chapters[1].fields["url"]?.string,chapters[1].requestURL)
+        let online=try await plan.parseTOCOnline(fixture,book:book)
+        XCTAssertEqual(online,chapters)
+        let reversed=try ChapterIdentity.normalize(Array(chapters.reversed()))
+        XCTAssertEqual(Set(reversed.map(\.url)),Set(chapters.map(\.url)))
+        XCTAssertEqual(try ChapterIdentity.normalize(chapters+chapters),chapters)
+    }
     func testRejectCrossOriginAndDynamicTOC()throws{
         let source=try source(),hit=try hit(source)
         let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))

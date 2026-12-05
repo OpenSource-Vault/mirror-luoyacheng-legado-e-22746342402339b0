@@ -16,7 +16,7 @@ public struct AudioPlan:Sendable{
         guard source.kind == .book,source.enabled,source.bookType == .audio,book.isAudio,
               book.origin==source.url,chapter.bookURL==book.id,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
-              let url=URL(string:chapter.url) else{throw SearchFailure.unsupported}
+              let url=URL(string:chapter.requestURL) else{throw SearchFailure.unsupported}
         let rules:[String:JSONValue]
         if case .object(let fields)=source.fields["ruleContent"]{rules=fields}else{rules=[:]}
         for key in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs","subContent"]{

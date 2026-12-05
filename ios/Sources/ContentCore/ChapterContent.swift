@@ -32,8 +32,8 @@ public struct ChapterContentPlan:Sendable {
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,knownChapters:[ChapterRecord]?=nil)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text,
               book.isTextBook,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
-              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
-              let url=URL(string:chapter.url) else{throw SearchFailure.unsupported}
+              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
+              let url=URL(string:chapter.requestURL) else{throw SearchFailure.unsupported}
         let isMain=MainSourceEngine.isMain(source)
         let rules:[String:JSONValue]
         if isMain{guard permission.allowScript else{throw SearchFailure.permission};rules=["content":.string("text")]}else{guard case .object(let fields)=source.fields["ruleContent"] else{throw SearchFailure.unsupported};rules=fields}
@@ -54,7 +54,7 @@ public struct ChapterContentPlan:Sendable {
             try OnlineRuleSession.validate(raw,list:false,permission:permission);return raw
         }
         self.source=source;self.chapter=chapter;self.permission=permission;self.content=content;self.bookFields=book.fields
-        nextChapterURL=knownChapters?.first(where:{$0.bookURL==book.id && $0.index==chapter.index+1})?.url
+        nextChapterURL=knownChapters?.first(where:{$0.bookURL==book.id && $0.index==chapter.index+1})?.requestURL
         title=try optional("title");subContent=try optional("subContent")
         nextRule=try optional("nextContentUrl")
         if let raw=rules["replaceRegex"]?.string,!raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
@@ -64,7 +64,7 @@ public struct ChapterContentPlan:Sendable {
         if nextRule != nil {
             guard let knownChapters,knownChapters.contains(where:{$0==chapter}),
                   knownChapters.allSatisfy({$0.bookURL==book.id}) else {throw SearchFailure.unsupported}
-            boundaries=Set(knownChapters.filter{$0.url != chapter.url}.compactMap{URL(string:$0.url)}.map(Self.canonical))
+            boundaries=Set(knownChapters.filter{$0.requestURL != chapter.requestURL}.compactMap{URL(string:$0.requestURL)}.map(Self.canonical))
         }else{boundaries=[]}
         request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
         // Include the complete definition and book/chapter identity to avoid stale

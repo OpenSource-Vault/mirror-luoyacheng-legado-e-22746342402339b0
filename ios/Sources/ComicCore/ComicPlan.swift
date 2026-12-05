@@ -19,7 +19,7 @@ public struct ComicPlan:Sendable{
         guard source.kind == .book,source.enabled,source.bookType == .image,book.isComic,
               book.origin==source.url,chapter.bookURL==book.id,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
-              let url=URL(string:chapter.url),case .object(let rules)=source.fields["ruleContent"],
+              let url=URL(string:chapter.requestURL),case .object(let rules)=source.fields["ruleContent"],
               let rule=rules["content"]?.string else{throw SearchFailure.unsupported}
         for key in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs","subContent"]{
             if let value=rules[key],value != .null,value != .string(""){throw SearchFailure.unsupported}

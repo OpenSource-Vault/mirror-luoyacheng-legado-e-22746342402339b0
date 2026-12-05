@@ -18,7 +18,15 @@ public struct LibraryRecord: Codable, Equatable, Sendable, Identifiable {
 public struct ChapterRecord: Codable, Equatable, Sendable {
     public let fields: [String: JSONValue]
     public var bookURL: String { fields["bookUrl"]?.string ?? "" }
-    public var url: String { fields["url"]?.string ?? "" }
+    /// Network/script-facing URL, unchanged in the Android exchange fields.
+    public var requestURL: String { fields["url"]?.string ?? "" }
+    /// Local chapter key. Normal chapters retain the legacy URL key. Only
+    /// distinguishable same-address entries receive a generated local key.
+    public var url: String {
+        if let key=fields["readerChapterKey"]?.string,key.hasPrefix("reader-chapter://sha256/"),
+           key.utf8.count==88,key.dropFirst(24).utf8.allSatisfy({(48...57).contains($0) || (97...102).contains($0)}){return key}
+        return requestURL
+    }
     public var title: String { fields["title"]?.string ?? "" }
     public var index: Int { fields["index"]?.int ?? 0 }
     public init(fields: [String: JSONValue]) { self.fields = fields }

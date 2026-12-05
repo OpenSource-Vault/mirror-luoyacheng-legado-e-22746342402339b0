@@ -48,7 +48,7 @@ public struct BatchChapterLoader:Sendable{
         for chapter in chapters{
             guard chapter.bookURL==book.id,chapter.index>=0,chapter.fields["isVip"] != .bool(true),
                   chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
-                  let url=URL(string:chapter.url),permission.origin.allows(url) else{throw SearchFailure.permission}
+                  let url=URL(string:chapter.requestURL),permission.origin.allows(url) else{throw SearchFailure.permission}
         }
         for field in ["webJs","sourceRegex","imageDecode","payAction","callBackJs"]{
             if let value=rules[field],value != .null,value != .string(""){throw SearchFailure.unsupported}
@@ -125,9 +125,9 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
             if let identifier=args[0].string{
                 guard !identifier.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
                       let url=URL(string:identifier.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:base)?.absoluteURL,origin.allows(url) else{throw SearchFailure.permission}
-                matches=chapters.filter{$0.url==url.absoluteString || $0.url==identifier}
+                matches=chapters.filter{$0.requestURL==url.absoluteString || $0.requestURL==identifier}
             }else if case .object(let fields)=args[0],let index=fields["index"]?.int,let url=fields["url"]?.string{
-                matches=chapters.filter{$0.index==index && $0.url==url}
+                matches=chapters.filter{$0.index==index && $0.requestURL==url}
             }else{throw SearchFailure.permission}
             guard matches.count==1,let chapter=matches.first else{throw SearchFailure.permission}
             var text=PlainChapterText.normalize(raw)

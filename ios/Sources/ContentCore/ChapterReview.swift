@@ -16,14 +16,14 @@ public struct ChapterReviewPlan:Sendable {
     public init(source:SourceDocument,chapter:ChapterRecord,permission:SearchPermission,paragraphIndex:Int?=nil)throws{
         guard source.kind == .book,source.enabled,source.bookType == .text,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
-              let chapterURL=URL(string:chapter.url),permission.origin.allows(chapterURL),
+              let chapterURL=URL(string:chapter.requestURL),permission.origin.allows(chapterURL),
               case .object(let fields)=source.fields["ruleReview"],let template=fields["reviewUrl"]?.string,
               let content=fields["contentRule"]?.string,
               template.utf8.count<=8192,template.contains("{{chapterUrl}}"),
               !template.contains(","),!template.contains("<"),!template.lowercased().contains("@js:") else{throw SearchFailure.unsupported}
         try OnlineSelector.validate(content,list:false)
         let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-        guard let encoded=chapter.url.addingPercentEncoding(withAllowedCharacters:allowed) else{throw SearchFailure.unsupported}
+        guard let encoded=chapter.requestURL.addingPercentEncoding(withAllowedCharacters:allowed) else{throw SearchFailure.unsupported}
         var raw=template.replacingOccurrences(of:"{{chapterUrl}}",with:encoded)
         if raw.contains("{{paragraphIndex}}"){
             guard let paragraphIndex,(0..<10000).contains(paragraphIndex) else{throw SearchFailure.unsupported}
