@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import SourceCore
+import SigmaCore
+import NetworkCore
+
+/// Static, non-executing preflight. This is not a source health probe.
+public enum SourceCompatibilityAudit{
+    public struct Report:Identifiable,Sendable,Equatable{
+        public let id:String
+        public let name:String
+        public let enabled:Bool
+        public let findings:[String]
+        public let ruleCount:Int
+        public let rejectedRules:[String]
+        public var needsReview:Bool{!findings.isEmpty || !rejectedRules.isEmpty}
+    }
+    public static func scan(_ sources:[SourceDocument])throws->[Report]{
+        guard sources.count<=10000 else{throw SearchFailure.limit}
+        return try sources.filter{$0.kind == .book}.map{source in
+            try Task.checkCancellation()
+            var findings:[String]=[],rejected:[String]=[],count=0
+            let origin=URL(string:source.url).flatMap{HTTPSOrigin($0)}
+            if origin==nil{findings.append("非受支持 HTTPS 来源或非URL标识")}
+            if source.bookType != .text{findings.append("非文本类型，另行功能验收")}
+            if MainSourceEngine.isMain(source){findings.append("独立 mainJs，需要脚本授权与实测")}
+            if !(source.fields["loginUrl"]?.string ?? "").isEmpty || !(source.fields["loginUi"]?.string ?? "").isEmpty{findings.append("含登录配置")}
+            if let header=source.fields["header"]?.string,OnlineRuleSession.isScript(header){findings.append("动态请求头")}
+            if let lib=source.fields["jsLib"]?.string,!lib.isEmpty{
+                if lib.utf8.count>256*1024{findings.append("内联库超过256 KiB")}
+                if (URL(string:lib)?.host != nil && URL(string:lib)?.scheme != nil) || (lib.trimmingCharacters(in:.whitespacesAndNewlines).hasPrefix("{") && (try? JSONDecoder().decode([String:String].self,from:Data(lib.utf8))) != nil){findings.append("远程JS依赖，需要独立授权")}
+            }
+            let groups:[(String,Set<String>,Set<String>)]=[
+                ("ruleSearch",["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"],["bookList"]),
+                ("ruleExplore",["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"],["bookList"]),
+                ("ruleBookInfo",["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],["init"]),
+                ("ruleToc",["chapterList","chapterName","chapterUrl","nextTocUrl","isVolume","isVip","isPay","updateTime"],["chapterList"]),
+                ("ruleContent",["content","nextContentUrl"],[])
+            ]
+            if let origin{
+                let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true)
+                for (group,fields,lists) in groups{
+                    guard case .object(let values)=source.fields[group] else{continue}
+                    for key in fields.sorted(){
+                        guard let rule=values[key]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{continue}
+                        count+=1
+                        if rule.lowercased().contains("@js:") || rule.lowercased().contains("<js>"){
+                            if !findings.contains("包含JS规则（不执行）"){findings.append("包含JS规则（不执行）")}
+                        }
+                        do{try OnlineRuleSession.validate(rule,list:lists.contains(key),permission:grant)}
+                        catch{rejected.append(group+"."+key)}
+                    }
+                }
+            }
+            return Report(id:source.id,name:source.name,enabled:source.enabled,findings:findings,ruleCount:count,rejectedRules:rejected)
+        }
+    }
+}

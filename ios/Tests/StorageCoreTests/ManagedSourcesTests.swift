@@ -11,6 +11,19 @@ final class ManagedSourcesTests:XCTestCase {
         try body(SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite")))
     }
     private func decode(_ value:String)throws->[SourceDocument]{try SourceCodec.decode(Data(value.utf8))}
+    func testLargeCollectionRoundTrip()throws{
+        try withStore{store in
+            let records=(0..<464).map{index in
+                SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://fixture.test/source/\(index)"),"bookSourceName":.string("合成书源 \(index)"),"bookSourceType":.integer(Int64(index%5)),"future":.object(["data":.string(String(repeating:"x",count:index<5 ? 250*1024:12*1024))])])
+            }
+            let data=try SourceCodec.encode(records)
+            XCTAssertGreaterThan(data.count,6*1024*1024)
+            let imported=try store.importManaged(SourceCodec.decode(data),mode:.keepExisting)
+            XCTAssertEqual(imported.inserted,464)
+            XCTAssertEqual(try store.load(),records)
+            XCTAssertEqual(try SourceCodec.decode(SourceCodec.encode(store.load())),records)
+        }
+    }
     func testImportConflictModes()throws{
         try withStore{store in
             let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)

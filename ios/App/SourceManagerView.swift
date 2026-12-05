@@ -109,6 +109,7 @@ struct SourceJSONFile:FileDocument {
                     Spacer()
                     Button("扫码",systemImage:"qrcode"){qrImport=true}
                 }.buttonStyle(.borderless)
+                if kind == .book{NavigationLink("书源兼容性检查（离线）"){SourceCompatibilityView(sources:kindRecords)}}
             }
     }
     @ViewBuilder private var filterSection:some View {
