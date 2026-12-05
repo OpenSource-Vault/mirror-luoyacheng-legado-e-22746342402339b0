@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
-  "baseIOSCommit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+  "baseIOSCommit": "10cc8b9e547a7e892c2a591da00573c225d7001e",
   "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
   "entries": [
     {
@@ -21,10 +21,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -45,10 +50,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -289,10 +299,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -401,10 +416,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -633,10 +653,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -868,10 +893,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -1307,10 +1337,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -1347,10 +1382,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },
@@ -1641,10 +1681,15 @@
       "iosExecution": "not-run",
       "authorizationVerification": {
         "status": "pending-ios-ci",
-        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "priorEvidence": {
+          "run": 47557342990,
+          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+        },
+        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
         "tests": [
-          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
-          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+          "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
+          "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
+          "LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests"
         ]
       }
     },

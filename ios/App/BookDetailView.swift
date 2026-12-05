@@ -104,7 +104,9 @@ import UniformTypeIdentifiers
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScript && allowScriptNetwork,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil)
+        let network=allowScript && allowScriptNetwork
+        let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network,allowLogin:allowLogin)
+        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
     }
     private func load(allowScript:Bool=false){
         work=Task { @MainActor in

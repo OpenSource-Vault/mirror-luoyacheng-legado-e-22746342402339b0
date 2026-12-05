@@ -22,10 +22,12 @@ public struct LoginPolicy:Sendable {
     public let origin:HTTPSOrigin
     public let loginURL:URL
     public let rate:RatePolicy?
-    public init(sourceID:String,sourceURL:URL,loginURL:URL,rate:RatePolicy?=nil)throws {
+    public let authorization:SourceAuthorizationLease?
+    public init(sourceID:String,sourceURL:URL,loginURL:URL,rate:RatePolicy?=nil,authorization:SourceAuthorizationLease?=nil)throws {
         guard !sourceID.isEmpty,sourceID.utf8.count<=8192,!sourceID.contains("\0"),
               let origin=HTTPSOrigin(sourceURL),origin.allows(loginURL) else { throw WebLoginError.denied }
-        self.sourceID=sourceID;self.origin=origin;self.loginURL=loginURL;self.rate=rate ?? RatePolicy(rule:"2/1000")
+        self.sourceID=sourceID;self.origin=origin;self.loginURL=loginURL;self.rate=rate ?? RatePolicy(rule:"2/1000");self.authorization=authorization
+        guard isAuthorized else{throw WebLoginError.denied}
     }
     public init(source:SourceDocument)throws {
         guard let base=URL(string:source.url),let raw=source.fields["loginUrl"]?.string,
@@ -43,10 +45,19 @@ public struct LoginPolicy:Sendable {
         _=try LoginFormContract.library(source)
         return try LoginPolicy(sourceID:source.id,sourceURL:base,loginURL:base,rate:RatePolicy(rule:source.fields["concurrentRate"]?.string))
     }
+    public var isAuthorized:Bool{
+        authorization.map{$0.sourceKey==sourceID && $0.allows(SourceRequest(url:loginURL),capability:.login)} ?? true
+    }
+    public func withAuthorization(_ lease:SourceAuthorizationLease?)throws->LoginPolicy{
+        try LoginPolicy(sourceID:sourceID,sourceURL:loginURL,loginURL:loginURL,rate:rate,authorization:lease ?? authorization)
+    }
+    public func allows(_ request:SourceRequest)->Bool{
+        isAuthorized && origin.allows(request.url) && (authorization?.allows(request,capability:.login) ?? true)
+    }
     public var vaultID:String { "web-login:\(sourceID.utf8.count):\(sourceID):\(origin.host)" }
     /// Top-level and frame navigations must remain on the approved origin.
     public func permits(_ url:URL?,hasTargetFrame:Bool)->Bool {
-        guard hasTargetFrame,let url else { return false }
+        guard isAuthorized,hasTargetFrame,let url else { return false }
         return origin.allows(url)
     }
     /// Defense in depth for WebKit resource loads, not a general network firewall.
@@ -59,6 +70,7 @@ public struct LoginPolicy:Sendable {
         return String(decoding:try JSONEncoder().encode(rules),as:UTF8.self)
     }
     public func validatedCookies(_ cookies:[HTTPCookie])throws->[HTTPCookie] {
+        guard isAuthorized else{throw WebLoginError.denied}
         let filtered=origin.filtered(cookies)
         guard filtered.count<=128,
               filtered.reduce(0,{$0+$1.name.utf8.count+$1.value.utf8.count+$1.path.utf8.count})<=128*1024 else { throw WebLoginError.cookieQuota }

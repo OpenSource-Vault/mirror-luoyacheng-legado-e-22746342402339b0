@@ -77,6 +77,24 @@ final class LoginTests:XCTestCase {
         let removed=try await fresh.hasManualCredential(for:p)
         XCTAssertFalse(removed)
     }
+    func testRevokedLoginLeaseRejectsCookiesAndRequests()async throws{
+        let vault=MemoryVault(),store=SourceAuthorizationStore()
+        let registry=LoginRegistry(vault:vault,protocolClasses:[CredentialHTTPFixture.self],authorizationStore:store)
+        let original=try policy(),authorized=try registry.authorize(original)
+        try await registry.save([try cookie("session")],for:authorized,persist:true)
+        let values=try await registry.cookies(for:authorized)
+        XCTAssertEqual(values.map(\.name),["session"])
+        try store.revoke(sourceKey:original.sourceID)
+        XCTAssertFalse(authorized.permits(base,hasTargetFrame:true))
+        do{_=try await registry.cookies(for:authorized);XCTFail("revoked cookies")}catch WebLoginError.denied{}
+        do{_=try await registry.performAuthenticated(SourceRequest(url:base),for:authorized);XCTFail("revoked request")}catch WebLoginError.denied{}
+        let fresh=try registry.authorize(original)
+        let afterRevocation=try await registry.cookies(for:fresh)
+        XCTAssertTrue(afterRevocation.isEmpty)
+        XCTAssertNil(try vault.load(sourceID:original.vaultID))
+        try await registry.clear(original)
+        XCTAssertNil(try vault.load(sourceID:original.vaultID))
+    }
     func testOriginBoundary() throws {
         let policy=try policy()
         XCTAssertTrue(policy.permits(URL(string:"https://books.example.test:443/path"),hasTargetFrame:true))

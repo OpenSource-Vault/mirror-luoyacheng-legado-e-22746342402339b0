@@ -30,8 +30,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore
     }
     /// Only call at an explicit host/user confirmation boundary.
-    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false)throws->SourceAuthorizationLease{
-        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin)
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose)
     }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
@@ -48,12 +48,14 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         return try await bounded(request,source:source,permission:permission,limit:24*1024*1024)
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
+        guard source.id==permission.sourceID,permission.authorization.map({$0.isIssued(by:authorizationStore)}) ?? true else{throw SearchFailure.permission}
         let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
                   policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}
             if LoginResponseCheck.script(source) != nil,!permission.allowScript{throw SearchFailure.permission}
-            let response=try await loginRegistry.performAuthenticated(request,for:policy,responseLimit:limit)
+            let loginPolicy=try policy.withAuthorization(permission.authorization)
+            let response=try await loginRegistry.performAuthenticated(request,for:loginPolicy,responseLimit:limit)
             guard permission.allows(request) else{throw SearchFailure.permission}
             try await LoginResponseCheck.verify(response,source:source,permission:permission)
             guard permission.allows(request) else{throw SearchFailure.permission}

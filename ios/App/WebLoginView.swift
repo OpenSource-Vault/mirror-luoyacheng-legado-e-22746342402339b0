@@ -19,8 +19,10 @@ import WebLoginCore
                         Text("仅在你确认这是可信书源时打开。登录在独立网页中进行，不自动填写密码，不执行导入脚本。跨站登录、第三方资源可能被阻止。").font(.footnote)
                         Toggle("我确认此网站可信",isOn:$approved)
                         Button("打开独立登录网页") {
-                            let next=WebLoginSession(policy:policy,registry:registry)
-                            session=next
+                            do{
+                                let approvedPolicy=try registry.authorize(policy)
+                                session=WebLoginSession(policy:approvedPolicy,registry:registry)
+                            }catch{error="授权失败"}
                         }.disabled(!approved || busy)
                     }
                     Section {

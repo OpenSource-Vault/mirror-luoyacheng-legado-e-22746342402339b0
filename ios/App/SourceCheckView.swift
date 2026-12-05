@@ -72,8 +72,10 @@ import StorageCore
                 guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{
                     reports.append(source.name+"：不符合 HTTPS 要求");completed+=1;continue
                 }
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && ((try? LoginPolicy.session(for:source)) != nil),allowScriptNetwork:network)
                 do{
+                    let authenticated=login && ((try? LoginPolicy.session(for:source)) != nil)
+                    let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:authenticated)
+                    let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:authenticated,allowScriptNetwork:network,authorization:lease)
                     let client=transport
                     let probe:(@Sendable (BookDetail,SearchPermission)async throws->Bool?)?
                     if content{

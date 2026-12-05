@@ -104,7 +104,8 @@ import WebLoginCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network),allowScript:true,transport:network ? transport:nil)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network)
+                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network,authorization:lease),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
                 guard selected==source else{return}
                 dynamic=values;message="\(values.count) 个分类"
@@ -206,7 +207,8 @@ import WebLoginCore
             defer{work=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login)
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
                 let result:[SearchHit]
                 if MainSourceEngine.isMain(source){
                     result=try await MainSourceEngine.search(source:source,keyword:"",page:current,permission:permission.grantingScript(true),category:category,transport:transport)

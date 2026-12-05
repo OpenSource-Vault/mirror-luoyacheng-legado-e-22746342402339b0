@@ -38,3 +38,17 @@
 | C19 | 登录与撤销未统一 | 尚未迁移登录 registry、WebView 和 Cookie 清理。 |
 
 CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation、HTTPResponseTests.testAuthorizationCheckpointsRejectResponse。没有 Android 差分，不提升 parity-tested；不扩大 HTTP/跨域/内网授权，不发 IPA。旧 API（nil lease）仍为明确阻塞，不能宣称全入口强制授权。
+
+## 第三十一批第二部分：交互入口与登录授权候选
+
+- C18：ReaderApp 搜索与登录 registry 共用内存 store。用户确认的搜索、详情/封面、发现、检测和手动网页登录签发 30 分钟租约；后台刷新、正文、RSS、媒体、脚本登录与其它旧入口仍需迁移。重复签发会失效同源旧代际，可能干扰并行合法任务，待采用按操作租约与源级撤销代际分离。
+- C19：LoginPolicy 保留 lease，认证传输在凭证注入前及 HTTP 检查点复查，Cookie 读取/保存及 WebView 初始化和导航检查；明确清除先撤销再清理 Cookie。直接 store.revoke 不会自动清除已有 jar；繁忙时清理可能失败，WebKit 子资源与脚本登录仍未闭环；不能标已完成。
+- 新回归 LoginTests.testRevokedLoginLeaseRejectsCookiesAndRequests。候选未编译验收。维持旧 nil lease API，仍有旁路，必须在全迁移后移除。
+- 设计复盘：局部合成用例和构建不能证明原版等效；需要固定原版执行向量、按书源导入→搜索→详情→目录→正文的端到端场景验收；安全限制与原版不兼容处独立标注，不能把有意限制当移植完成。逐步拆除旧授权入口后再集中推进 Jsoup、AnalyzeUrl、变量作用域；不发行 IPA。
+
+## E1 收口：撤销代际与操作租约
+
+- 原因：原 grant 每次替换 UUID，合法搜索、详情、登录彼此撤销；改为 UInt64 源级代际与独立 operationID、expiresAt、purpose、最小权限快照。同源同域签发不旋转代际，revoke 或有效域变更旋转；持久记录不能凭空签发操作。新测试覆盖并行、过期、撤销、域变更。
+- C18/C19：纳入候选 4b1768a 的确认入口；脚本登录也接入租约，POST 在启动确认时固定；登录 Cookie/手动凭据在新代际首次使用前清除，拒绝非同一 store 签发的租约。直接 revoke 后旧租约立即不能读取/发请求，物理 Cookie 清理仍是下次使用或显式 clear 时进行，不是即时同步清除。
+- **有意限制**：默认禁止 HTTP/跨域/IP 字面量和任意 Java 类加载；HTTPS 域校验并非 DNS/IP 防火墙。
+- **未移植/未闭环**：旧 nil lease 入口、后台阅读/RSS/媒体等全入口接线、全局额度、即时 Cookie 清理、WebKit 子资源撤销、在途取消、持久授权迁移、Jsoup/AnalyzeUrl/DOM。尚未进行真实 Android/iOS E2E；此提交仅基础设施，无 E2E。

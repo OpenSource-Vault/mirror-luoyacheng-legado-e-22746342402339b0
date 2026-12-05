@@ -35,10 +35,10 @@ public actor ScriptLoginSession{
     private var active=false
     private var closed=false
     private var remainingActions=20
-    public init(source:SourceDocument)throws{
+    public init(source:SourceDocument,authorization:SourceAuthorizationLease?=nil)throws{
         guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
         self.v2=LoginFormContract.isV2(source)
-        let policy=try LoginPolicy.session(for:source)
+        let policy=try LoginPolicy.session(for:source).withAuthorization(authorization)
         self.policy=policy;self.source=source;self.program=try LoginFormContract.library(source)
         self.client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:1,maxBytes:256*1024,loginOrigin:policy.origin)
     }
@@ -51,6 +51,7 @@ public actor ScriptLoginSession{
     }
     // Pure rendering: no host network calls and no previous login credentials.
     public func start()async throws->[LoginFormRow]{
+        guard policy.isAuthorized else{throw WebLoginError.denied}
         guard !active,!closed,rows.isEmpty,!pending else{throw WebLoginError.notReady}
         active=true;defer{active=false}
         let result=try await render(state)
@@ -65,6 +66,7 @@ public actor ScriptLoginSession{
         return try LoginFormContract.rows(value,v2:true)
     }
     public func perform(action:String,form:[String:String],allowPOST:Bool=false)async throws->ScriptLoginResult{
+        guard policy.isAuthorized else{throw WebLoginError.denied}
         guard !active,!closed,!pending,remainingActions>0,
               let row=rows.first(where:{$0.action==action && ($0.kind=="button" || $0.kind=="toggle")}),
               (cooldowns[action] ?? .distantPast)<=Date() else{throw WebLoginError.notReady}
@@ -77,7 +79,10 @@ public actor ScriptLoginSession{
             if field.kind=="toggle",value != "true",value != "false"{throw LoginFormError.invalid}
         }
         active=true;defer{active=false};remainingActions-=1
-        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[policy.loginURL],allowPOST:allowPOST,maxRequests:6),transport:SourceHTTPTransport(client:client),baseURL:policy.loginURL)
+        let transport:SourceHTTPTransport
+        if let lease=policy.authorization{transport=SourceHTTPTransport(client:client,authorization:lease)}
+        else{transport=SourceHTTPTransport(client:client)}
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[policy.loginURL],allowPOST:allowPOST,maxRequests:6,authorization:policy.authorization,capability:.login),transport:transport,baseURL:policy.loginURL)
         let input:JSONValue = .object(["action":.string(action),"state":.object(state),"form":.object(form.mapValues{.string($0)})])
         do{
             let command:LoginFormCommand
@@ -105,6 +110,7 @@ public actor ScriptLoginSession{
                 next=try await render(newState)
             }
             try Task.checkCancellation()
+            guard policy.isAuthorized else{throw WebLoginError.denied}
             if let newState=command.state{state=newState}
             if command.errors.isEmpty,let seconds=row.countdown,seconds>0{cooldowns[action]=Date().addingTimeInterval(Double(seconds))}
             pending=candidate
@@ -120,6 +126,7 @@ public actor ScriptLoginSession{
         }
     }
     public func commit(to registry:LoginRegistry,persist:Bool)async throws{
+        guard policy.isAuthorized else{throw WebLoginError.denied}
         guard pending,!active,!closed else{throw WebLoginError.notReady}
         active=true;defer{active=false}
         let current=try await client.loginCookies()

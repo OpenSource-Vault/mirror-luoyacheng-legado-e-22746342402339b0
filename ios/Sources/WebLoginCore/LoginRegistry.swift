@@ -10,8 +10,15 @@ public actor LoginRegistry {
     private var busy:Set<String>=[]
     private var manual:[String:LoginCredential]=[:]
     private var loadedCredentials=Set<String>()
+    private var cookieGeneration:[String:UInt64]=[:]
     private let protocolClasses:[AnyClass]?
-    public init(vault:any CookieVault,protocolClasses:[AnyClass]?=nil) { self.vault=vault;self.protocolClasses=protocolClasses }
+    public nonisolated let authorizationStore:SourceAuthorizationStore
+    public init(vault:any CookieVault,protocolClasses:[AnyClass]?=nil,authorizationStore:SourceAuthorizationStore=SourceAuthorizationStore()) { self.vault=vault;self.protocolClasses=protocolClasses;self.authorizationStore=authorizationStore }
+    /// Call only at an explicit user confirmation boundary.
+    public nonisolated func authorize(_ policy:LoginPolicy,allowPOST:Bool=false)throws->LoginPolicy{
+        let lease=try authorizationStore.grant(sourceKey:policy.sourceID,origin:policy.origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowLogin:true,purpose:.login)
+        return try policy.withAuthorization(lease)
+    }
     private func credentialID(_ policy:LoginPolicy)->String{"manual-credential:"+policy.vaultID}
     private func credential(_ policy:LoginPolicy)throws->LoginCredential?{
         let id=policy.vaultID
@@ -41,22 +48,39 @@ public actor LoginRegistry {
         manual.removeValue(forKey:id);loadedCredentials.insert(id)
     }
     public func client(for policy:LoginPolicy) async throws->SourceHTTPClient {
+        guard policy.isAuthorized,policy.authorization.map({$0.isIssued(by:authorizationStore)}) ?? true else{throw WebLoginError.denied}
         let id=policy.vaultID
         guard !busy.contains(id) else { throw WebLoginError.notReady }
-        if let client=clients[id] { return client }
         busy.insert(id);defer{busy.remove(id)}
+        if let lease=policy.authorization{
+            let generation=lease.generationAtIssue
+            // No previous-generation cookie or credential may be injected into
+            // a new epoch. Clear lazily before first use, including after a
+            // direct source-wide revoke without a registry.clear call.
+            if cookieGeneration[id] != generation && (cookieGeneration[id] != nil || generation>0){
+                if let old=clients[id]{try await old.clearCookies()}
+                try vault.remove(sourceID:id)
+                try vault.remove(sourceID:credentialID(policy))
+                manual.removeValue(forKey:id);loadedCredentials.insert(id)
+                clients.removeValue(forKey:id)
+            }
+            guard policy.isAuthorized else{throw WebLoginError.denied}
+            cookieGeneration[id]=generation
+        }
+        if let client=clients[id] { return client }
         let client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:2,maxBytes:512*1024,protocolClasses:protocolClasses,loginOrigin:policy.origin)
         if let data=try vault.load(sourceID:id) {
             guard data.count<=256*1024 else { throw WebLoginError.cookieQuota }
             try await client.replaceLoginCookies(policy.validatedCookies(CookieSnapshot.decode(data)))
         }
+        guard policy.isAuthorized else{try? await client.clearCookies();throw WebLoginError.denied}
         clients[id]=client
         return client
     }
     /// Serialize explicitly authorized page requests against logout and cookie replacement.
     /// Require a nonempty existing session; do not send an anonymous fallback.
     public func performAuthenticated(_ request:SourceRequest,for policy:LoginPolicy,responseLimit:Int=256*1024)async throws->SourceResponse{
-        guard policy.origin.allows(request.url) else{throw WebLoginError.denied}
+        guard policy.allows(request) else{throw WebLoginError.denied}
         let client=try await client(for:policy),id=policy.vaultID
         guard !busy.contains(id) else{throw WebLoginError.notReady}
         busy.insert(id);defer{busy.remove(id)}
@@ -64,13 +88,18 @@ public actor LoginRegistry {
         let cookies=try await client.loginCookies()
         guard item != nil || !cookies.isEmpty else{throw WebLoginError.notReady}
         guard !request.headers.keys.contains(where:{["authorization","x-api-key","cookie","proxy-authorization"].contains($0.lowercased())}) else{throw WebLoginError.denied}
+        guard policy.allows(request) else{throw WebLoginError.denied}
         let prepared=try item?.apply(to:request,policy:policy) ?? request
         try Task.checkCancellation()
-        return try await client.perform(prepared,responseLimit:responseLimit)
+        let response=try await client.perform(prepared,responseLimit:responseLimit,authorizationCheck:{policy.allows(request)})
+        guard policy.allows(request) else{throw WebLoginError.denied}
+        return response
     }
     public func cookies(for policy:LoginPolicy) async throws->[HTTPCookie] {
         let client=try await client(for:policy)
-        return try await client.loginCookies()
+        let values=try await client.loginCookies()
+        guard policy.isAuthorized else{throw WebLoginError.denied}
+        return values
     }
     /// No automatic verification of login success: the user confirms the website state.
     public func save(_ cookies:[HTTPCookie],for policy:LoginPolicy,persist:Bool) async throws {
@@ -84,6 +113,7 @@ public actor LoginRegistry {
         guard data.count<=256*1024 else { throw WebLoginError.cookieQuota }
         try await client.replaceLoginCookies(filtered)
         do {
+            guard policy.isAuthorized else{throw WebLoginError.denied}
             if persist { try vault.save(data,sourceID:id) }
             else { try vault.remove(sourceID:id) }
         } catch {
@@ -93,6 +123,8 @@ public actor LoginRegistry {
     }
     /// Local logout only, does not revoke the server-side session.
     public func clear(_ policy:LoginPolicy) async throws {
+        // Revoke before any potentially busy cookie cleanup.
+        try authorizationStore.revoke(sourceKey:policy.sourceID)
         let id=policy.vaultID
         guard !busy.contains(id) else { throw WebLoginError.notReady }
         busy.insert(id);defer{busy.remove(id)}
@@ -100,6 +132,6 @@ public actor LoginRegistry {
         try vault.remove(sourceID:id)
         try vault.remove(sourceID:credentialID(policy))
         manual.removeValue(forKey:id);loadedCredentials.insert(id)
-        clients.removeValue(forKey:id)
+        clients.removeValue(forKey:id);cookieGeneration.removeValue(forKey:id)
     }
 }

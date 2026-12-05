@@ -1,2 +1,2 @@
 E
-Batch 31 checkpoint: derived authorization preservation, HTTP checkpoints and revocation regression. No release.
+E1 checkpoint: confirmed operation grants, independent scopes and source revocation generation, login checks and regression tests. Infrastructure only; no real E2E; no release.

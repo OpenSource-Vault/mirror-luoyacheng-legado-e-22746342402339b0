@@ -30,6 +30,7 @@ import NetworkCore
     }
     public func start() async throws {
         guard !closed,!started else { throw WebLoginError.closed }
+        guard policy.isAuthorized else{throw WebLoginError.denied}
         started=true;loading=true;status="初始化独立会话"
         do {
             let rules=try policy.contentRules()
@@ -47,10 +48,12 @@ import NetworkCore
             let cookies=try await registry.cookies(for:policy)
             for cookie in cookies {
                 guard !closed else { throw WebLoginError.closed }
+                guard policy.isAuthorized else{throw WebLoginError.denied}
                 await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
             }
             guard !closed else { throw WebLoginError.closed }
             try Task.checkCancellation()
+            guard policy.isAuthorized else{throw WebLoginError.denied}
             webView.load(URLRequest(url:policy.loginURL))
         } catch {
             loading=false;status="初始化失败"

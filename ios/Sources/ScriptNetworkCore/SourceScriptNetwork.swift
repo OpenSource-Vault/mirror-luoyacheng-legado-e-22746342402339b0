@@ -18,13 +18,14 @@ public struct ScriptNetworkPolicy: Sendable {
     public let allowPOST:Bool
     public let maxRequests:Int
     private let authorization:SourceAuthorizationLease?
-    public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6,authorization:SourceAuthorizationLease?=nil) {
+    private let capability:SourceAuthorizationCapability
+    public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6,authorization:SourceAuthorizationLease?=nil,capability:SourceAuthorizationCapability = .script) {
         origins=Set(approvedOrigins.compactMap{HTTPSOrigin($0)})
-        self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests));self.authorization=authorization
+        self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests));self.authorization=authorization;self.capability=capability
     }
-    public var active:Bool {authorization?.isActive(capability:.script) ?? true}
+    public var active:Bool {authorization?.isActive(capability:capability) ?? true}
     public func allows(_ request:SourceRequest)->Bool {
-        guard authorization?.allows(request,capability:.script) ?? true else{return false}
+        guard authorization?.allows(request,capability:capability) ?? true else{return false}
         guard let origin=HTTPSOrigin(request.url),origins.contains(origin) else { return false }
         return request.method != .post || allowPOST
     }
@@ -36,11 +37,13 @@ public protocol ScriptHTTPTransport:Sendable {
 public struct SourceHTTPTransport:ScriptHTTPTransport {
     private let client:SourceHTTPClient
     public init(rate:RatePolicy?=nil,cookiesEnabled:Bool=false) {
-        client=SourceHTTPClient(rate:rate,cookiesEnabled:cookiesEnabled,maxConcurrent:2,maxBytes:256*1024)
+        client=SourceHTTPClient(rate:rate,cookiesEnabled:cookiesEnabled,maxConcurrent:2,maxBytes:256*1024);authorization=nil
     }
     /// Host may reuse an origin-bound login client; never inject across sources.
-    public init(client:SourceHTTPClient) { self.client=client }
-    public func send(_ request:SourceRequest) async throws -> SourceResponse { try await client.perform(request,acceptHTTPError:true) }
+    public init(client:SourceHTTPClient) { self.client=client;self.authorization=nil }
+    private let authorization:SourceAuthorizationLease?
+    public init(client:SourceHTTPClient,authorization:SourceAuthorizationLease) {self.client=client;self.authorization=authorization}
+    public func send(_ request:SourceRequest) async throws -> SourceResponse { try await client.perform(request,acceptHTTPError:true,authorizationCheck:{authorization?.allows(request,capability:.login) ?? true}) }
 }
 private final class ResponseBox:@unchecked Sendable {
     private let lock=NSLock()
