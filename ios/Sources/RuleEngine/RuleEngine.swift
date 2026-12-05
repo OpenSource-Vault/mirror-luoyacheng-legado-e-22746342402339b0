@@ -197,11 +197,15 @@ public struct RuleEngine: Sendable {
             if OriginalLegacySelector.needsLegacy(rule){return try legacyValues(rule,document:doc)}
             let (selector, field) = try CSSRule.parse(rule)
             let nodes = doc.css(selector)
+            if field=="all"{return [nodes.compactMap{$0.toHTML}.joined(separator:"\n")]}
             return nodes.compactMap { node in
                 switch field {
                 case "text": return node.text?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 case "html": return node.innerHTML
                 case "outerHtml": return node.toHTML
+                case "ownText","textNodes":
+                    if case .NodeSet(let children)=node.xpath("text()"){let values=children.compactMap{$0.text?.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty};return values.isEmpty ? nil:values.joined(separator:field=="ownText" ? " ":"\n")}
+                    return nil
                 default: return node[field]
                 }
             }
@@ -247,11 +251,10 @@ enum CSSRule {
     static func parse(_ rule: String) throws -> (String, String) {
         let components = try RuleSyntax.split(rule, tokens: ["@"]).parts
         if components.count == 1 {
-            if components[0] == "text" || components[0] == "html" { return ("body", components[0]) }
+            if ["text","html","ownText","textNodes","all","outerHtml"].contains(components[0]) { return ("body", components[0]) }
             return (try legacySelector(components[0]), "text")
         }
         guard let field = components.last, !field.isEmpty else { throw RuleError.malformed("CSS 输出字段") }
-        guard field != "ownText", field != "all" else { throw RuleError.unsupported(field) }
         let selector = try components.dropLast().map { try legacySelector($0) }.joined(separator: " ")
         return (selector, field)
     }

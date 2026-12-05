@@ -20,7 +20,7 @@ public struct LocalReaderSnapshot:Sendable{
     public let sharedBooks:[LibraryRecord]
     public let sharedChapters:[String:[ChapterRecord]]
     public let sharedContent:[String:[Int:String]]
-    public init(sources:Int,feeds:Int,books:Int,sharedSources:[SourceDocument]=[],sharedBooks:[LibraryRecord]=[],sharedChapters:[String:[ChapterRecord]]=[:],sharedContent:[String:[Int:String]]=[:]){self.sharedContent=sharedContent;self.sources=sources;self.feeds=feeds;self.books=books;self.sharedSources=Array(sharedSources.prefix(50));self.sharedBooks=Array(sharedBooks.prefix(20));self.sharedChapters=sharedChapters}
+    public init(sources:Int,feeds:Int,books:Int,sharedSources:[SourceDocument]=[],sharedBooks:[LibraryRecord]=[],sharedChapters:[String:[ChapterRecord]]=[:],sharedContent:[String:[Int:String]]=[:]){self.sharedContent=sharedContent;self.sources=sources;self.feeds=feeds;self.books=books;self.sharedSources=Array(sharedSources.prefix(50));self.sharedBooks=sharedBooks.prefix(20).map{book in var fields=book.fields;fields.removeValue(forKey:"readerChapterEdits");return LibraryRecord(fields:fields)};self.sharedChapters=sharedChapters}
     var object:[String:Int]{["sources":sources,"feeds":feeds,"books":books]}
 }
 /// Read-only HTTP/JSON-RPC. Source data is exposed only for individual

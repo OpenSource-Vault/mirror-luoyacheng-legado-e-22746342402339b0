@@ -19,6 +19,26 @@ final class LocalReaderAPITests:XCTestCase{
         XCTAssertTrue(read("/rssSources/query").contains("sourceUrl"))
         XCTAssertFalse(read("/bookSources/query").contains("sourceUrl"))
     }
+    func testOriginalEndpointsAndBodyConsent()throws{
+        let book=LibraryRecord(fields:["bookUrl":.string("book1"),"name":.string("授权书"),"readerChapterEdits":.string("private-edit")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book1"),"url":.string("chapter1"),"title":.string("章"),"index":.integer(0)])
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","bookSourceName":"fixture"}"#.utf8))[0]
+        func read(_ path:String,_ snapshot:LocalReaderSnapshot,token:String="fixture")->String{
+            let raw="GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nAuthorization: Bearer \(token)\r\n\r\n"
+            return String(decoding:LocalReaderAPI.reply(to:Data(raw.utf8),token:"fixture",snapshot:snapshot) ?? Data(),as:UTF8.self)
+        }
+        let shared=LocalReaderSnapshot(sources:1,feeds:0,books:1,sharedSources:[source],sharedBooks:[book],sharedChapters:["book1":[chapter]],sharedContent:["book1":[0:"正文 fixture"]])
+        let noBody=LocalReaderSnapshot(sources:1,feeds:0,books:1,sharedBooks:[book],sharedChapters:["book1":[chapter]])
+        XCTAssertTrue(read("/getBookSources",shared).contains("isSuccess"))
+        XCTAssertTrue(read("/getBookSource?url=https%3A%2F%2Fexample.test",shared).contains("fixture"))
+        XCTAssertTrue(read("/getChapterList?url=book1",shared).contains("chapter1"))
+        XCTAssertFalse(read("/getBookshelf",shared).contains("private-edit"))
+        XCTAssertFalse(read("/books/query",shared).contains("private-edit"))
+        XCTAssertTrue(read("/getBookContent?url=book1&index=0",shared).contains("正文 fixture"))
+        XCTAssertFalse(read("/getBookContent?url=book1&index=0",noBody).contains("正文 fixture"))
+        XCTAssertFalse(read("/getBookContent?url=private&index=0",shared).contains("正文 fixture"))
+        XCTAssertTrue(read("/getBookContent?url=book1&index=0",shared,token:"wrong").contains("401"))
+    }
     func testRouteAllowlist(){
         XCTAssertEqual(ReaderRoute(url:URL(string:"legado-reader://shelf")!),.shelf)
         XCTAssertNil(ReaderRoute(url:URL(string:"legado-reader://shelf?url=https://example.test")!))

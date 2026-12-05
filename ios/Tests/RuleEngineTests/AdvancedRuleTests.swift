@@ -66,6 +66,14 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.elements("tag.li[!0,2]",in:html).count,2)
         XCTAssertThrowsError(try BoundedOnlineSelector.validate("tag.li[0:3:0]@text",list:false))
     }
+    func testOriginalOwnTextAndTextNodes()throws{
+        let html="<div id='body'>甲<span>隐藏于自身文本之外</span>乙</div>"
+        XCTAssertEqual(try engine.strings("id.body@ownText",in:html),["甲 乙"])
+        XCTAssertEqual(try engine.strings("id.body@textNodes",in:html),["甲\n乙"])
+        XCTAssertTrue(try engine.strings("id.body@all",in:html).first?.contains("<span>") ?? false)
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("id.body@ownText",list:false))
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("id.body@textNodes",list:false))
+    }
     func testElementContext() throws {
         let html = "<ul><li><a href='/1'>A</a></li><li><a href='/2'>B</a></li></ul>"
         let fragments = try engine.elements("@CSS:li", in: html)

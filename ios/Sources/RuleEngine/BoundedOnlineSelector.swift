@@ -63,7 +63,7 @@ public enum BoundedOnlineSelector {
         guard !parts.isEmpty,parts.count<=8 else { throw RuleError.unsupported("online selector") }
         let selectorParts=list ? parts : Array(parts.dropLast())
         if !list,parts.count==1 {
-            guard ["text","html"].contains(value) else { throw RuleError.unsupported("online selector") }
+            guard ["text","html","ownText","textNodes","all","outerHtml"].contains(value) else { throw RuleError.unsupported("online selector") }
             return
         }
         let pattern = #"^[A-Za-z0-9_.#* >-]{1,256}$"#
@@ -75,8 +75,7 @@ public enum BoundedOnlineSelector {
         }
         if !list {
             guard let field=parts.last,
-                  field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil,
-                  (!["ownText","all","textNodes"].contains(field) || OriginalLegacySelector.needsLegacy(value)) else { throw RuleError.unsupported("online selector") }
+                  field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil else { throw RuleError.unsupported("online selector") }
         }
     }
     private static func validateXPath(_ value:String,list:Bool)throws{
