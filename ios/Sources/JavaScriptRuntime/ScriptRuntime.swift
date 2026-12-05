@@ -38,7 +38,7 @@ public struct ScriptCallControl: Sendable {
     public init(isCancelled:@escaping @Sendable () -> Bool) { self.check=isCancelled }
     public var isCancelled:Bool { check() }
 }
-private final class ExecutionBudget: @unchecked Sendable {
+final class ExecutionBudget: @unchecked Sendable {
     private let lock=NSLock()
     private let deadline:UInt64
     private var stopped=false
@@ -61,7 +61,7 @@ private final class ExecutionBudget: @unchecked Sendable {
 
 /// Switches only at the boundary of serialized evaluations. The native
 /// callback never holds the lock while invoking host code.
-private final class ScopeRelay:@unchecked Sendable{
+final class ScopeRelay:@unchecked Sendable{
     private let lock=NSLock()
     private var budget:ExecutionBudget?
     private var provider:(any ScriptUtilityProvider)?
@@ -82,7 +82,7 @@ private final class ScopeRelay:@unchecked Sendable{
         return host.invoke(request,control:ScriptCallControl(isCancelled:{current.expired()}))
     }
 }
-private struct SharedVM:Sendable{
+struct SharedVM:Sendable{
     let context:JSContext
     let relay:ScopeRelay
     let library:String
@@ -96,7 +96,7 @@ private struct SharedVM:Sendable{
 public actor ScriptRuntime {
     private var running=false
     private let sharedScope:Bool
-    private var shared:SharedVM?
+    private var worker:SharedScopeWorker?
     private static let cryptoProgram:String?={
         guard let url=Bundle.module.url(forResource:"cryptojs.min",withExtension:"js"),let data=try? Data(contentsOf:url),data.count<=128*1024 else{return nil}
         return String(data:data,encoding:.utf8)
@@ -111,27 +111,33 @@ public actor ScriptRuntime {
         let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url"]
         guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
-        let existing=sharedScope ? shared:nil
-        let persistent=sharedScope
-        let task=Task.detached(priority:.userInitiated) {
-            try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library,persistent:persistent,existing:existing)
-        }
-        do{
-            let (value,vm)=try await withTaskCancellationHandler(operation:{
-                let outcome=try await task.value
+        if sharedScope{
+            let worker:SharedScopeWorker
+            if let current=self.worker{worker=current}
+            else{worker=SharedScopeWorker();self.worker=worker}
+            do{
+                let value=try await withTaskCancellationHandler(operation:{
+                    try await worker.evaluate{existing,loop in
+                        try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library,persistent:true,existing:existing,eventLoop:loop)
+                    }
+                },onCancel:{budget.cancel()})
                 try Task.checkCancellation()
-                return outcome
-            },onCancel:{budget.cancel();task.cancel()})
-            shared=vm
-            return value
-        }catch{
-            // Rollback of arbitrary JS objects is not possible: discard the
-            // whole VM on an exception, cancellation or incompatible contract.
-            shared=nil
-            throw error
+                return value
+            }catch{
+                await worker.reset()
+                throw error
+            }
         }
+        let task=Task.detached(priority:.userInitiated){
+            try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library,persistent:false,existing:nil).0
+        }
+        return try await withTaskCancellationHandler(operation:{
+            let value=try await task.value
+            try Task.checkCancellation()
+            return value
+        },onCancel:{budget.cancel();task.cancel()})
     }
-    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String,persistent:Bool,existing:SharedVM?) throws -> (JSONValue,SharedVM?) {
+    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String,persistent:Bool,existing:SharedVM?,eventLoop:(any JSEventLoop)?=nil) throws -> (JSONValue,SharedVM?) {
         guard !budget.expired() else { throw ScriptFailure.interrupted }
         let methods=utilities?.additionalMethods ?? []
         let reusable=existing.flatMap{vm in
@@ -142,7 +148,7 @@ public actor ScriptRuntime {
         let context:JSContext
         if let reusable{context=reusable.context}
         else{
-            guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{relay.shouldInterrupt()},flushJobsAfterEval:false)),
+            guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{relay.shouldInterrupt()},flushJobsAfterEval:false),eventLoop:eventLoop),
                   let created=runtime.createContext() else{throw ScriptFailure.unavailable}
             context=created
         }

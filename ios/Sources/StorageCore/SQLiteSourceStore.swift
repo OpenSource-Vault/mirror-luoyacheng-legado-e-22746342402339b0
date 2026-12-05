@@ -576,7 +576,7 @@ extension SQLiteSourceStore {
             }
         }
     }
-    public func replaceChapters(bookID: String, chapters: [ChapterRecord],expected:LibraryRecord?=nil,refreshed:LibraryRecord?=nil) throws {
+    public func replaceChapters(bookID: String, chapters: [ChapterRecord],expected:LibraryRecord?=nil,refreshed:LibraryRecord?=nil,preserveOfflineJob:Bool=false) throws {
         // The online TOC refresh must never cascade-delete imported local text.
         guard !bookID.hasPrefix("reader-local://"),validKey(bookID), chapters.allSatisfy({ $0.bookURL == bookID && validKey($0.url) && $0.index >= 0 }),
               Set(chapters.map(\.url)).count == chapters.count, Set(chapters.map(\.index)).count == chapters.count else {
@@ -592,6 +592,9 @@ extension SQLiteSourceStore {
                 }
                 guard let current else{throw StorageError("Book not found")}
                 if let expected,expected != current{throw ReadingStateError.conflict}
+                if preserveOfflineJob{
+                    guard try readOfflineJob(db,bookID:bookID)==nil else{throw ReadingStateError.conflict}
+                }
                 // Retain only downloads whose chapter definition is unchanged.
                 // Ordinal changes alone do not change the chapter text identity.
                 let old=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
@@ -743,8 +746,8 @@ public actor SourceRepository {
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
-    public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord])throws{
-        try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed)
+    public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord],preserveOfflineJob:Bool=false)throws{
+        try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed,preserveOfflineJob:preserveOfflineJob)
     }
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB)}

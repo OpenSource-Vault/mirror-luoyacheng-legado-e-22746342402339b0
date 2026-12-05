@@ -305,7 +305,8 @@ import LocalBookCore
                             let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin))
                             let detail=try await plan.load(using:transport)
                             try Task.checkCancellation()
-                            try await repository.refreshBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters)
+                            guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting else{throw CancellationError()}
+                            try await repository.refreshBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters,preserveOfflineJob:true)
                             success+=1
                         }catch is CancellationError{throw CancellationError()}
                         catch{failed+=1}

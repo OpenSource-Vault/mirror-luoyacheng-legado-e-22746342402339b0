@@ -43,6 +43,17 @@ final class RuntimeHardeningTests: XCTestCase {
         let changed=try await runtime.evaluate("typeof next",library:"let changed=1")
         XCTAssertEqual(changed,.string("undefined"))
     }
+    func testSharedScopeRepeatedExecutorHops()async throws{
+        let runtime=ScriptRuntime(sharedScope:true)
+        let library="let counter=0;function step(){return ++counter}"
+        for i in 1...80{
+            let value=try await Task.detached{
+                try await runtime.evaluate("step()",library:library)
+            }.value
+            XCTAssertEqual(value,.integer(Int64(i)))
+            await Task.yield()
+        }
+    }
     func testMemoryLimitAndRecovery() async throws {
         let runtime=ScriptRuntime()
         do {

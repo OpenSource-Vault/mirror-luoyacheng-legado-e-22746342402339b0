@@ -57,6 +57,25 @@ final class BookShelfTests:XCTestCase {
         XCTAssertEqual(attempted.fields["readerLastAutoRefreshAttempt"],.integer(100_000))
         XCTAssertTrue(ShelfRefreshPolicy.due([attempted],now:now,intervalHours:6).isEmpty)
     }
+    func testAutoRefreshDoesNotInvalidateNewOfflineJob()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("a"),"origin":.string("source")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("a"),"url":.string("one"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let baseline=try store.markAutoRefreshAttempt(bookID:"a",now:Date(timeIntervalSince1970:100_000))
+        let job=OfflineJob(bookID:"a",origin:"source",urls:["one"])
+        try store.setOfflineJob(job)
+        let next=ChapterRecord(fields:["bookUrl":.string("a"),"url":.string("two"),"index":.integer(0)])
+        XCTAssertThrowsError(try store.replaceChapters(bookID:"a",chapters:[next],expected:baseline,refreshed:baseline,preserveOfflineJob:true))
+        XCTAssertEqual(try store.offlineJob(bookID:"a"),job)
+        XCTAssertEqual(try store.chapters(bookID:"a"),[chapter])
+        XCTAssertEqual(try store.book(id:"a"),baseline)
+        try store.clearOffline(bookID:"a",removeContent:false)
+        try store.replaceChapters(bookID:"a",chapters:[next],expected:baseline,refreshed:baseline,preserveOfflineJob:true)
+        XCTAssertEqual(try store.chapters(bookID:"a"),[next])
+    }
     func testReadingHistoryOnlyContainsBooksWithPosition()throws{
         let base=LibraryRecord(fields:["bookUrl":.string("a"),"name":.string("A")])
         let read=try base.updatingReading(position:ReadingPosition(chapterURL:"one",chapterIndex:0,chapterTitle:"一",offset:3))
