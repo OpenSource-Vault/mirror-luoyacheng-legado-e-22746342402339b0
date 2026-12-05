@@ -248,6 +248,12 @@ public actor ScriptRuntime {
           setVariable:{value:v=>java.putVariable(v===undefined?null:v)},
           getKey:{value:()=>source.bookSourceUrl ?? source.sourceUrl ?? ''}
         });
+        if (typeof java.getLoginInfoMap === 'function' && typeof java.getLoginInfo === 'function') {
+          Object.defineProperties(source,{
+            getLoginInfoMap:{value:()=>java.getLoginInfoMap()},
+            getLoginInfo:{value:()=>java.getLoginInfo()}
+          });
+        }
       }
     })()
     """

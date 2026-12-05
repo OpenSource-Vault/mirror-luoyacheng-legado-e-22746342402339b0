@@ -25,6 +25,29 @@ public struct LoginFormCommand:Sendable{
 }
 public enum LoginFormContract{
     private struct Render:Decodable{let rows:[LoginFormRow]}
+    static let legacySubmit="__reader_legacy_submit"
+    /// Legacy script login is only selected for an explicit script/form, not
+    /// an invalid static login URL or a source lacking login configuration.
+    public static func supportsScriptLogin(_ source:SourceDocument)->Bool{
+        if isV2(source){return true}
+        guard let form=source.fields["loginUi"]?.string,!form.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              let program=source.fields["loginUrl"]?.string else{return false}
+        let lower=program.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        return lower.hasPrefix("@js:") || lower.hasPrefix("<js>") || lower.contains("function login(") || lower.contains("function login (")
+    }
+    static func legacyRows(_ source:SourceDocument,program:String)async throws->[LoginFormRow]{
+        guard let raw=source.fields["loginUi"]?.string else{throw LoginFormError.invalid}
+        let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=rule.lowercased()
+        let rows:[LoginFormRow]
+        if lower.hasPrefix("@js:") || (lower.hasPrefix("<js>") && lower.hasSuffix("</js>")){
+            let body=lower.hasPrefix("@js:") ? String(rule.dropFirst(4)):String(rule.dropFirst(4).dropLast(5))
+            let context=SourceScriptContext(result:.object([:]),source:source.fields)
+            let value=try await SourceScriptSession(sourceID:source.id).evaluate(body,context:context,library:program)
+            rows=try Self.rows(value,v2:false)
+        }else{rows=try Self.rows(.string(raw),v2:false)}
+        guard rows.count<64,!rows.contains(where:{$0.action==legacySubmit}) else{throw LoginFormError.invalid}
+        return rows+[LoginFormRow(name:"登录",type:"button",key:nil,action:legacySubmit,hint:nil,value:nil,options:nil,countdown:nil)]
+    }
     public static func isV2(_ source:SourceDocument)->Bool{
         guard let raw=source.fields["loginUi"]?.string,raw.utf8.count<=64*1024,
               let value=try? JSONDecoder().decode(JSONValue.self,from:Data(raw.utf8)),case .object(let fields)=value else{return false}

@@ -112,3 +112,5 @@ CI 47484842885（adb5e82）：222/222 tests、XcodeGen、模拟器及 ARM64 全�
 B07 审计新增批量正文授权提示，非法 maxBatchSize 或不支持类型继续报告。未完成原版全部接口。
 
 独立 JS 书源离线导入检查新增 maxBatchSize 与 getContentBatch 配对校验；原版动态运行时完整性仍待实测。
+
+旧版显式脚本登录：识别脚本+旧版表单、同源临时 Cookie 流程、用户点击行按钮执行 action，新增 login() 提交；本次表单 result、临时 getLoginInfo/getLoginInfoMap（仅授权动作，不持久化）；用户确认后才保存 Cookie。旧版动态表单使用内联登录脚本、离线生成。未实现自动 loginCheckJs、密码存储、自定义认证头自动写回、自动输入回调、跨域/代理和完整 Android API。待CI及真机。

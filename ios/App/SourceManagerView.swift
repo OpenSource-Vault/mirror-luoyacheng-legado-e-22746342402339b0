@@ -360,7 +360,7 @@ struct SourceJSONFile:FileDocument {
                         Button("分组字段编辑"){fieldEditing=true}
                         Button("编辑完整 JSON"){editing=true}
                         if !(source.fields["loginUi"]?.string ?? "").isEmpty { NavigationLink("登录表单兼容预览"){SourceLoginFormView(source:source)} }
-                        if source.enabled,LoginFormContract.isV2(source),let policy=try? LoginPolicy.session(for:source){NavigationLink("脚本登录（同源 Cookie）"){ScriptLoginView(source:source,policy:policy,registry:loginRegistry)}}
+                        if source.enabled,LoginFormContract.supportsScriptLogin(source),let policy=try? LoginPolicy.session(for:source){NavigationLink("脚本登录（同源 Cookie）"){ScriptLoginView(source:source,policy:policy,registry:loginRegistry)}}
                         if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
                         if source.enabled,let policy=try? LoginPolicy.session(for:source){NavigationLink("手动认证令牌"){ManualSourceCredentialView(policy:policy,registry:loginRegistry)}}
                         Text("启用仅表示本地管理状态，不会自动访问网站或执行脚本。").font(.footnote)

@@ -26,6 +26,7 @@ public actor ScriptLoginSession{
     public let policy:LoginPolicy
     private let source:SourceDocument
     private let program:String
+    private let v2:Bool
     private let client:SourceHTTPClient
     private var state:[String:JSONValue]=[:]
     private var rows:[LoginFormRow]=[]
@@ -35,14 +36,16 @@ public actor ScriptLoginSession{
     private var closed=false
     private var remainingActions=20
     public init(source:SourceDocument)throws{
-        guard source.enabled,LoginFormContract.isV2(source) else{throw LoginFormError.unsupported}
+        guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
+        self.v2=LoginFormContract.isV2(source)
         let policy=try LoginPolicy.session(for:source)
         self.policy=policy;self.source=source;self.program=try LoginFormContract.library(source)
         self.client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:1,maxBytes:256*1024,loginOrigin:policy.origin)
     }
     // Internal fixture initializer. Production callers always create a new jar.
     init(source:SourceDocument,fixtureClient:SourceHTTPClient)throws{
-        guard source.enabled,LoginFormContract.isV2(source) else{throw LoginFormError.unsupported}
+        guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
+        self.v2=LoginFormContract.isV2(source)
         self.policy=try LoginPolicy.session(for:source);self.source=source
         self.program=try LoginFormContract.library(source);self.client=fixtureClient
     }
@@ -56,6 +59,7 @@ public actor ScriptLoginSession{
         return result
     }
     private func render(_ state:[String:JSONValue])async throws->[LoginFormRow]{
+        if !v2{return try await LoginFormContract.legacyRows(source,program:program)}
         let context=SourceScriptContext(result:.object(state),source:source.fields,baseURL:policy.loginURL)
         let value=try await SourceScriptSession(sourceID:source.id).evaluate("loginUi(result)",context:context,library:program)
         return try LoginFormContract.rows(value,v2:true)
@@ -76,10 +80,21 @@ public actor ScriptLoginSession{
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[policy.loginURL],allowPOST:allowPOST,maxRequests:6),transport:SourceHTTPTransport(client:client),baseURL:policy.loginURL)
         let input:JSONValue = .object(["action":.string(action),"state":.object(state),"form":.object(form.mapValues{.string($0)})])
         do{
-            let context=SourceScriptContext(result:input,source:source.fields,baseURL:policy.loginURL)
-            let value=try await SourceScriptSession(sourceID:source.id).evaluate("loginAction(result.action,result.state,result.form)",context:context,library:program,limits:ScriptLimits(milliseconds:15000),additional:network)
+            let command:LoginFormCommand
+            if v2{
+                let context=SourceScriptContext(result:input,source:source.fields,baseURL:policy.loginURL)
+                let value=try await SourceScriptSession(sourceID:source.id).evaluate("loginAction(result.action,result.state,result.form)",context:context,library:program,limits:ScriptLimits(milliseconds:15000),additional:network)
+                command=try LoginFormContract.command(value)
+            }else{
+                // Only the explicitly selected row's action can execute. The
+                // transient form is never saved or exposed outside this action.
+                let context=SourceScriptContext(result:.object(form.mapValues{.string($0)}),source:source.fields,baseURL:policy.loginURL)
+                let bridge=LegacyLoginBridge(form:form,network:network)
+                let code=action==LoginFormContract.legacySubmit ? "if(typeof login !== 'function') throw Error('Missing login'); login();":action
+                _=try await SourceScriptSession(sourceID:source.id).evaluate(code+"\n;null",context:context,library:program,limits:ScriptLimits(milliseconds:15000),additional:bridge)
+                command=LoginFormCommand(state:nil,errors:[:],close:false,requestsLogin:action==LoginFormContract.legacySubmit)
+            }
             try Task.checkCancellation()
-            let command=try LoginFormContract.command(value)
             // Only accept cookies that actually came through the temporary HTTPS client.
             // The upstream login object is not a proof of server authentication.
             let current=try await client.loginCookies()
@@ -119,5 +134,24 @@ public actor ScriptLoginSession{
         // In-flight UI work must be cancelled by the caller before discard.
         guard !active else{return}
         pending=false;closed=true;rows=[];state=[:];try? await client.clearCookies()
+    }
+}
+
+
+/// Ephemeral legacy form read API; only installed during approved login actions.
+private struct LegacyLoginBridge:ScriptUtilityProvider{
+    let form:[String:String]
+    let network:SourceScriptNetwork
+    var additionalMethods:[String]{["getLoginInfo","getLoginInfoMap"]+network.additionalMethods}
+    func invoke(_ request:String)->String{ScriptEnvelope.fail("Controlled login invocation required")}
+    func invoke(_ request:String,control:ScriptCallControl)->String{
+        guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else{return ScriptEnvelope.fail("Invalid login call")}
+        if name=="getLoginInfoMap" || name=="getLoginInfo"{
+            guard args.isEmpty else{return ScriptEnvelope.fail("Invalid login call")}
+            if name=="getLoginInfoMap"{return ScriptEnvelope.ok(.object(form.mapValues{.string($0)}))}
+            guard let data=try? JSONEncoder().encode(form) else{return ScriptEnvelope.fail("Invalid login form")}
+            return ScriptEnvelope.ok(.string(String(decoding:data,as:UTF8.self)))
+        }
+        return network.invoke(request,control:control)
     }
 }

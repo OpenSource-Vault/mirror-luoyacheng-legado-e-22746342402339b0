@@ -39,7 +39,7 @@ public struct LoginPolicy:Sendable {
     /// Never reinterpret an arbitrary invalid static login URL as permission.
     public static func session(for source:SourceDocument)throws->LoginPolicy{
         if let policy=try? LoginPolicy(source:source){return policy}
-        guard source.enabled,LoginFormContract.isV2(source),let base=URL(string:source.url) else{throw WebLoginError.invalidURL}
+        guard source.enabled,LoginFormContract.supportsScriptLogin(source),let base=URL(string:source.url) else{throw WebLoginError.invalidURL}
         _=try LoginFormContract.library(source)
         return try LoginPolicy(sourceID:source.id,sourceURL:base,loginURL:base,rate:RatePolicy(rule:source.fields["concurrentRate"]?.string))
     }

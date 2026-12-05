@@ -43,6 +43,7 @@ import WebLoginCore
         Section("授权与会话"){
             Text(policy.origin.display).font(.caption).textSelection(.enabled)
             Text("仅向此 HTTPS 来源发送请求，使用临时 Cookie。请确认书源可信；脚本可读取你填写的表单。密码不会由本功能存入本地数据库。").font(.caption)
+            if !LoginFormContract.isV2(source){Text("旧版表单：手动执行按钮或登录函数；不自动执行输入变化脚本，不保存密码。").font(.caption)}
             if !(source.fields["mainJs"]?.string ?? "").isEmpty{Text("独立 JS 源可测试登录动作，但其后续认证网络仍未接入。").font(.caption)}
             Toggle("允许 POST 登录请求",isOn:$allowPOST).disabled(work != nil || pending)
             if work != nil{ProgressView();Button("取消",role:.cancel){work?.cancel()}}

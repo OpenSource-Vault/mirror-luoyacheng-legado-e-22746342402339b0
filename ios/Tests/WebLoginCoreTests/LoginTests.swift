@@ -148,6 +148,38 @@ final class LoginTests:XCTestCase {
         """
         return try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":base.absoluteString,"bookSourceName":"fixture","loginUi":"{\"version\":2}","loginUrl":program])).first)
     }
+    func testLegacyLoginTemporaryFormAndCookieConfirmation()async throws{
+        let script="""
+        function login(){
+            if(result.user !== 'fixture' || source.getLoginInfoMap().user !== 'fixture')throw Error('form');
+            if(JSON.parse(source.getLoginInfo()).user !== 'fixture')throw Error('json');
+        }
+        function check(){if(result.user !== 'fixture')throw Error('form')}
+        """
+        let source=try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:[
+            "bookSourceUrl":base.absoluteString,
+            "loginUrl":script,
+            "loginUi":"[{\"name\":\"user\",\"type\":\"text\"},{\"name\":\"Check\",\"type\":\"button\",\"action\":\"check()\"}]"
+        ])).first)
+        XCTAssertTrue(LoginFormContract.supportsScriptLogin(source))
+        let policy=try LoginPolicy.session(for:source)
+        let registry=LoginRegistry(vault:MemoryVault())
+        let client=SourceHTTPClient(cookiesEnabled:true,loginOrigin:policy.origin)
+        try await client.replaceLoginCookies([try cookie("fixture")])
+        let session=try ScriptLoginSession(source:source,fixtureClient:client)
+        let rows=try await session.start()
+        XCTAssertEqual(rows.count,3)
+        let checked=try await session.perform(action:"check()",form:["user":"fixture"])
+        XCTAssertFalse(checked.pendingCookies)
+        let submit=try XCTUnwrap(rows.last?.action)
+        let result=try await session.perform(action:submit,form:["user":"fixture"])
+        XCTAssertTrue(result.pendingCookies)
+        let before=try await registry.cookies(for:policy)
+        XCTAssertTrue(before.isEmpty)
+        try await session.commit(to:registry,persist:false)
+        let after=try await registry.cookies(for:policy)
+        XCTAssertEqual(after.map(\.name),["fixture"])
+    }
     func testScriptLoginPolicyAndEmptyCookieCannotCommit()async throws{
         let source=try scriptFixture()
         XCTAssertThrowsError(try LoginPolicy(source:source))
