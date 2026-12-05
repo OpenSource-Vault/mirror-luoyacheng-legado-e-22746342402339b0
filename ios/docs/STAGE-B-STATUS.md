@@ -118,3 +118,6 @@ B07 审计新增批量正文授权提示，非法 maxBatchSize 或不支持类�
 CI 47489351380（62ab434）：228/228 tests、XcodeGen、模拟器及 ARM64 全通过。B04 新增显式登录与脚本授权下的 loginCheckJs 受限响应适配（body/code/url/header/isSuccessful、返回原对象/true）；保持原响应、拒绝失败、不自动重登、不读取或传输凭证。尚无错误响应重试、自动 login()、原版完整 StrResponse API；WebView、跨域、代理未关闭。
 
 CI 47490600626（320d6c6）：230/230、XcodeGen、模拟器、ARM64 全部成功。参考 Aminark/legado-ios 47175e18a6ae1665452b72b73a4b63155b2cbda6 的 WebKitSourceExecutor.swift 与 ContentWebViewTests.swift（GPL-3.0），采用独立 WebKit 会话、超时、导航生命周期；自主实现受限离线 DOM 渲染，明确拒绝外部资源、登录/网络桥/持久变量混用。不是完整原版联网 WebView/sourceRegex 兼容，待 CI。
+
+
+CI #67（b89923b，47492384582）确认 Swift tests、XcodeGen、模拟器及 ARM64 无签名构建全部通过。C05 新增 TXT 原文件事务保存、SHA-256 校验、原样导出、备份恢复、删除级联及占用统计；旧版未保存原文件仍可重建导出。B02/C06 有界正则允许单 Unicode 字符的字母/数字类（包括中文章标题），保留单有限重复、禁止嵌套/交替的安全约束；新增备份与中文标题回归。新提交待统一 CI。文件类网络源、字体映射、重复 URL 章节身份及原版/设备差分仍未关闭，D 门槛不变。

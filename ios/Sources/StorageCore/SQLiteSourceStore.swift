@@ -131,6 +131,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_jobs (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_chapters (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS local_original_txt (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS local_original_epub (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS local_book_assets (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,asset_id TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,asset_id))")
         try execute(db, "CREATE TABLE IF NOT EXISTS local_chapter_text (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
@@ -222,7 +223,11 @@ extension SQLiteSourceStore {
         }
     }
     /// Insert a new book and its first TOC atomically. Never overwrite existing reading progress.
-    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord],localBodies:[String:String]?=nil,localAssets:[String:Data]=[:],originalEPUB:Data?=nil)throws {
+    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord],localBodies:[String:String]?=nil,localAssets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws {
+        if let originalTXT{
+            guard book.isLocalText,!originalTXT.isEmpty,originalTXT.count<=16*1024*1024,
+                  book.id=="reader-local://txt/"+BackupFormat.digest(originalTXT) else{throw StorageError("Invalid original TXT")}
+        }
         if let originalEPUB{
             guard book.isLocalEPUB,!originalEPUB.isEmpty,originalEPUB.count<=32*1024*1024,
                   book.id=="reader-local://epub/"+BackupFormat.digest(originalEPUB) else{throw StorageError("Invalid original EPUB")}
@@ -259,6 +264,14 @@ extension SQLiteSourceStore {
                         }
                     }
                 }
+                if let originalTXT{
+                    try statement(db,"INSERT INTO local_original_txt(book_id,payload) VALUES(?,?)"){stmt in
+                        try bindText(db,stmt,1,book.id)
+                        let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+                        let rc=originalTXT.withUnsafeBytes{sqlite3_bind_blob(stmt,2,$0.baseAddress,Int32($0.count),transient)}
+                        guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                    }
+                }
                 if let originalEPUB{
                     try statement(db,"INSERT INTO local_original_epub(book_id,payload) VALUES(?,?)"){stmt in
                         try bindText(db,stmt,1,book.id)
@@ -289,6 +302,19 @@ extension SQLiteSourceStore {
             guard count>0,count<=32*1024*1024 else{throw StorageError("Original EPUB size")}
             let data=Data(bytes:blob,count:count)
             guard bookID=="reader-local://epub/"+BackupFormat.digest(data) else{throw StorageError("Original EPUB integrity")}
+            return data
+        }}
+    }
+    public func originalTXT(bookID:String)throws->Data?{
+        try withDatabase{db in try statement(db,"SELECT payload FROM local_original_txt WHERE book_id=?"){stmt in
+            try bindText(db,stmt,1,bookID)
+            let rc=sqlite3_step(stmt)
+            if rc==SQLITE_DONE{return nil}
+            guard rc==SQLITE_ROW,let blob=sqlite3_column_blob(stmt,0) else{throw failure(db)}
+            let count=Int(sqlite3_column_bytes(stmt,0))
+            guard count>0,count<=16*1024*1024 else{throw StorageError("Original TXT size")}
+            let data=Data(bytes:blob,count:count)
+            guard bookID=="reader-local://txt/"+BackupFormat.digest(data) else{throw StorageError("Original TXT integrity")}
             return data
         }}
     }
@@ -751,8 +777,9 @@ public actor SourceRepository {
         try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed,preserveOfflineJob:preserveOfflineJob)
     }
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
-    public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB)}
+    public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB,originalTXT:originalTXT)}
     public func originalEPUB(bookID:String)throws->Data?{try store.originalEPUB(bookID:bookID)}
+    public func originalTXT(bookID:String)throws->Data?{try store.originalTXT(bookID:bookID)}
     public func localAsset(bookID:String,id:String)throws->Data?{try store.localAsset(bookID:bookID,id:id)}
     public func localChapterText(bookID:String,url:String)throws->String?{try store.localChapterText(bookID:bookID,url:url)}
     public func importFile(_ url: URL) throws -> (records: [SourceDocument], imported: Int) {
@@ -966,6 +993,7 @@ public struct StorageUsage:Sendable{
     public let jobs:Int
     public let localBytes:Int64
     public let imageBytes:Int64
+    public let originalBytes:Int64
     public let offlineBytes:Int64
     public let feedBytes:Int64
     public let databaseBytes:Int64
@@ -981,13 +1009,14 @@ extension SQLiteSourceStore{
             }
             let local=try countAndBytes(.local_chapter_text),images=try countAndBytes(.local_book_assets)
             let offline=try countAndBytes(.offline_chapters),feed=try countAndBytes(.rss_articles)
+            let originalEPUB=try countAndBytes(.local_original_epub),originalTXT=try countAndBytes(.local_original_txt)
             let books=try countAndBytes(.library_books),jobs=try countAndBytes(.offline_jobs)
             let fm=FileManager.default
             let disk=[file.path,file.path+"-wal",file.path+"-shm"].reduce(Int64(0)){sum,path in
                 let size=(try? fm.attributesOfItem(atPath:path)[.size] as? NSNumber) ?? nil
                 return sum+(size?.int64Value ?? 0)
             }
-            return StorageUsage(books:books.0,localBodies:local.0,offlineBodies:offline.0,jobs:jobs.0,localBytes:local.1,imageBytes:images.1,offlineBytes:offline.1,feedBytes:feed.1,databaseBytes:disk)
+            return StorageUsage(books:books.0,localBodies:local.0,offlineBodies:offline.0,jobs:jobs.0,localBytes:local.1,imageBytes:images.1,originalBytes:originalEPUB.1+originalTXT.1,offlineBytes:offline.1,feedBytes:feed.1,databaseBytes:disk)
         }}
     }
 }

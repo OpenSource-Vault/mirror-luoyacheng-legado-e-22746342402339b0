@@ -25,6 +25,7 @@ import DiagnosticsCore
                     LabeledContent("书籍",value:"\(usage.books) 本")
                     LabeledContent("本地正文",value:"\(usage.localBodies) 章 · \(format(usage.localBytes))")
                     LabeledContent("本地图片",value:format(usage.imageBytes))
+                    LabeledContent("本地原文件",value:format(usage.originalBytes))
                     LabeledContent("离线正文",value:"\(usage.offlineBodies) 章 · \(format(usage.offlineBytes))")
                     LabeledContent("订阅数据",value:format(usage.feedBytes))
                     LabeledContent("离线任务",value:"\(usage.jobs) 本")

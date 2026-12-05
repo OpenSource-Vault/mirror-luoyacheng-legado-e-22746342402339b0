@@ -36,6 +36,11 @@ final class AdvancedRuleTests: XCTestCase {
         }
         XCTAssertEqual(try engine.strings(#"##ID:(\d{1,8})##[$1]###"#,in:"ID:123"),["[123]"])
     }
+    func testBoundedUnicodeCharacterClass()throws{
+        XCTAssertEqual(try BoundedRegex.validate("^第[一二三四五六七八九十]{1,4}章$"),0)
+        XCTAssertEqual(try BoundedRegex.replaceWholeContent("第一章\n第十二章",rule:"##第[一二三四五六七八九十]{1,4}章##章节"),"章节\n章节")
+        for pattern in ["[a&&b]","[a[b]]","[一二]+","[一二]{1,32}[三四]{1,32}"]{XCTAssertThrowsError(try BoundedRegex.validate(pattern))}
+    }
     func testFirstReplacement() throws {
         XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "before 12 after 34"), ["[12]"])
         XCTAssertEqual(try engine.strings(#"##(\d+)##[$1]###"#, in: "nothing"), [""])

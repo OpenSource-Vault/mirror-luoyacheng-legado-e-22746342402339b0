@@ -58,6 +58,7 @@ public struct TXTImport:Sendable {
     public let chapters:[ChapterRecord]
     public let bodies:[String:String]
     public let encoding:TXTEncoding
+    public let original:Data
 }
 public enum TXTImporter{
     public static let maxFileBytes=16*1024*1024
@@ -155,10 +156,10 @@ public enum TXTImporter{
             bodies[url]=section.text
             return ChapterRecord(fields:["bookUrl":.string(id),"url":.string(url),"title":.string(section.title),"index":.integer(Int64(index))])
         }
-        return TXTImport(book:book,chapters:chapters,bodies:bodies,encoding:detected)
+        return TXTImport(book:book,chapters:chapters,bodies:bodies,encoding:detected,original:data)
     }
     public static func save(_ value:TXTImport,repository:SourceRepository)async throws{
         try Task.checkCancellation()
-        try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies)
+        try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies,originalTXT:value.original)
     }
 }

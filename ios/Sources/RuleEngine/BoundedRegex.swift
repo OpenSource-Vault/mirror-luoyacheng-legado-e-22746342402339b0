@@ -15,12 +15,13 @@ public enum BoundedRegex {
                 guard i<chars.count,"dDsSwWtnr\\.^$*+?()[]{}|-".contains(chars[i]) else{throw RuleError.unsupported("regex escape")}
                 i+=1;atom=true
             case "[":
-                // Only ASCII alphanumeric literal/range classes with optional negation.
+                // Single-scalar Unicode letters/numbers (including Chinese chapter digits),
+                // literal/range classes with optional negation; no nested/escaped classes.
                 if i<chars.count,chars[i]=="^"{i+=1}
                 let start=i
                 while i<chars.count,chars[i] != "]"{
                     let ch=chars[i]
-                    guard ch.isASCII,(ch.isLetter || ch.isNumber || ch=="-" || ch=="_" || ch==" ") else{throw RuleError.unsupported("regex class")}
+                    guard ch.unicodeScalars.count==1,(ch.isLetter || ch.isNumber || ch=="-" || ch=="_" || ch==" ") else{throw RuleError.unsupported("regex class")}
                     i+=1
                 }
                 guard i<chars.count,i>start,i-start<=32 else{throw RuleError.unsupported("regex class")}

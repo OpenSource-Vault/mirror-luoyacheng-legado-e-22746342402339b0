@@ -60,7 +60,7 @@ private struct LocatedMatch:Identifiable{
                     }
                 }
                 Section("导出"){
-                    if book.isLocalEPUB{Button("原样导出导入时的 EPUB"){exportOriginal()}.disabled(work != nil)}
+                    if book.isLocalEPUB || book.isLocalText{Button(book.isLocalEPUB ? "原样导出导入时的 EPUB":"原样导出导入时的 TXT"){exportOriginal()}.disabled(work != nil)}
                     Button("导出完整书籍 TXT"){startExport()}.disabled(work != nil || chapters.isEmpty)
                     Button("导出完整书籍 EPUB"){startEPUB()}.disabled(work != nil || chapters.isEmpty)
                     Text("按当前目录导出原始文字；任何章节缺失则停止。EPUB 重建流式排版与本地插图，不保留原 CSS 或原插图位置。TXT 不含图片。").font(.caption).foregroundStyle(.secondary)
@@ -133,9 +133,12 @@ private struct LocatedMatch:Identifiable{
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                guard let data=try await repository.originalEPUB(bookID:book.id) else{status="旧版导入未保存原文件，可使用重建 EPUB 或重新导入原文件";return}
+                let data:Data?
+                if book.isLocalEPUB{data=try await repository.originalEPUB(bookID:book.id)}
+                else{data=try await repository.originalTXT(bookID:book.id)}
+                guard let data else{status="旧版导入未保存原文件，可使用重建导出或重新导入原文件";return}
                 try Task.checkCancellation()
-                exportEPUB=true;document=ReaderTXTDocument(data:data);exporting=true;status="请选择保存位置"
+                exportEPUB=book.isLocalEPUB;document=ReaderTXTDocument(data:data);exporting=true;status="请选择保存位置"
             }catch{status="原文件读取或校验失败"}
         }
     }

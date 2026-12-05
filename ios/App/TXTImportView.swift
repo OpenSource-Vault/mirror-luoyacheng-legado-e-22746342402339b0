@@ -23,7 +23,7 @@ import StorageCore
                 Section("本地文件"){
                     Button("选择 TXT 文件"){picking=true}.disabled(busy)
                     if !filename.isEmpty{Text(filename)}
-                    Text("最大 16 MiB；导入后保留解析文本，不需要原始文件。不上传任何内容。").font(.caption)
+                    Text("最大 16 MiB；导入后保留解析文本和原文件，可原样导出。不上传任何内容。").font(.caption)
                 }
                 Section("导入配置"){
                     TextField("书名",text:$title)

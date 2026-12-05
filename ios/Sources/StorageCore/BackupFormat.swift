@@ -6,7 +6,7 @@ import SigmaCore
 import SourceCore
 
 enum BackupTable:String,CaseIterable,Codable,Sendable{
-    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub
+    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub,local_original_txt
     var query:String{
         switch self{
         case .sources:return "SELECT id,'',position,payload FROM sources ORDER BY position,id"
@@ -16,7 +16,7 @@ enum BackupTable:String,CaseIterable,Codable,Sendable{
         case .local_book_assets:return "SELECT book_id,asset_id,0,payload FROM local_book_assets ORDER BY book_id,asset_id"
         case .offline_jobs:return "SELECT book_id,'',0,payload FROM offline_jobs ORDER BY book_id"
         case .rss_articles:return "SELECT source_id,'',0,payload FROM rss_articles ORDER BY source_id"
-        case .local_original_epub:return "SELECT book_id,'',0,payload FROM local_original_epub ORDER BY book_id"
+        case .local_original_epub,.local_original_txt:return "SELECT book_id,'',0,payload FROM \(rawValue) ORDER BY book_id"
         }
     }
     var insert:String{
@@ -28,7 +28,7 @@ enum BackupTable:String,CaseIterable,Codable,Sendable{
         case .local_book_assets:return "INSERT INTO local_book_assets(book_id,asset_id,payload) VALUES(?,?,?)"
         case .offline_jobs:return "INSERT INTO offline_jobs(book_id,payload) VALUES(?,?)"
         case .rss_articles:return "INSERT INTO rss_articles(source_id,payload) VALUES(?,?)"
-        case .local_original_epub:return "INSERT INTO local_original_epub(book_id,payload) VALUES(?,?)"
+        case .local_original_epub,.local_original_txt:return "INSERT INTO \(rawValue)(book_id,payload) VALUES(?,?)"
         }
     }
 }
@@ -143,6 +143,9 @@ public enum BackupFormat{
                 case .local_original_epub:
                     guard books[row.key]?.isLocalEPUB==true,!row.payload.isEmpty,row.payload.count<=32*1024*1024,
                           row.key=="reader-local://epub/"+digest(row.payload) else{throw BackupError.invalid}
+                case .local_original_txt:
+                    guard books[row.key]?.isLocalText==true,!row.payload.isEmpty,row.payload.count<=16*1024*1024,
+                          row.key=="reader-local://txt/"+digest(row.payload) else{throw BackupError.invalid}
                 case .rss_articles:
                     let articles=try decoder.decode([FeedArticle].self,from:row.payload)
                     guard sources[row.key]?.kind == .rss,articles.count<=400,articles.filter(\.favorite).count<=200,Set(articles.map(\.id)).count==articles.count,articles.allSatisfy({$0.valid && $0.sourceID==row.key}),row.payload.count<=8*1024*1024 else{throw BackupError.invalid}

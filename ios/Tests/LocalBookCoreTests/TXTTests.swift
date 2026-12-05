@@ -30,6 +30,28 @@ final class TXTTests:XCTestCase{
         XCTAssertEqual(sections.map(\.text).joined(),raw)
         XCTAssertThrowsError(try TXTImporter.sections(raw,mode:.custom,customHeading:"(a+)+"))
     }
+    func testChineseCustomHeading()throws{
+        let raw="说明\n第一章\n正文\n第十二章\n结束"
+        let sections=try TXTImporter.sections(raw,mode:.custom,customHeading:"^第[一二三四五六七八九十]{1,4}章$")
+        XCTAssertEqual(sections.map(\.title),["第 1 节","第一章","第十二章"])
+        XCTAssertEqual(sections.map(\.text).joined(),raw)
+    }
+    func testOriginalTXTBackupAndCascade()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let original=Data([0xff,0xfe])+"第一章\r\n正文".data(using:.utf16LittleEndian)!
+        let value=try TXTImporter.prepare(data:original,title:"书")
+        try await TXTImporter.save(value,repository:repo)
+        XCTAssertEqual(try store.originalTXT(bookID:value.book.id),original)
+        XCTAssertEqual(try store.storageUsage().originalBytes,Int64(original.count))
+        let other=SQLiteSourceStore(file:folder.appendingPathComponent("restored")),backup=try store.exportBackup()
+        _=try other.restoreBackup(backup,preview:other.previewBackup(backup))
+        XCTAssertEqual(try other.originalTXT(bookID:value.book.id),original)
+        XCTAssertThrowsError(try other.addBookWithChapters(value.book,chapters:value.chapters,localBodies:value.bodies,originalTXT:Data("wrong".utf8)))
+        try other.removeBook(id:value.book.id)
+        XCTAssertNil(try other.originalTXT(bookID:value.book.id))
+    }
     func testBlankPreface()throws{
         let raw="\n\n第一章 开始\n正文\n\n"
         let sections=try TXTImporter.sections(raw)
