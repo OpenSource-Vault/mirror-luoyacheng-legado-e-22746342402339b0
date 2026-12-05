@@ -152,6 +152,12 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     // Optional for decoding preferences persisted by earlier versions.
     public var interaction:ReaderInteraction?
     public var originalLayout:OriginalReaderLayout?
+    public var originalStyleName:String?
+    public var originalNightBackground:String?
+    public var originalNightForeground:String?
+    public var backgroundAsset:String?
+    public var backgroundAlpha:Double?
+    public var backgroundOpacity:Double{min(1,max(0,(backgroundAlpha ?? 1).isFinite ? (backgroundAlpha ?? 1):1))}
     public var layout:OriginalReaderLayout{
         get{if let originalLayout{return originalLayout.validated};var value=OriginalReaderLayout();value.top=margin;value.bottom=margin;value.left=margin;value.right=margin;return value.validated}
         set{originalLayout=newValue.validated}
@@ -170,6 +176,10 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         value.margin=clamp(margin,8...40,16)
         if let interaction{value.interaction=interaction.validated}
         if let originalLayout{value.originalLayout=originalLayout.validated}
+        if let backgroundAsset,!OriginalReaderStyle.backgrounds.contains(where:{$0.asset==backgroundAsset}){value.backgroundAsset=nil}
+        if let originalNightBackground,Self.rgb(originalNightBackground)==nil{value.originalNightBackground=nil}
+        if let originalNightForeground,Self.rgb(originalNightForeground)==nil{value.originalNightForeground=nil}
+        if backgroundAlpha != nil{value.backgroundAlpha=backgroundOpacity}
         if let name=systemFontName,name.isEmpty || name.utf8.count>128 || name.contains("\0"){value.systemFontName=nil}
         if Self.rgb(customBackground)==nil{value.customBackground="F7F2E5"}
         if Self.rgb(customForeground)==nil{value.customForeground="38352E"}
@@ -192,7 +202,7 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         case .sepia:pair=("F7F2E5","38352E")
         case .green:pair=("E1EDDF","283D2A")
         case .dark:pair=("171717","EDEDED")
-        case .custom:pair=(validated.customBackground,validated.customForeground)
+        case .custom:pair=dark && originalStyleName != nil ? (validated.originalNightBackground ?? validated.customBackground,validated.originalNightForeground ?? validated.customForeground):(validated.customBackground,validated.customForeground)
         }
         return (Self.rgb(pair.0)!,Self.rgb(pair.1)!)
     }

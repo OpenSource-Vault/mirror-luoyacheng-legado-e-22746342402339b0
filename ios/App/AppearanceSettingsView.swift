@@ -10,6 +10,7 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.preferences.v1") private var data=Data()
     @State private var preferences=ReadingPreferences()
     @State private var reading=false
+    @State private var themeList=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
     @State private var cleanup=CleanupPreferences()
     @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
@@ -26,6 +27,7 @@ struct AppearanceSettingsView:View{
             Section{
                 Picker("主题模式",selection:$appearance){Text("跟随系统").tag(AppAppearance.system);Text("日间").tag(AppAppearance.light);Text("夜间").tag(AppAppearance.dark)}
                 Toggle("使用原版日夜配色",isOn:$originalColors)
+                Button("主题列表"){themeList=true}
                 Button("阅读界面"){preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}
             }
             Section("日间"){
@@ -37,9 +39,15 @@ struct AppearanceSettingsView:View{
                 Button("恢复默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030"}
             }
         }.navigationTitle("主题设置")
+        .sheet(isPresented:$themeList){NavigationStack{List(OriginalAppTheme.defaults){theme in Button{applyTheme(theme);themeList=false}label:{HStack{Text(theme.name);Spacer();ForEach([theme.primary,theme.accent,theme.background,theme.bottom],id:\.self){hex in Circle().fill(Color(cgColor:ReadingPreferences.rgb(hex)!)).frame(width:24,height:24)}}}.buttonStyle(.plain)}.navigationTitle("主题列表").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){themeList=false}}}}}
         .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .onChange(of:cleanup){_,value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}}
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
+    }
+    private func applyTheme(_ theme:OriginalAppTheme){
+        originalColors=true
+        if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;appearance = .dark}
+        else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;appearance = .light}
     }
     private func color(_ title:String,_ hex:Binding<String>)->some View{
         ColorPicker(title,selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in

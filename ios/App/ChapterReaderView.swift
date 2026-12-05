@@ -25,6 +25,7 @@ import CoreText
     @State private var switchSheet=false
     @State private var switchSources:[SourceDocument]=[]
     @State private var editingContent=false
+    @State private var originalAvailable=true
     @State private var inlineSelection=false
     @State private var selectionRange=NSRange(location:0,length:0)
     @State private var lookupWord=""
@@ -140,7 +141,7 @@ import CoreText
             }}
             if readerMenuVisible && !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
             if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
-        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background{GeometryReader{geo in ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped().opacity(preferences.backgroundOpacity)}}}.ignoresSafeArea()}.navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar(readerMenuVisible || content==nil ? .visible:.hidden,for:.navigationBar)
         .toolbar(.hidden,for:.tabBar)
         .statusBarHidden(layout.hideStatusBar && !readerMenuVisible)
@@ -363,10 +364,11 @@ import CoreText
                     cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
                 }else{cached=nil}
                 try Task.checkCancellation()
+                originalAvailable=cached != nil
                 originalContent=cached ?? currentBook?.chapterEdits[chapter?.url ?? ""].map{ChapterContent(title:$0.title,text:$0.text)}
                 if cached==nil,currentBook?.chapterEdits[chapter?.url ?? ""]==nil,grantedNetwork,source != nil,!book.isLocalBook{
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin))
-                    try Task.checkCancellation();originalContent=loaded;message="";applyCleanup();return
+                    try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return
                 }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"请确认后加载正文"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
@@ -380,7 +382,7 @@ import CoreText
             do{
                 let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:allowScript,allowLogin:allowLogin),refresh:force)
                 try Task.checkCancellation()
-                originalContent=loaded
+                originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
                 if !allowScript && !allowLogin && !allowScriptNetwork && !persistVariables{preloadNext()}
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
@@ -511,7 +513,8 @@ import CoreText
             do{
                 guard let expected=currentBook else{throw ReadingStateError.conflict}
                 currentBook=try await repository.editChapter(expected:expected,url:chapter.url,edit:edit)
-                saveTask=nil;editingContent=false;inlineSelection=false;applyCleanup()
+                saveTask=nil;editingContent=false;inlineSelection=false
+                if edit==nil && !originalAvailable{originalContent=nil;content=nil;rendered=nil;pages=[];message="原文未缓存，请重新加载"}else{applyCleanup()}
             }catch{message=error.localizedDescription;editingContent=false}
         }
     }
