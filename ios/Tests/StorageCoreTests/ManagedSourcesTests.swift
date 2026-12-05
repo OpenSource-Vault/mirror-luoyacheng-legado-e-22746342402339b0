@@ -66,6 +66,24 @@ final class ManagedSourcesTests:XCTestCase {
             XCTAssertThrowsError(try preview.rollbackPreview(after:restored.records))
         }
     }
+    func testPersistentSubscriptionRollback()throws{
+        try withStore{store in
+            let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)
+            _=try store.merge(old)
+            let incoming=try decode(#"[{"bookSourceUrl":"a","bookSourceName":"new"},{"sourceUrl":"b"}]"#)
+            let preview=try SourceUpdatePreview(incoming:incoming,current:store.load())
+            _=try store.importManaged(incoming,mode:.replaceExisting,expected:preview)
+            XCTAssertTrue(try store.hasSubscriptionRollback())
+            let restored=try store.restoreSubscriptionRollback()
+            XCTAssertEqual(restored.map(\.name),["old","b"])
+            XCTAssertFalse(try store.hasSubscriptionRollback())
+            let again=try SourceUpdatePreview(incoming:incoming,current:store.load())
+            _=try store.importManaged(incoming,mode:.replaceExisting,expected:again)
+            _=try store.patchSources(ids:[old[0].id],patch:SourceMetadataPatch(name:"local"))
+            XCTAssertThrowsError(try store.restoreSubscriptionRollback())
+            XCTAssertEqual(try store.load().first?.name,"local")
+        }
+    }
     func testPatchAndStaleEdit()throws{
         try withStore{store in
             let records=try decode(#"[{"bookSourceUrl":"a","custom":{"a":true}},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)

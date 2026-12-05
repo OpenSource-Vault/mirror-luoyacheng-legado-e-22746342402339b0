@@ -38,6 +38,7 @@ public struct ReviewDetailPlan:Sendable{
                 try OnlineSelector.validate(rule,list:key.hasSuffix("ListRule"));rules[key]=rule
             }
         }
+        if let next=fields["reviewDetailNextPageUrl"]?.string,!next.isEmpty{try OnlineSelector.validate(next,list:false);rules["reviewDetailNextPageUrl"]=next}
         guard rules["detailListRule"] != nil,rules["detailIdRule"] != nil,rules["detailContentRule"] != nil,
               rules["replyListRule"]==nil || (rules["replyIdRule"] != nil && rules["replyContentRule"] != nil) else{throw SearchFailure.unsupported}
         let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
@@ -79,8 +80,34 @@ public struct ReviewDetailPlan:Sendable{
         return result
     }
     public func load(using transport:any BookPageTransport)async throws->[ReviewDetail]{
-        let response=try await transport.fetchPage(request,source:source,permission:permission)
-        try Task.checkCancellation()
-        return try parse(response)
+        var current=request,visited=Set<URL>(),ids=Set<String>(),result:[ReviewDetail]=[],replyCount=0
+        func canonical(_ url:URL)->URL{
+            var parts=URLComponents(url:url,resolvingAgainstBaseURL:false);parts?.fragment=nil
+            if parts?.port==443{parts?.port=nil}
+            return parts?.url ?? url
+        }
+        for page in 1...4{
+            try Task.checkCancellation()
+            let key=canonical(current.url)
+            guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
+            let response=try await transport.fetchPage(current,source:source,permission:permission)
+            try Task.checkCancellation()
+            let actual=canonical(response.url)
+            if actual != key,!visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
+            for item in try parse(response) where ids.insert(item.id).inserted{
+                replyCount+=item.replies.count
+                guard result.count<200,replyCount<=500 else{throw SearchFailure.limit}
+                result.append(item)
+            }
+            guard let rule=rules["reviewDetailNextPageUrl"] else{return result}
+            let text=try response.text()
+            let links=try RuleEngine().strings(rule,in:text).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+            guard links.count<=1 else{throw SearchFailure.invalidResponse}
+            guard let raw=links.first else{return result}
+            guard page<4 else{throw SearchFailure.limit}
+            guard raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+            current=try StaticPageRequest.validate(SourceRequest(url:canonical(url)),source:source,permission:permission)
+        }
+        throw SearchFailure.limit
     }
 }

@@ -53,9 +53,40 @@ public struct SQLiteSourceStore: Sendable {
                 let updated=accepted.filter{existing[$0.id] != nil && existing[$0.id] != $0}.count
                 let merged=SourceStore.merge(current,accepted)
                 try upsert(db,merged.enumerated().filter{ existing[$0.element.id] != $0.element }.map{($0.offset,$0.element)})
+                if let expected,case .replaceExisting=mode,updated>0{
+                    let payload=try expected.rollbackData()
+                    try statement(db,"INSERT INTO subscription_rollback(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload"){stmt in
+                        let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
+                        let rc=payload.withUnsafeBytes{sqlite3_bind_blob(stmt,1,$0.baseAddress,Int32($0.count),transient)}
+                        guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+                    }
+                }
                 return ManagedImportResult(records:merged,inserted:inserted,replaced:updated,skipped:unique.count-inserted-updated,duplicates:incoming.count-unique.count)
             }
         }
+    }
+    private func pendingRollback(_ db:OpaquePointer)throws->SourceUpdatePreview?{
+        try statement(db,"SELECT payload FROM subscription_rollback WHERE id=1"){stmt in
+            let rc=sqlite3_step(stmt)
+            if rc==SQLITE_DONE{return nil}
+            guard rc==SQLITE_ROW,let bytes=sqlite3_column_blob(stmt,0),sqlite3_column_bytes(stmt,0)<=16*1024*1024 else{throw failure(db)}
+            return try SourceUpdatePreview.decodeRollback(Data(bytes:bytes,count:Int(sqlite3_column_bytes(stmt,0))))
+        }
+    }
+    public func hasSubscriptionRollback()throws->Bool{
+        try withDatabase{db in try pendingRollback(db) != nil}
+    }
+    public func restoreSubscriptionRollback()throws->[SourceDocument]{
+        try withDatabase{db in try transaction(db){
+            guard let preview=try pendingRollback(db) else{throw SourceEditError.missing}
+            let current=try read(db)
+            guard preview.matches(current) else{throw SourceEditError.conflict}
+            let old=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
+            let merged=SourceStore.merge(current,preview.incoming)
+            try upsert(db,merged.enumerated().filter{old[$0.element.id] != $0.element}.map{($0.offset,$0.element)})
+            try execute(db,"DELETE FROM subscription_rollback")
+            return merged
+        }}
     }
     /// Modify only the current record inside a transaction, never a stale UI copy.
     public func patchSources(ids:Set<String>,patch:SourceMetadataPatch)throws->[SourceDocument] {
@@ -128,6 +159,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "PRAGMA journal_mode=WAL")
         try execute(db, "PRAGMA foreign_keys=ON")
         try execute(db, "CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS subscription_rollback (id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS rss_articles (source_id TEXT PRIMARY KEY NOT NULL REFERENCES sources(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
@@ -796,6 +828,8 @@ public actor SourceRepository {
         // Revalidate the complete payload at the transaction boundary.
         try store.importManaged(SourceCodec.decode(SourceCodec.encode(documents)),mode:mode)
     }
+    public func hasSubscriptionRollback()throws->Bool{try store.hasSubscriptionRollback()}
+    public func restoreSubscriptionRollback()throws->[SourceDocument]{try store.restoreSubscriptionRollback()}
     public func applySourceUpdate(_ preview:SourceUpdatePreview,mode:SourceImportMode)throws->ManagedImportResult{
         let incoming=try SourceCodec.decode(SourceCodec.encode(preview.incoming))
         return try store.importManaged(incoming,mode:mode,expected:preview)
@@ -954,6 +988,7 @@ extension SQLiteSourceStore{
                 try Task.checkCancellation()
                 try execute(db,"DELETE FROM library_books")
                 try execute(db,"DELETE FROM sources")
+                try execute(db,"DELETE FROM subscription_rollback")
                 try execute(db,"DELETE FROM script_variables")
                 let grouped=Dictionary(grouping:incoming,by:\.table)
                 for table in BackupTable.allCases{

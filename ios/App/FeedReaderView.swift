@@ -53,7 +53,7 @@ import RSSCore
             NavigationLink("订阅源管理"){SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}
         }label:{Image(systemName:"plus")}}}
         .sheet(isPresented:$adding){addView}
-        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("刷新"){refresh()}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；不执行脚本或自动加载外部图片。任一页失败保留旧数据。")}
+        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("静态规则刷新"){refresh()};Button("允许离线 JS 解析"){refresh(allowScript:true)}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；JS 仅解析响应，不授权脚本网络、登录或持久状态。任一页失败保留旧数据。")}
         .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
         .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
         .onAppear{Task{await reload()}}
@@ -120,12 +120,12 @@ import RSSCore
     private func reload()async{
         do{articles=try await repository.feedArticles()}catch{message="读取订阅失败"}
     }
-    private func refresh(){
+    private func refresh(allowScript:Bool=false){
         guard work==nil,let source=selected else{return}
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let values=try await FeedPlan(source:source).load(using:transport)
+                let values=try await FeedPlan(source:source,allowScript:allowScript).load(using:transport)
                 try Task.checkCancellation()
                 try await repository.mergeFeed(expected:source,incoming:values)
                 await reload();message="已刷新 \(values.count) 篇"

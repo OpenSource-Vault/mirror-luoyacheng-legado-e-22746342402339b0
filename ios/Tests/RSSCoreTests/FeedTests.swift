@@ -47,6 +47,16 @@ final class FeedTests:XCTestCase{
         XCTAssertThrowsError(try parse(standard,"<rss/>"))
         XCTAssertTrue(try parse(standard,"<rss><channel/></rss>").isEmpty)
     }
+    func testExplicitOfflineScriptFeed()async throws{
+        let source=try source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"@js:JSON.parse(result).items","ruleTitle":"@js:JSON.parse(result).title","ruleDescription":"$.body"}"#)
+        XCTAssertThrowsError(try FeedPlan(source:source))
+        let plan=try FeedPlan(source:source,allowScript:true)
+        let fixture=FeedPagingFixture(["/feed":#"{"items":[{"title":"动态","body":"正文"}]}"#])
+        let items=try await plan.load(using:fixture)
+        XCTAssertEqual(items.map(\.title),["动态"])
+        XCTAssertEqual(items.first?.body,"正文")
+        let paths=await fixture.visited();XCTAssertEqual(paths,["/feed"])
+    }
     func testAtomPaginationAndOverlap()async throws{
         let plan=try FeedPlan(source:source())
         let fixture=FeedPagingFixture([

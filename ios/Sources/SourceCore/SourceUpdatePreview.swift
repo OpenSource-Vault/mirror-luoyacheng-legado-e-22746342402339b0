@@ -36,6 +36,25 @@ public struct SourceUpdatePreview:Sendable{
         guard current.filter({ids.contains($0.id)}).sorted(by:{$0.id<$1.id})==expected.sorted(by:{$0.id<$1.id}) else{throw SourceEditError.conflict}
         return try SourceUpdatePreview(incoming:old,current:current)
     }
+    public func rollbackData()throws->Data{
+        let old=incoming.compactMap{item -> SourceDocument? in
+            guard let original=prior[item.id],original != item else{return nil}
+            return original
+        }
+        if old.isEmpty{return Data()}
+        let ids=Set(old.map(\.id)),applied=incoming.filter{ids.contains($0.id)}
+        let data=try JSONEncoder().encode([SourceCodec.encode(old),SourceCodec.encode(applied)])
+        guard data.count<=16*1024*1024 else{throw SourceEditError.invalid}
+        return data
+    }
+    public static func decodeRollback(_ data:Data)throws->SourceUpdatePreview{
+        guard !data.isEmpty,data.count<=16*1024*1024 else{throw SourceEditError.invalid}
+        let parts=try JSONDecoder().decode([Data].self,from:data)
+        guard parts.count==2 else{throw SourceEditError.invalid}
+        let old=try SourceCodec.decode(parts[0]),applied=try SourceCodec.decode(parts[1])
+        guard old.count==applied.count,Set(old.map(\.id))==Set(applied.map(\.id)),Set(applied.map(\.id)).count==applied.count else{throw SourceEditError.invalid}
+        return try SourceUpdatePreview(incoming:old,current:applied)
+    }
     public func matches(_ current:[SourceDocument])->Bool{
         let ids=Set(incoming.map(\.id))
         var lookup:[String:SourceDocument]=[:]

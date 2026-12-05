@@ -16,20 +16,22 @@ public struct FeedPlan:Sendable{
     public let permission:SearchPermission
     public let request:SourceRequest
     private let rules:[String:String]
-    public init(source:SourceDocument)throws{
+    public init(source:SourceDocument,allowScript:Bool=false)throws{
         guard source.kind == .rss,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
-        // No dynamic listing, login, injected script or web view execution.
+        let grant=SearchPermission(sourceID:source.id,origin:origin).grantingScript(allowScript)
+        if let header=source.fields["header"]?.string,OnlineRuleSession.isScript(header){throw SearchFailure.unsupported}
+        // Only response-local script rules; no injected scripts or login.
         for name in ["loginUrl","loginCheckJs","injectJs","preloadJs","startHtml","startJs","shouldOverrideUrlLoading"]{
             if let value=source.fields[name],value != .null,value != .string(""){throw SearchFailure.unsupported}
         }
         var rules:[String:String]=[:]
         for name in ["ruleArticles","ruleTitle","ruleDescription","ruleLink","rulePubDate","ruleContent"]{
             if let value=source.fields[name]?.string,!value.isEmpty{
-                try OnlineSelector.validate(value,list:name=="ruleArticles");rules[name]=value
+                try OnlineRuleSession.validate(value,list:name=="ruleArticles",permission:grant);rules[name]=value
             }
         }
         if let next=source.fields["ruleNextPage"]?.string,!next.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
-            try OnlineSelector.validate(next,list:false)
+            try OnlineRuleSession.validate(next,list:false,permission:grant)
             rules["ruleNextPage"]=next
         }
         if rules["ruleArticles"] != nil, rules["ruleTitle"]==nil{throw SearchFailure.unsupported}
@@ -41,7 +43,7 @@ public struct FeedPlan:Sendable{
             endpoint=selected
         }
         self.source=source;self.rules=rules
-        permission=SearchPermission(sourceID:source.id,origin:origin)
+        permission=grant
         request=try StaticPageRequest.validate(SourceRequest(url:endpoint),source:source,permission:permission)
     }
     public func parse(_ response:SourceResponse)throws->[FeedArticle]{try parsePage(response).articles}
@@ -83,6 +85,9 @@ public struct FeedPlan:Sendable{
             guard values.count<=1 else{throw SearchFailure.invalidResponse}
             next=values.first
         }
+        return (try articles(entries,response:response),next)
+    }
+    private func articles(_ entries:[RawEntry],response:SourceResponse)throws->[FeedArticle]{
         var seen=Set<String>(),result:[FeedArticle]=[]
         func plain(_ raw:String)throws->String{
             if raw.contains("<"),raw.contains(">"){return try PlainChapterText.fromHTML(raw)}
@@ -101,7 +106,37 @@ public struct FeedPlan:Sendable{
             guard article.valid else{throw SearchFailure.limit}
             if seen.insert(id).inserted{result.append(article)}
         }
-        return (result,next)
+        return result
+    }
+    private func parseDynamic(_ response:SourceResponse,page:Int)async throws->(articles:[FeedArticle],next:String?){
+        guard permission.allowScript,permission.origin.allows(response.url),(200..<300).contains(response.status),
+              response.data.count<=512*1024,let list=rules["ruleArticles"] else{throw SearchFailure.unsupported}
+        let text=try response.text()
+        guard text.utf8.count<=512*1024,!text.contains("\0"),!text.uppercased().contains("<!DOCTYPE"),!text.uppercased().contains("<!ENTITY") else{throw SearchFailure.limit}
+        let session=OnlineRuleSession(source:source,permission:permission)
+        let nodes=try await session.elements(list,in:text,baseURL:response.url,page:page)
+        guard nodes.count<=200 else{throw SearchFailure.limit}
+        var entries:[RawEntry]=[]
+        for node in nodes{
+            try Task.checkCancellation()
+            guard node.utf8.count<=128*1024 else{throw SearchFailure.limit}
+            func field(_ key:String)async throws->String{
+                guard let rule=rules[key] else{return ""}
+                return try await session.strings(rule,in:node,baseURL:response.url,page:page).joined(separator:"\n")
+            }
+            let title=try await field("ruleTitle"),content=try await field("ruleContent")
+            let body:String
+            if content.isEmpty{body=try await field("ruleDescription")}else{body=content}
+            let link=try await field("ruleLink"),date=try await field("rulePubDate")
+            entries.append(RawEntry(title:title,body:body,link:link,date:date))
+        }
+        var next:String?
+        if let rule=rules["ruleNextPage"]{
+            let values=try await session.strings(rule,in:text,baseURL:response.url,page:page).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+            guard values.count<=1 else{throw SearchFailure.invalidResponse}
+            next=values.first
+        }
+        return (try articles(entries,response:response),next)
     }
     private func canonical(_ url:URL)->URL{
         var parts=URLComponents(url:url,resolvingAgainstBaseURL:false)
@@ -121,7 +156,8 @@ public struct FeedPlan:Sendable{
             try Task.checkCancellation()
             let actual=canonical(response.url)
             if actual != key,!visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
-            let parsed=try parsePage(response)
+            let parsed:(articles:[FeedArticle],next:String?)
+            if permission.allowScript,rules["ruleArticles"] != nil{parsed=try await parseDynamic(response,page:page)}else{parsed=try parsePage(response)}
             for article in parsed.articles where seen.insert(article.id).inserted{
                 guard result.count<200 else{throw SearchFailure.limit}
                 result.append(article)
