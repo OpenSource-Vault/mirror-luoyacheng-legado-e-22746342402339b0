@@ -36,3 +36,6 @@ CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化
 
 
 本轮用户要求集中开发、不主动 CI。B02 增加 JSONPath 分组括号及一元否定，沿用预算和全分支预检；C05 加入明确授权的 HTTPS TXT/EPUB 文件下载及现有预览确认、原文件保存通路（非完整 file 类型书源）；D02 在线 TTS 增加结构化 POST 表单/JSON、可选 speakSpeed 参数；E01 移植上游 CronSchedule.kt 五字段数字语法及 DOM/DOW 语义、八年搜索/时区、前后台共用调度；E02 按上游 MCP 增加 list_sources/get_source，仅本次明确选择的书源定义可读，默认统计，保留临时令牌和回环限制。新增回归测试，未执行。上次 CI #78 单测已通过、App 构建待确认；不修改 .github/ios-ci-request。尚未实现完整 Rhino/Android API、实际书源差分、EPUB CSS/字体、网络 WebView、HLS、完整评论及认证 TTS、原版 Provider 写接口及多设备同步；未验收的 B/C/D/E 不标完成，F 保持锁定。
+
+
+D03 追加明确授权的同源未加密 MPEG-TS HLS VOD：严格解析媒体列表及简单主列表（选择首个清晰度），仅重写为本机临时令牌路径，回环 127.0.0.1:18766，最多4连接、3并发远端请求、12MiB单片、1GiB会话限额，不转发登录 Cookie/认证字段，不访问未授权域，拒绝加密、直播、字节范围清单、fMP4、分离音轨和未识别扩展；支持播放/跳转进度恢复及离页清理，新增纯解析和片段边界测试。未运行新 CI 或真机；系统播放及网络兼容待验收。按用户要求不触发 CI，不发行、不虚报 BCDE 完整等效。

@@ -16,6 +16,21 @@ final class VideoTests:XCTestCase{
         let dref=box("dref",Data([0,0,0,0,0,0,0,1])+url)
         return box("ftyp",Data("isom0000".utf8))+box("moov",box("trak",box("mdia",box("minf",box("dinf",dref)))))+box("mdat",Data([1,2,3]))
     }
+    func testClearHLSPlaylistAndBoundaries()throws{
+        let base=URL(string:"https://example.test/media/index.m3u8")!,origin=try XCTUnwrap(HTTPSOrigin(base))
+        let raw="#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:4.5,\nfirst.ts\n#EXTINF:3,\nsecond.ts\n#EXT-X-ENDLIST\n"
+        guard case .media(let media)=try HLSPlaylist.parse(Data(raw.utf8),base:base,origin:origin) else{XCTFail("expected media");return}
+        XCTAssertEqual(media.duration,7.5)
+        XCTAssertEqual(media.segments[0].url.absoluteString,"https://example.test/media/first.ts")
+        let local=String(decoding:media.localManifest(),as:UTF8.self)
+        XCTAssertTrue(local.contains("s0.ts"));XCTAssertFalse(local.contains("https://"))
+        XCTAssertThrowsError(try HLSPlaylist.parse(Data(raw.replacingOccurrences(of:"first.ts",with:"https://other.test/first.ts").utf8),base:base,origin:origin))
+        XCTAssertThrowsError(try HLSPlaylist.parse(Data(raw.replacingOccurrences(of:"#EXTINF:4.5,",with:"#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:4.5,").utf8),base:base,origin:origin))
+        XCTAssertThrowsError(try HLSPlaylist.parse(Data(raw.replacingOccurrences(of:"#EXT-X-ENDLIST",with:"").utf8),base:base,origin:origin))
+        var ts=Data(repeating:0,count:188*3);for i in stride(from:0,to:ts.count,by:188){ts[i]=0x47}
+        XCTAssertNoThrow(try HLSMediaPlaylist.validateSegment(ts))
+        ts[188]=0;XCTAssertThrowsError(try HLSMediaPlaylist.validateSegment(ts))
+    }
     func testMovieContainer()throws{
         XCTAssertNoThrow(try LocalMovie.validate(movie()))
         XCTAssertThrowsError(try LocalMovie.validate(movie(external:true)))

@@ -19,6 +19,9 @@ import VideoCore
     var resume=false
     @State private var player=AVPlayer()
     @State private var file:URL?
+    @State private var stream:HLSLoopback?
+    @State private var confirmStream=false
+    private var loaded:Bool{file != nil || stream != nil}
     @State private var position=0
     @State private var task:Task<Void,Never>?
     @State private var saves:Task<LibraryRecord?,Never>?
@@ -42,7 +45,7 @@ import VideoCore
         ScrollView{
             VStack(spacing:16){
                 Text(chapter?.title ?? "").font(.headline)
-                if file != nil{
+                if loaded{
                     NativeVideoPlayer(player:player,pipActive:$pipActive).frame(height:240)
                     Slider(value:$seconds,in:0...max(1,duration),onEditingChanged:{active in
                         seeking=active
@@ -56,11 +59,13 @@ import VideoCore
                 Text("定时评论（JSON / XML）").font(.caption)
                 TimedTextPanel(time:seconds,track:$comments,formats:[.json,.xml])
                 chapterControls
+                Button("HLS 点播（同源、未加密 TS）"){confirmStream=true}.disabled(task != nil)
                 Text(message).font(.caption)
-                Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，不支持直播、HLS 或付费内容。").font(.caption).foregroundStyle(.secondary)
+                Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，HLS 入口支持同源未加密 MPEG-TS 点播；不支持直播、DRM 或付费内容。").font(.caption).foregroundStyle(.secondary)
             }.padding()
         }.navigationTitle("视频")
         .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
+        .confirmationDialog("访问可信 HLS 点播源？",isPresented:$confirmStream,titleVisibility:.visible){Button("加载 HLS"){load(streaming:true)}}message:{Text("仅同源 HTTPS 未加密 TS 片段，按需下载，通过本机临时代理播放。不会传递登录凭证。")}
         .task{
             guard !initialized else{return};initialized=true
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
@@ -71,7 +76,7 @@ import VideoCore
             while !Task.isCancelled{
                 try? await Task.sleep(nanoseconds:500_000_000)
                 guard !Task.isCancelled else{return}
-                if file != nil{
+                if loaded{
                     let time=player.currentTime().seconds
                     if !seeking,time.isFinite,time>=0{seconds=min(time,max(0,duration));if abs(Int(time)-lastSaved)>=10{save()}}
                     if player.currentItem?.status == .failed{message="视频解码失败";player.pause()}
@@ -90,7 +95,7 @@ import VideoCore
             Button("上一章"){change(-1)}.disabled(position==0 || task != nil)
             Spacer()
             if task != nil{Button("取消"){task?.cancel()}}
-            else{Button(file==nil ? "加载视频":"重新加载"){confirm=true}}
+            else{Button(loaded ? "重新加载本地视频":"加载完整视频"){confirm=true}}
             Spacer()
             Button("下一章"){change(1)}.disabled(position+1>=chapters.count || task != nil)
         }
@@ -105,21 +110,38 @@ import VideoCore
     private func release(){
         player.pause();player.replaceCurrentItem(with:nil)
         if let file{try? FileManager.default.removeItem(at:file)}
-        file=nil;digest=nil;seconds=0;duration=0;seeking=false;pipActive=false;lastSaved = -10
+        stream?.stop();stream=nil;file=nil;digest=nil;seconds=0;duration=0;seeking=false;pipActive=false;lastSaved = -10
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
-    private func load(){
+    private func load(streaming:Bool=false){
         guard task==nil,let chapter else{return}
         player.pause();save()
-        let prior=file != nil ? Int(seconds):restored?.offset ?? 0,priorDigest=digest ?? restored?.contentDigest
+        let prior=loaded ? Int(seconds):restored?.offset ?? 0,priorDigest=digest ?? restored?.contentDigest
         release();message="正在加载"
         task=Task{@MainActor in
             defer{task=nil}
-            var temporary:URL?
-            defer{if let temporary{player.replaceCurrentItem(with:nil);try? FileManager.default.removeItem(at:temporary)}}
+            var temporary:URL?,pendingStream:HLSLoopback?
+            defer{if let temporary{player.replaceCurrentItem(with:nil);try? FileManager.default.removeItem(at:temporary)};if let pendingStream{player.replaceCurrentItem(with:nil);pendingStream.stop()}}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                if streaming{
+                    let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
+                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin)
+                    pendingStream=media
+                    let local=try await media.start()
+                    let asset=AVURLAsset(url:local)
+                    guard try await asset.load(.isPlayable) else{throw SearchFailure.invalidResponse}
+                    try Task.checkCancellation()
+                    let item=AVPlayerItem(asset:asset)
+                    let offset=priorDigest==media.digest ? min(Double(prior),max(0,media.duration-0.05)):0
+                    player.replaceCurrentItem(with:item)
+                    await player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
+                    try Task.checkCancellation()
+                    stream=media;pendingStream=nil;digest=media.digest;seconds=offset;duration=media.duration;restored=nil
+                    message="HLS 已加载，请点击播放"
+                    return
+                }
                 let loaded=try await VideoLoader(transport:transport).loadWithTrack(plan)
                 let bytes=loaded.data
                 if let track=loaded.track{
@@ -148,7 +170,7 @@ import VideoCore
         }
     }
     private func save(){
-        guard let baseline=current,let chapter,let digest,file != nil else{return}
+        guard let baseline=current,let chapter,let digest,loaded else{return}
         let time=player.currentTime().seconds
         let offset=Int(max(0,time.isFinite ? min(86400,time):seconds))
         lastSaved=offset
