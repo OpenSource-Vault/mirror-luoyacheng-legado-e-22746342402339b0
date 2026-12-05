@@ -41,7 +41,7 @@ let package = Package(
         .target(name: "TypographyCore"),
         .target(name: "DiagnosticsCore"),
         .testTarget(name: "DiagnosticsCoreTests", dependencies: ["DiagnosticsCore","StorageCore","SigmaCore"]),
-        .target(name: "BackupCore", dependencies: ["StorageCore","NetworkCore"]),
+        .target(name: "BackupCore", dependencies: ["StorageCore","NetworkCore","SigmaCore"]),
         .testTarget(name: "BackupCoreTests", dependencies: ["BackupCore","StorageCore","SigmaCore","SourceCore"]),
         .target(name: "RSSCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine","ContentCore"]),
         .testTarget(name: "RSSCoreTests", dependencies: ["RSSCore","SigmaCore","SourceCore","NetworkCore","StorageCore"]),

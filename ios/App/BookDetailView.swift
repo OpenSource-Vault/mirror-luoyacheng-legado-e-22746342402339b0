@@ -366,6 +366,7 @@ import LocalBookCore
             .onDisappear{refreshing?.cancel()}
     }
     @ViewBuilder private var management:some View{
+        if latestBook != nil{NavigationLink("阅读进度迁移"){BookProgressTransferView(bookID:book.id,repository:repository,onRestored:{await reload()})}}
         if !book.isLocalBook,activeSource != nil{
             if refreshing != nil{Button("取消目录更新",role:.cancel){refreshing?.cancel()}}
             else{Button("刷新书籍详情与目录",systemImage:"arrow.clockwise"){refreshConfirm=true}.disabled(latestBook==nil)}

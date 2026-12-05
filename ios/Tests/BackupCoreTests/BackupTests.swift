@@ -95,3 +95,18 @@ final class BackupTests:XCTestCase{
         XCTAssertThrowsError(try endpoint.request(method:"DELETE"))
     }
 }
+
+final class BookProgressTransferTests:XCTestCase{
+    func testRoundtripAndExactChapterIdentity()throws{
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("书")])
+        let position=ReadingPosition(chapterURL:"chapter",chapterIndex:0,chapterTitle:"章",offset:10)
+        let current=try book.updatingReading(position:position)
+        let value=try BookProgressTransfer(book:current)
+        XCTAssertEqual(try BookProgressTransfer.decode(value.data()),value)
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("chapter"),"title":.string("章"),"index":.integer(0)])
+        XCTAssertEqual(try value.target(book:book,chapters:[chapter]),position)
+        XCTAssertThrowsError(try value.target(book:book,chapters:[]))
+        XCTAssertThrowsError(try value.target(book:LibraryRecord(fields:["bookUrl":.string("other")]),chapters:[chapter]))
+        XCTAssertNoThrow(try WebDAVEndpoint(address:"https://example.test/book.readerprogress"))
+    }
+}

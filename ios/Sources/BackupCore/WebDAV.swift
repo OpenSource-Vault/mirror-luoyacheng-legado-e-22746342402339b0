@@ -17,7 +17,7 @@ public struct WebDAVEndpoint:Sendable{
     private let authorization:String?
     public init(address:String,username:String="",password:String="")throws{
         guard address.utf8.count<=8192,let url=URL(string:address),HTTPSOrigin(url) != nil,
-              url.pathExtension.lowercased()=="readerbackup",url.query==nil,url.fragment==nil,
+              ["readerbackup","readerprogress"].contains(url.pathExtension.lowercased()),url.query==nil,url.fragment==nil,
               !username.contains(":"),username.utf8.count<=1024,password.utf8.count<=4096,
               !username.contains("\r"),!username.contains("\n"),!password.contains("\r"),!password.contains("\n"),
               !username.isEmpty || password.isEmpty else{throw WebDAVError.invalid}
@@ -73,12 +73,29 @@ public actor WebDAVClient{
         return true
     }
     public func download(_ endpoint:WebDAVEndpoint)async throws->Data{
+        guard endpoint.url.pathExtension.lowercased()=="readerbackup" else{throw WebDAVError.invalid}
         let (status,data)=try await send(endpoint.request(method:"GET"),limit:EncryptedBackup.maxBytes)
         guard status==200 else{throw WebDAVError.refused(status)}
         try EncryptedBackup.validateTransport(data)
         return data
     }
+    public func downloadProgress(_ endpoint:WebDAVEndpoint)async throws->BookProgressTransfer{
+        guard endpoint.url.pathExtension.lowercased()=="readerprogress" else{throw WebDAVError.invalid}
+        let (status,data)=try await send(endpoint.request(method:"GET"),limit:BookProgressTransfer.maxBytes)
+        guard status==200 else{throw WebDAVError.refused(status)}
+        return try BookProgressTransfer.decode(data)
+    }
+    public func uploadProgress(_ value:BookProgressTransfer,to endpoint:WebDAVEndpoint)async throws{
+        guard endpoint.url.pathExtension.lowercased()=="readerprogress" else{throw WebDAVError.invalid}
+        let data=try value.data()
+        guard !(try await probe(endpoint)) else{throw WebDAVError.refused(412)}
+        let (status,_)=try await send(endpoint.request(method:"PUT",data:data),limit:65536)
+        guard [200,201,204].contains(status) else{throw WebDAVError.refused(status)}
+        let result=try await downloadProgress(endpoint)
+        guard result==value else{throw WebDAVError.mismatch}
+    }
     public func uploadNew(_ data:Data,to endpoint:WebDAVEndpoint)async throws{
+        guard endpoint.url.pathExtension.lowercased()=="readerbackup" else{throw WebDAVError.invalid}
         try EncryptedBackup.validateTransport(data)
         let exists=try await probe(endpoint)
         guard !exists else{throw WebDAVError.refused(412)}
