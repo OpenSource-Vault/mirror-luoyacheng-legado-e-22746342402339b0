@@ -52,3 +52,8 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - C18/C19：纳入候选 4b1768a 的确认入口；脚本登录也接入租约，POST 在启动确认时固定；登录 Cookie/手动凭据在新代际首次使用前清除，拒绝非同一 store 签发的租约。直接 revoke 后旧租约立即不能读取/发请求，物理 Cookie 清理仍是下次使用或显式 clear 时进行，不是即时同步清除。
 - **有意限制**：默认禁止 HTTP/跨域/IP 字面量和任意 Java 类加载；HTTPS 域校验并非 DNS/IP 防火墙。
 - **未移植/未闭环**：旧 nil lease 入口、后台阅读/RSS/媒体等全入口接线、全局额度、即时 Cookie 清理、WebKit 子资源撤销、在途取消、持久授权迁移、Jsoup/AnalyzeUrl/DOM。尚未进行真实 Android/iOS E2E；此提交仅基础设施，无 E2E。
+
+## E1 #99 模拟器构建回归
+
+- CI #99（3ec3b9b）：契约、Swift 单元测试、工程生成通过；模拟器编译失败，ARM64 未执行。日志在 WebLoginView.swift:13 报 generic parameter 'R' could not be inferred。审查发现新登录按钮 catch 内的隐式 error 与 @State error 同名，且错误位于 SwiftUI result builder 内。修复为独立 openLogin 方法、显式 self.error，减少 builder 内复杂推断。该根因判断仍待下一次 Xcode 编译确认；不将其视为已经验收。
+- 先单独修复基线，不合入阅读/离线/媒体候选；候选重新基于修复提交，保留原修改及测试，待基线全绿再合入。仅基础设施，无 E2E。

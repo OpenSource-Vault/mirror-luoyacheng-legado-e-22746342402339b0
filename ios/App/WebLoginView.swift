@@ -18,12 +18,7 @@ import WebLoginCore
                         Text(policy.origin.display).textSelection(.enabled)
                         Text("仅在你确认这是可信书源时打开。登录在独立网页中进行，不自动填写密码，不执行导入脚本。跨站登录、第三方资源可能被阻止。").font(.footnote)
                         Toggle("我确认此网站可信",isOn:$approved)
-                        Button("打开独立登录网页") {
-                            do{
-                                let approvedPolicy=try registry.authorize(policy)
-                                session=WebLoginSession(policy:approvedPolicy,registry:registry)
-                            }catch{error="授权失败"}
-                        }.disabled(!approved || busy)
+                        Button("打开独立登录网页",action:openLogin).disabled(!approved || busy)
                     }
                     Section {
                         Button("清除本地登录会话",role:.destructive) {
@@ -40,6 +35,15 @@ import WebLoginCore
         }.navigationTitle("书源登录").navigationBarTitleDisplayMode(.inline)
         .onDisappear { session?.close();session=nil;approved=false }
         .alert("书源登录",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})) { Button("确定"){error=nil} } message:{Text(error ?? "")}
+    }
+    private func openLogin(){
+        guard approved,!busy,session==nil else{return}
+        do{
+            let approvedPolicy=try registry.authorize(policy)
+            session=WebLoginSession(policy:approvedPolicy,registry:registry)
+        }catch{
+            self.error="授权失败"
+        }
     }
 }
 @MainActor private struct BrowserPanel:View {
