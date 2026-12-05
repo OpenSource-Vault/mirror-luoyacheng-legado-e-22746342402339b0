@@ -92,3 +92,5 @@ CI 47427167327（ea6a8de）：单元测试、XcodeGen、模拟器与 ARM64 构�
 CI 47477066007（0a2579a）全部集成步骤成功。新增可选响应级共享 QuickJS 上下文：静态匿名授权脚本之间保留库闭包、函数与全局对象，逐次刷新 host bindings/预算，异常或取消销毁上下文；网络、登录与持久变量模式保留隔离执行。不是跨请求 Rhino 全局池或 Android Java 对象等效。新增共享、隔离、异常重置回归。待集成 CI。
 
 新增 BaseSource 独立变量 getVariable/putVariable/setVariable 与 getKey 兼容，命名变量和独立变量分离；事务回滚测试。修复静态列表规则的前缀传递。待统一 CI。
+
+CI 47477486305（631ef75）全部成功。CI 47477978999（fc7adbd）失败，RuntimeHardeningTests.testCancellationAndRecovery 在 JS_FreeRuntime 的 gc_obj_list 断言触发 SIGABRT。撤回新共享 VM 至已通过的 fresh runtime 路径，保留变量及历史；共享 VM 缺口重新打开，不删取消测试。新增共用有界选择器、getString/getStringList/getElement/getElements 子集及合成回归。内联 jsLib 256KiB，远程库总量仍128KiB。待 CI。

@@ -62,7 +62,7 @@ let package = Package(
         .target(name: "WebLoginCore", dependencies: ["NetworkCore", "SourceCore", "SigmaCore","JavaScriptRuntime","ScriptContextCore","ScriptNetworkCore"]),
         .testTarget(name: "WebLoginCoreTests", dependencies: ["WebLoginCore", "NetworkCore", "SourceCore","SigmaCore"]),
         .target(name: "JavaCompat"),
-        .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore","SourceCore"]),
+        .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore","SourceCore","RuleEngine"]),
         .target(name: "ScriptNetworkCore", dependencies: ["ScriptContextCore", "JavaScriptRuntime", "NetworkCore", "RuleEngine", "SigmaCore"]),
         .testTarget(name: "ScriptIntegrationTests", dependencies: ["ScriptContextCore", "ScriptNetworkCore", "JavaScriptRuntime", "SigmaCore", "NetworkCore", "StorageCore","SourceCore"]),
         .target(name: "JavaScriptRuntime", dependencies: ["SigmaCore", .product(name: "QuickJS", package: "QuickJS-Swift")],resources:[.copy("Resources/cryptojs.min.js"),.copy("Resources/cryptojs.LICENSE.txt")]),

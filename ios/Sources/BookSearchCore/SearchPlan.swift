@@ -34,7 +34,7 @@ public struct SearchPermission:Sendable {
         SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage)
     }
     func scriptSession(source:SourceDocument)->SourceScriptSession{
-        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:allowScript && !allowLogin && !allowScriptNetwork && scriptStorage==nil)
+        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source)
     }
     public func allows(_ request:SourceRequest)->Bool {
         origin.allows(request.url) && (request.method == .get || (allowScriptNetwork && request.method == .head) || (allowPOST && request.method == .post))
@@ -57,97 +57,11 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
 /// General imported regex, arbitrary XPath functions and dynamic templates remain denied.
 public enum OnlineSelector {
     public static func validate(_ raw:String,list:Bool)throws {
-        let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !rule.isEmpty,rule.utf8.count<=512 else { throw SearchFailure.unsupported }
-        if rule.contains("##"){
-            guard !list else{throw SearchFailure.unsupported}
-            let firstOnly=rule.hasSuffix("###")
-            let raw=firstOnly ? String(rule.dropLast(3)):rule
-            let pieces=raw.components(separatedBy:"##")
-            guard (2...3).contains(pieces.count),!firstOnly || pieces.count==3 else{throw SearchFailure.unsupported}
-            let groups=try BoundedRegex.validate(pieces[1])
-            if pieces.count==3{try BoundedRegex.validateReplacement(pieces[2],groups:groups)}
-            if !pieces[0].isEmpty{try validate(pieces[0],list:false)}
-            return
-        }
-        var value=rule
-        if list, value.first=="-" || value.first=="+" { value.removeFirst() }
-        let mode=value.lowercased()
-        if mode.hasPrefix("@regex:") || value.hasPrefix(":"){
-            let pattern=String(value.dropFirst(mode.hasPrefix("@regex:") ? 7:1))
-            guard !list else{throw SearchFailure.unsupported}
-            _=try BoundedRegex.validate(pattern)
-            return
-        }
-        if mode.hasPrefix("@xpath:") || value.hasPrefix("//") || value.hasPrefix("./"){
-            let xpath=mode.hasPrefix("@xpath:") ? String(value.dropFirst(7)):value
-            try validateXPath(xpath,list:list)
-            return
-        }
-        // Split only top-level operators, not JSONPath predicates or quoted keys.
-        let composition=try RuleEngine.splitOnlineComposition(value)
-        if composition.separator != nil {
-            let branches=composition.parts.map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}
-            guard (2...8).contains(branches.count),branches.allSatisfy({!$0.isEmpty}) else{throw SearchFailure.unsupported}
-            func modeOf(_ branch:String)->String{
-                let lower=branch.lowercased()
-                if branch.hasPrefix("$") || lower.hasPrefix("@json:"){return "json"}
-                if branch.hasPrefix(":") || lower.hasPrefix("@regex:"){return "regex"}
-                if branch.hasPrefix("//") || branch.hasPrefix("./") || lower.hasPrefix("@xpath:"){return "xpath"}
-                return "css"
-            }
-            let mode=modeOf(branches[0])
-            guard mode=="json" || mode=="css" else{throw SearchFailure.unsupported}
-            for branch in branches{
-                guard mode==modeOf(branch),!branch.hasPrefix("-"),!branch.hasPrefix("+") else{throw SearchFailure.unsupported}
-                try validate(branch,list:list)
-            }
-            return
-        }
-        let lower=value.lowercased()
-        if lower.hasPrefix("@json:"){value=String(value.dropFirst(6))}
-        if value.hasPrefix("$"){
-            try RuleEngine.validateOnlineJSONPath(value)
-            return
-        }
-        if lower.hasPrefix("@css:"){value=String(value.dropFirst(5))}
-        // Simple tag, class, id, descendant and child selectors, plus legacy @ chains.
-        // No pseudo selectors, quoted selectors, XPath, replacement or mixed modes.
-        let parts=value.split(separator:"@",omittingEmptySubsequences:false)
-        guard !parts.isEmpty,parts.count<=8 else { throw SearchFailure.unsupported }
-        let selectorParts=list ? parts : Array(parts.dropLast())
-        if !list,parts.count==1 {
-            guard ["text","html"].contains(value) else { throw SearchFailure.unsupported }
-            return
-        }
-        let pattern = #"^[A-Za-z0-9_.#* >-]{1,256}$"#
-        for part in selectorParts {
-            guard part.range(of:pattern,options:.regularExpression) != nil,
-                  !part.contains("  "),part.split(whereSeparator:{$0==" " || $0==">"}).count<=8 else { throw SearchFailure.unsupported }
-        }
-        if !list {
-            guard let field=parts.last,
-                  field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil,
-                  !["ownText","all"].contains(field) else { throw SearchFailure.unsupported }
-        }
-    }
-    private static func validateXPath(_ value:String,list:Bool)throws{
-        // No axes, unions, arbitrary functions, wildcards, nested predicates,
-        // or repeated descendant traversal. One leading //, then child steps.
-        var raw=value
-        if raw.hasPrefix("//"){raw=String(raw.dropFirst(2))}
-        else if raw.hasPrefix("./"){raw=String(raw.dropFirst(2))}
-        else if raw.hasPrefix("/"){raw=String(raw.dropFirst())}
-        else{throw SearchFailure.unsupported}
-        let steps=raw.split(separator:"/",omittingEmptySubsequences:false)
-        guard !steps.isEmpty,steps.count<=8 else{throw SearchFailure.unsupported}
-        let node = #"^[A-Za-z_][A-Za-z0-9_-]*(?:\[[1-9][0-9]{0,3}\]|\[@[A-Za-z_][A-Za-z0-9_-]*=(?:'[A-Za-z0-9_ .-]{1,64}'|"[A-Za-z0-9_ .-]{1,64}")\])?$"#
-        for (index,step) in steps.enumerated(){
-            if !list,index==steps.count-1,(step=="text()" || step.range(of:#"^@[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil){continue}
-            guard step.range(of:node,options:.regularExpression) != nil else{throw SearchFailure.unsupported}
-        }
+        do{try BoundedOnlineSelector.validate(raw,list:list)}
+        catch{throw SearchFailure.unsupported}
     }
 }
+
 public struct SearchPlan:Sendable {
     public let source:SourceDocument
     public let request:SourceRequest

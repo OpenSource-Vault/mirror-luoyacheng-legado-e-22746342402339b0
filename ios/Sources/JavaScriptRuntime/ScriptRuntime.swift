@@ -50,47 +50,17 @@ private final class ExecutionBudget: @unchecked Sendable {
     }
 }
 
-/// Switches only at the boundary of serialized evaluations. The native
-/// callback never holds the lock while invoking host code.
-private final class ScopeRelay:@unchecked Sendable{
-    private let lock=NSLock()
-    private var budget:ExecutionBudget?
-    private var provider:(any ScriptUtilityProvider)?
-    func set(_ budget:ExecutionBudget?,_ provider:(any ScriptUtilityProvider)?){
-        lock.lock();self.budget=budget;self.provider=provider;lock.unlock()
-    }
-    func expired()->Bool{
-        lock.lock();let current=budget;lock.unlock()
-        return current?.expired() ?? true
-    }
-    func invoke(_ request:String)->String?{
-        lock.lock();let current=budget,host=provider;lock.unlock()
-        guard let current,let host,!current.expired() else{return nil}
-        return host.invoke(request,control:ScriptCallControl(isCancelled:{current.expired()}))
-    }
-}
-private struct SharedVM:Sendable{
-    let context:JSContext
-    let relay:ScopeRelay
-    let library:String
-    let methods:[String]
-    let memory:Int
-    let hasUtilities:Bool
-}
-/// Single active evaluation per instance. Fresh runtime by default; optional
-/// response-scoped persistent JS objects, functions and library state.
+/// Single active evaluation per instance; fresh runtime/context every call.
 /// No std/os, native class reflection, timers, module file loader, or automatic Promise draining.
 public actor ScriptRuntime {
     private var running=false
-    private let sharedScope:Bool
-    private var shared:SharedVM?
     private static let cryptoProgram:String?={
         guard let url=Bundle.module.url(forResource:"cryptojs.min",withExtension:"js"),let data=try? Data(contentsOf:url),data.count<=128*1024 else{return nil}
         return String(data:data,encoding:.utf8)
     }()
-    public init(sharedScope:Bool=false){self.sharedScope=sharedScope}
+    public init() {}
     public func evaluate(_ source:String, limits:ScriptLimits=ScriptLimits(), utilities:(any ScriptUtilityProvider)?=nil, bindings:[String:JSONValue]=[:], library:String="") async throws -> JSONValue {
-        guard !running, source.utf8.count <= 64*1024, library.utf8.count <= 128*1024, !source.contains("\0"), !library.contains("\0") else { throw ScriptFailure.limit }
+        guard !running, source.utf8.count <= 64*1024, library.utf8.count <= 256*1024, !source.contains("\0"), !library.contains("\0") else { throw ScriptFailure.limit }
         try Task.checkCancellation()
         running=true
         defer { running=false }
@@ -98,87 +68,57 @@ public actor ScriptRuntime {
         let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url"]
         guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
-        let existing=sharedScope ? shared:nil
-        let persistent=sharedScope
         let task=Task.detached(priority:.userInitiated) {
-            try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library,persistent:persistent,existing:existing)
+            try Self.execute(source,limits:limits,budget:budget,utilities:utilities,bindingData:bindingData,library:library)
         }
-        do{
-            let (value,vm)=try await withTaskCancellationHandler(operation:{
-                let outcome=try await task.value
-                try Task.checkCancellation()
-                return outcome
-            },onCancel:{budget.cancel();task.cancel()})
-            shared=vm
+        return try await withTaskCancellationHandler(operation:{
+            let value = try await task.value
+            try Task.checkCancellation()
             return value
-        }catch{
-            // Rollback of arbitrary JS objects is not possible: discard the
-            // whole VM on an exception, cancellation or incompatible contract.
-            shared=nil
-            throw error
-        }
+        },onCancel:{budget.cancel();task.cancel()})
     }
-    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String,persistent:Bool,existing:SharedVM?) throws -> (JSONValue,SharedVM?) {
+    private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String) throws -> JSONValue {
         guard !budget.expired() else { throw ScriptFailure.interrupted }
-        let methods=utilities?.additionalMethods ?? []
-        let reusable=existing.flatMap{vm in
-            vm.library==library && vm.methods==methods && vm.memory==limits.memoryBytes && vm.hasUtilities==(utilities != nil) ? vm:nil
-        }
-        let relay=reusable?.relay ?? ScopeRelay()
-        relay.set(budget,utilities);defer{relay.set(nil,nil)}
-        let context:JSContext
-        if let reusable{context=reusable.context}
-        else{
-            guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{relay.expired()},flushJobsAfterEval:false)),
-                  let created=runtime.createContext() else{throw ScriptFailure.unavailable}
-            context=created
-        }
-        do{
-            if reusable==nil{
+        guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{budget.expired()},flushJobsAfterEval:false)),
+              let context=runtime.createContext() else { throw ScriptFailure.unavailable }
+        do {
             // Install the pinned upstream CryptoJS into each isolated context.
             // Expose only a bounded random-word generator, not a system API.
             guard let crypto=Self.cryptoProgram else{throw ScriptFailure.unavailable}
             let randomModule:JSModule?=context.module("reader-crypto-random"){
                 JSModuleFunction("nextWord",argc:0){ _,_,argc,_ in
-                    guard argc==0,!relay.expired() else{return JSError.interrupted}
+                    guard argc==0,!budget.expired() else{return JSError.interrupted}
                     return String(Int32.random(in:Int32.min...Int32.max))
                 }
             }
             guard randomModule != nil else{throw ScriptFailure.unavailable}
             try context.evaluate(crypto,options:EvalOptions(filename:"cryptojs.min.js"))
             try context.evaluate(Self.cryptoBootstrap,options:EvalOptions(type:.module,filename:"reader-crypto.js"))
-            if utilities != nil {
+            if let utilities {
                 let module:JSModule?=context.module("reader-pure-utils") {
                     JSModuleFunction("invoke",argc:1) { ctx,_,argc,argv in
-                        guard !relay.expired(),argc==1,let argv,
+                        guard !budget.expired(),argc==1,let argv,
                               let value=JSValue(ctx,value:argv[0]),value.isString,
                               let request=value.string,request.utf8.count <= 512*1024 else { return JSError.exception("Utility argument limit") }
-                        guard let answer=relay.invoke(request),!relay.expired(),answer.utf8.count <= 512*1024 else { return JSError.interrupted }
+                        let answer=utilities.invoke(request,control:ScriptCallControl(isCancelled:{budget.expired()}))
+                        guard !budget.expired(),answer.utf8.count <= 512*1024 else { return JSError.interrupted }
                         return answer
                     }
                 }
                 guard module != nil else { throw ScriptFailure.unavailable }
-                let methodData=try JSONEncoder().encode(methods)
+                let methodData=try JSONEncoder().encode(utilities.additionalMethods)
                 guard methodData.count<=4096 else { throw ScriptFailure.limit }
                 context.setGlobalProperty(name:"__reader_methods",value:String(decoding:methodData,as:UTF8.self))
                 // Native module setup executes only bundled code.
                 try context.evaluate(Self.bridge,options:EvalOptions(type:.module,filename:"reader-bridge.js"))
             }
-            }
-            // Every invocation replaces ALL permitted host bindings, including
-            // absent values, so a previous chapter cannot leak into a new call.
             context.setGlobalProperty(name:"__reader_bindings",value:String(decoding:bindingData,as:UTF8.self))
             try context.evaluate(Self.bindingsBootstrap)
-            if persistent,reusable==nil,!library.isEmpty{
-                try context.evaluate(library,options:EvalOptions(filename:"reader-library.js"))
-            }
-            context.setGlobalProperty(name:"__reader_source",value:persistent || library.isEmpty ? source : library + "\n;\n" + source)
+            context.setGlobalProperty(name:"__reader_source",value:library.isEmpty ? source : library + "\n;\n" + source)
             let result=try context.evaluate(Self.wrapper,options:EvalOptions(filename:"reader-evaluate.js"))
             guard !budget.expired() else { throw ScriptFailure.interrupted }
             guard result.isString,let output=result.string,output.utf8.count <= 512*1024 else { throw ScriptFailure.invalidResult }
-            let value=try JSONDecoder().decode(JSONValue.self,from:Data(output.utf8))
-            let vm=persistent ? SharedVM(context:context,relay:relay,library:library,methods:methods,memory:limits.memoryBytes,hasUtilities:utilities != nil):nil
-            return (value,vm)
+            return try JSONDecoder().decode(JSONValue.self,from:Data(output.utf8))
         } catch let error as ScriptFailure { throw error }
         catch let error as JSError {
             if budget.expired() || error == .interrupted { throw ScriptFailure.interrupted }

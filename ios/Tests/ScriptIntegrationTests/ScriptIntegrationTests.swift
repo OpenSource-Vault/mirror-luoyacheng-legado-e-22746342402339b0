@@ -36,7 +36,7 @@ final class ScriptIntegrationTests:XCTestCase {
         XCTAssertEqual(after,.string("chapter"));XCTAssertEqual(isolated,.string(""))
     }
     func testSourceVariableContractAndRollback()async throws{
-        let session=SourceScriptSession(sourceID:"a",sharedScope:true)
+        let session=SourceScriptSession(sourceID:"a")
         let context=SourceScriptContext(source:["bookSourceUrl":.string("https://example.test")])
         let initial=try await session.evaluate("source.putVariable('whole');source.put('named','entry');[source.getVariable(),source.get('named'),source.getKey()]",context:context)
         XCTAssertEqual(initial,.array([.string("whole"),.string("entry"),.string("https://example.test")]))
@@ -45,6 +45,16 @@ final class ScriptIntegrationTests:XCTestCase {
         XCTAssertEqual(after,.string("whole"))
         let cleared=try await session.evaluate("source.setVariable(null);[source.getVariable(),source.get('named')]",context:context)
         XCTAssertEqual(cleared,.array([.string(""),.string("entry")]))
+    }
+    func testNestedSelectorsWithSyntheticData()async throws{
+        let session=SourceScriptSession(sourceID:"a")
+        let context=SourceScriptContext(result:.string("unused"),baseURL:base,src:.string(#"{"items":[{"name":"alpha"},{"name":"beta"}]}"#))
+        let value=try await session.evaluate(#"[java.getString('$.items[0].name'),java.getStringList('$.items[*].name'),java.getElements('$.items[*]').map(x=>x.name),java.getElement('$.items[1]').name,java.getString('$.title',{title:'explicit'})]"#,context:context)
+        XCTAssertEqual(value,.array([.string("alpha"),.array([.string("alpha"),.string("beta")]),.array([.string("alpha"),.string("beta")]),.string("beta"),.string("explicit")]))
+        let html=SourceScriptContext(result:.string("<p class='entry'>hello</p>"))
+        let result=try await session.evaluate("java.getString('p.entry@text')",context:html)
+        XCTAssertEqual(result,.string("hello"))
+        do{_ = try await session.evaluate("java.getString('@js:1')",context:context);XCTFail("nested JS must be rejected")}catch{}
     }
     func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
         for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {

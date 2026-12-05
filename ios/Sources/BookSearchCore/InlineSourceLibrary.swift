@@ -8,6 +8,7 @@ import NetworkCore
 /// No persistent shared mutable global scope or execution during import.
 public enum InlineSourceLibrary {
     private static let maxBytes=128*1024
+    private static let maxInlineBytes=256*1024
     private static let maxLibraries=6
     /// Decode a flat JSON string map without losing its declared dependency order.
     /// JSONDecoder validates each string (including escapes and Unicode); reject
@@ -55,7 +56,7 @@ public enum InlineSourceLibrary {
     }
     public static func resolveAuthorized(_ source:SourceDocument,permission:SearchPermission,transport:(any BookPageTransport)?)async throws->String{
         guard let raw=source.fields["jsLib"]?.string else{return try resolve(source,allowMain:true)}
-        guard raw.utf8.count<=maxBytes,!raw.contains("\0") else{throw SearchFailure.limit}
+        guard raw.utf8.count<=maxInlineBytes,!raw.contains("\0") else{throw SearchFailure.limit}
         let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         let urlTexts:[String]
         if trimmed.hasPrefix("{"),let value=try? JSONDecoder().decode(JSONValue.self,from:Data(trimmed.utf8)),case .object=value{
@@ -101,7 +102,7 @@ public enum InlineSourceLibrary {
         guard let library=raw.string else{throw SearchFailure.unsupported}
         let trimmed=library.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !trimmed.isEmpty else{return ""}
-        guard library.utf8.count<=128*1024,!library.contains("\0") else{throw SearchFailure.limit}
+        guard library.utf8.count<=maxInlineBytes,!library.contains("\0") else{throw SearchFailure.limit}
         // Upstream interprets JSON maps as remote library references. Do not
         // silently evaluate them as code or fetch an unapproved dependency.
         if trimmed.hasPrefix("{"),let value=try? JSONDecoder().decode(JSONValue.self,from:Data(trimmed.utf8)),case .object=value{throw SearchFailure.unsupported}

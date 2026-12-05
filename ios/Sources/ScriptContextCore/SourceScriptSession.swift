@@ -5,6 +5,7 @@ import JavaScriptRuntime
 import JavaScriptBridge
 import StorageCore
 import SourceCore
+import RuleEngine
 
 public struct SourceScriptContext: Sendable {
     public let result:JSONValue
@@ -70,11 +71,15 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?) {
         self.variables=variables;self.context=context;self.downstream=downstream
     }
-    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable"]+(downstream?.additionalMethods ?? []) }
+    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
+        if ["getString","getStringList","getElement","getElements"].contains(name){
+            do{return ScriptEnvelope.ok(try ScriptRuleBridge.evaluate(name,args:args,context:context,control:control))}
+            catch{return ScriptEnvelope.fail("Invalid or unsupported nested rule")}
+        }
         if name=="getVariable" || name=="putVariable"{
             lock.lock();defer{lock.unlock()}
             if name=="getVariable"{
@@ -123,12 +128,12 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
 /// Changes are published only when the script finishes successfully.
 public actor SourceScriptSession {
     public let sourceID:String
-    private let runtime:ScriptRuntime
+    private let runtime=ScriptRuntime()
     private var variables:ScriptVariables
     private var active=false
     private let storage:SQLiteSourceStore?
     private let expectedSource:SourceDocument?
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,sharedScope:Bool=false) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.runtime=ScriptRuntime(sharedScope:sharedScope) }
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
