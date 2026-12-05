@@ -21,6 +21,14 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertNoThrow(try BoundedOnlineSelector.validate(rule,list:false))
         XCTAssertEqual(try engine.strings(rule,in:html),["/42"])
         XCTAssertNoThrow(try BoundedOnlineSelector.validate("@CSS:a[data-id=42]",list:true))
+        XCTAssertEqual(try engine.strings("@CSS:a[data-id=42]@href",in:html),["/42"])
+        XCTAssertEqual(try engine.strings("@CSS:div[data-kind='book'] > a[data-id]@href",in:html),["/42"])
+        XCTAssertEqual(try engine.elements("@CSS:a[data-id]",in:html).count,1)
+        XCTAssertEqual(try engine.strings("tag.div[data-kind='book']@tag.a[data-id][0]@href",in:html),["/42"])
+        XCTAssertEqual(try engine.strings("@CSS:a[data-id='missing']@href",in:html),[])
+        XCTAssertEqual(try engine.strings("@CSS:a[data-id=\"42\"]@href",in:html),["/42"])
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[data-id] >",list:true))
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[data-id][x][y][z][w]",list:true))
         for unsafe in ["@CSS:a[data-id*=42]@href","@CSS:a:has(b)@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
             XCTAssertThrowsError(try BoundedOnlineSelector.validate(unsafe,list:false))
         }

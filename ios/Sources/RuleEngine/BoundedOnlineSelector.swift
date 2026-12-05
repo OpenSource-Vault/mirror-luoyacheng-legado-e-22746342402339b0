@@ -80,13 +80,11 @@ public enum BoundedOnlineSelector {
     }
     private static func validateCSS(_ selector:String)throws{
         guard !selector.isEmpty,selector.utf8.count<=256 else{throw RuleError.limitExceeded}
-        // Only existence and literal equality, never regex, pseudo-functions,
-        // namespace tricks, escapes, arbitrary XPath or complex expressions.
-        let attribute=try NSRegularExpression(pattern:#"\[[A-Za-z_][A-Za-z0-9_-]{0,63}(?:=(?:'[A-Za-z0-9_ .:/-]{0,64}'|"[A-Za-z0-9_ .:/-]{0,64}"|[A-Za-z0-9_-]{1,64}))?\]"#)
-        let range=NSRange(selector.startIndex...,in:selector)
-        let matches=attribute.matches(in:selector,range:range)
-        guard matches.count<=4 else{throw RuleError.limitExceeded}
-        let checked=attribute.stringByReplacingMatches(in:selector,range:range,withTemplate:"x")
+        if selector.contains("[") || selector.contains("]"){
+            _ = try BoundedCSSAttributePath.compile(selector)
+            return
+        }
+        let checked=selector
         guard checked.range(of:#"^[A-Za-z0-9_.#* >-]{1,256}$"#,options:.regularExpression) != nil,
               !checked.contains("  "),checked.split(whereSeparator:{$0==" " || $0==">"}).count<=8 else{throw RuleError.unsupported("online selector")}
     }

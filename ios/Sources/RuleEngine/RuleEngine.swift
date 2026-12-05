@@ -130,12 +130,19 @@ public struct RuleEngine: Sendable {
         for (i,part) in parts.dropLast().enumerated(){
             try Task.checkCancellation()
             let stage=try OriginalLegacySelector.parse(part)
-            if i==0 && !stage.children{nodes=stage.apply(Array(document.css(stage.selector)))}
+            if i==0 && !stage.children{
+                if stage.selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(stage.selector){
+                    if case .NodeSet(let selected)=document.xpath(xpath){nodes=stage.apply(Array(selected))}else{nodes=[]}
+                }else{nodes=stage.apply(Array(document.css(stage.selector)))}
+            }
             else{
                 nodes=nodes.flatMap{node in
                     if stage.children{
                         if case .NodeSet(let selected)=node.xpath("./*"){return stage.apply(Array(selected))}
                         return []
+                    }
+                    if stage.selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(stage.selector,relative:true){
+                        if case .NodeSet(let selected)=node.xpath(xpath){return stage.apply(Array(selected))};return []
                     }
                     return stage.apply(Array(node.css(stage.selector)))
                 }
@@ -198,7 +205,13 @@ public struct RuleEngine: Sendable {
             }
             if OriginalLegacySelector.needsLegacy(rule){return try legacyValues(rule,document:doc)}
             let (selector, field) = try CSSRule.parse(rule)
-            let nodes = doc.css(selector)
+            let nodes = { 
+                if selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(selector){
+                    if case .NodeSet(let selected)=doc.xpath(xpath){return Array(selected)}
+                    return []
+                }
+                return Array(doc.css(selector))
+            }()
             if field=="all"{return [nodes.compactMap{$0.toHTML}.joined(separator:"\n")]}
             return nodes.compactMap { node in
                 switch field {
