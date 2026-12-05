@@ -15,7 +15,7 @@ public struct VideoPlan:Sendable{
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission)throws{
         guard source.kind == .book,source.enabled,source.bookType == .video,book.isVideo,
               source.url==book.origin,chapter.bookURL==book.id,
-              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
+              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
               let url=URL(string:chapter.requestURL) else{throw SearchFailure.unsupported}
         let rules:[String:JSONValue]
         if case .object(let fields)=source.fields["ruleContent"]{rules=fields}else{rules=[:]}

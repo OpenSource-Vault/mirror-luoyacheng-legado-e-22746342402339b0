@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 import SigmaCore
 import SourceCore
 import StorageCore
@@ -15,6 +16,9 @@ import VideoCore
     @Published var playing=false
     @Published var rate:Double=1
     private var player:AVAudioPlayer?
+    private var remoteTargets:[(MPRemoteCommand,Any)]=[]
+    private var mediaTitle=""
+    private var mediaAlbum=""
     func prepare(_ data:Data,offset:Int)throws{
         stop()
         let p=try AVAudioPlayer(data:data)
@@ -33,21 +37,58 @@ import VideoCore
             try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
             throw SearchFailure.invalidResponse
         }
-        playing=true
+        playing=true;publishNowPlaying()
     }
-    func pause(){player?.pause();tick();try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
+    func pause(){player?.pause();tick();publishNowPlaying();try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
     func tick(){
         guard let player else{return}
         if !playing,!player.isPlaying,time>=duration{return}
         let ended=playing && !player.isPlaying
         if ended && player.currentTime<0.1 && time>duration-2{time=duration}
         else{time=player.currentTime}
-        playing=player.isPlaying
+        playing=player.isPlaying;publishNowPlaying()
         if ended{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
     }
-    func seek(_ seconds:Double){guard let player else{return};player.currentTime=max(0,min(seconds,max(0,duration-0.05)));time=player.currentTime}
-    func setRate(_ value:Double){rate=value;player?.rate=Float(value)}
-    func stop(){if player != nil{player?.stop();try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)};player=nil;time=0;duration=0;playing=false}
+    func seek(_ seconds:Double){guard let player else{return};player.currentTime=max(0,min(seconds,max(0,duration-0.05)));time=player.currentTime;publishNowPlaying()}
+    func setRate(_ value:Double){rate=value;player?.rate=Float(value);publishNowPlaying()}
+    func stop(){clearRemote();if player != nil{player?.stop();try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)};player=nil;time=0;duration=0;playing=false}
+    func installRemote(title:String,album:String,onSave:@escaping()->Void){
+        clearRemote();mediaTitle=title;mediaAlbum=album
+        let center=MPRemoteCommandCenter.shared()
+        func bind(_ command:MPRemoteCommand,_ action:@escaping @MainActor (AudioPlayback,MPRemoteCommandEvent)->Void){
+            command.isEnabled=true
+            let token=command.addTarget{[weak self] event in
+                Task{@MainActor in
+                    guard let self,self.player != nil else{return}
+                    action(self,event);onSave()
+                }
+                return .success
+            }
+            remoteTargets.append((command,token))
+        }
+        bind(center.playCommand){player,_ in if !player.playing{try? player.toggle()}}
+        bind(center.pauseCommand){player,_ in player.pause()}
+        bind(center.togglePlayPauseCommand){player,_ in try? player.toggle()}
+        center.skipForwardCommand.preferredIntervals=[15]
+        center.skipBackwardCommand.preferredIntervals=[15]
+        bind(center.skipForwardCommand){player,_ in player.seek(player.time+15)}
+        bind(center.skipBackwardCommand){player,_ in player.seek(player.time-15)}
+        bind(center.changePlaybackPositionCommand){player,event in
+            if let event=event as? MPChangePlaybackPositionCommandEvent{player.seek(event.positionTime)}
+        }
+        publishNowPlaying()
+    }
+    private func publishNowPlaying(){
+        guard player != nil,!mediaTitle.isEmpty else{return}
+        MPNowPlayingInfoCenter.default().nowPlayingInfo=[MPMediaItemPropertyTitle:mediaTitle,MPMediaItemPropertyAlbumTitle:mediaAlbum,
+            MPMediaItemPropertyPlaybackDuration:duration,MPNowPlayingInfoPropertyElapsedPlaybackTime:time,
+            MPNowPlayingInfoPropertyPlaybackRate:playing ? rate:0]
+    }
+    private func clearRemote(){
+        for (command,token) in remoteTargets{command.removeTarget(token)}
+        if !remoteTargets.isEmpty{MPNowPlayingInfoCenter.default().nowPlayingInfo=nil}
+        remoteTargets=[];mediaTitle="";mediaAlbum=""
+    }
 }
 @MainActor struct AudioReaderView:View{
     let book:LibraryRecord
@@ -144,8 +185,11 @@ import VideoCore
         let seconds=Int(max(0,value));return String(format:"%02d:%02d",seconds/60,seconds%60)
     }
     private func change(_ delta:Int){
-        guard task==nil,chapters.indices.contains(position+delta) else{return}
-        player.tick();save();player.stop();position+=delta;lyrics=nil;restored=nil;digest=nil;lastSaved = -10;message=""
+        guard task==nil else{return}
+        var target=position+delta
+        while chapters.indices.contains(target),chapters[target].fields["isVolume"] == .bool(true){target+=delta}
+        guard chapters.indices.contains(target) else{return}
+        player.tick();save();player.stop();position=target;lyrics=nil;restored=nil;digest=nil;lastSaved = -10;message=""
     }
     private func load(){
         guard task==nil,let chapter else{return}
@@ -162,7 +206,8 @@ import VideoCore
                 try Task.checkCancellation()
                 let hash=AudioPlan.digest(data)
                 try player.prepare(data,offset:priorDigest==hash ? prior:0)
-                digest=hash;restored=nil;lastSaved = -10;message="已加载，点击播放";save()
+                digest=hash;restored=nil;lastSaved = -10;message="已加载，点击播放"
+                player.installRemote(title:chapter.title,album:book.title,onSave:{save()});save()
             }catch is CancellationError{message="已取消"}catch{message="音频加载失败、格式不支持或超过限制"}
         }
     }

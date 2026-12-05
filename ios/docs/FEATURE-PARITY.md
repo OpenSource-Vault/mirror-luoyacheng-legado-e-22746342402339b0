@@ -23,9 +23,9 @@
 | D02 | 听书、HTTP TTS、系统朗读、段落跟读、后台 | service/AudioPlayService.kt; service/HttpReadAloudService.kt | AudioCore / SpeechReaderView | 部分 | 流式播放、锁屏、引擎 |
 | D03 | 视频、浮窗、字幕、歌词、弹幕 | ui/video; help/gsyVideo | VideoCore / TimedTextPanel | 部分 | 授权流媒体及 PiP |
 | D04 | RSS/Atom、动态订阅、网页脚本、收藏、未读 | ui/rss; ui/main/rss; data/entities/RssSource.kt | RSSCore / FeedReaderView | 实现待验收（静态分页新增） | 分页、样式、原文 |
-| D05 | 规则订阅、多类型更新与冲突 | ui/rss/subscription; data/entities/RuleSub.kt | 待建 RuleSubscriptionCore | 缺口 | 版本、合并、恢复 |
+| D05 | 规则订阅、多类型更新与冲突 | ui/rss/subscription; data/entities/RuleSub.kt | SourceCore / RuleSubscriptionView | 部分（手动更新、持久回滚、前台自动新增） | 版本、合并、恢复 |
 | D06 | 段评摘要、详情、回复、投票、删除 | data/entities/rule/ReviewRule.kt; api/controller/ReviewController.kt | ContentCore / ChapterReviewView | 部分 | 授权读写、显式确认 |
-| E01 | 定时任务、重启补跑、记录 | ui/autoTask; service/AutoTaskScheduler.kt | 待建 TaskSchedulerCore | 缺口 | 补跑、去重、系统限制 |
+| E01 | 定时任务、重启补跑、记录 | ui/autoTask; service/AutoTaskScheduler.kt | SourceCore / RuleTaskSchedule / RuleTaskCenterView | 实现待验收（前台任务） | 补跑、去重、系统限制 |
 | E02 | Web/MCP 服务、调试与浏览器编辑 | service/WebService.kt; service/McpService.kt; web/mcp/McpToolServer.kt | 待建 WebServerCore / MCPServerCore | 缺口 | 契约、认证、限流、脱敏 |
 | E03 | ReaderProvider、外部 API、URL Scheme、快捷指令、分享 | api/ReaderProvider.kt; api/ReaderProviderRoutes.kt; ui/association | 待建 PlatformBridgeCore | 缺口 | 系统等效及差异记录 |
 | E04 | 备份恢复、AES、LAN、旧版迁移、WebDAV、同步 | help/storage; help/AppWebDav.kt; data/AppDatabase.kt | BackupCore / StorageCore | 部分 | 事务、加密、实际 WebDAV |
@@ -48,3 +48,6 @@ CI #71（88536b3，47500009243）已完成全部测试与双架构构建。D01 �
 
 
 CI #72（8f94576，47502291805）全部测试及双架构通过。新增 D02 自定义静态 HTTPS GET 在线朗读（用户确认发送正文、单批12段、每段400 UTF-16、2 MiB 音频、同源拒绝重定向、可取消）；D03 原生 AVPlayerViewController 画中画入口及会话，设备实际 PiP 未验证；D05 本页覆盖来源定义 CAS 恢复，保留新增来源和关联收藏；D06 静态详情及嵌套回复读取。上游固定版本 ReviewRule.kt 将投票/发表/删除字段标为后续实现，不能推测写入协议。未完成原版 JS/登录 TTS、后台/锁屏、流式媒体、动态 RSS、持久回滚与自动订阅、真实源及真机；D 仍非全量验收。新批次统一 CI，不发行。
+
+
+按用户最新要求，开发顺序从 D 转至 E；D 剩余差异保留为跨阶段发行阻塞。D02 音频接入锁屏 Now Playing 元数据、播放/暂停/15秒跳转/进度遥控；真机后台未验收。D05/E01 新建可持久化前台定时任务，支持书源/RSS 订阅，每1/6/24/168小时、每轮最多3项，默认禁用且启用需确认；仅新增缺失来源、不覆盖本地配置、无脚本；重启保留尝试时间、到期补跑、取消/停用及防旧完成覆盖；iOS挂起时不保证运行。新增调度单测。CI #74 单测已通过，双架构仍待最终结果；E 新批统一 CI。未实现完整流媒体、跨域漫画、复杂 TTS/后台、替换规则自动更新、原版 JS 任务及系统后台调度，保留验收门槛。

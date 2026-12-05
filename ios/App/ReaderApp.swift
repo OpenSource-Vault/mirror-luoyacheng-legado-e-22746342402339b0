@@ -26,6 +26,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var section:ReaderSection = .shelf
     @State private var sidebar:ReaderSection? = .shelf
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("reader.ruleTasks.v1") private var taskData=Data()
+    @AppStorage("reader.rulesub.catalog.v1") private var ruleCatalogData=Data()
     @AppStorage("reader.appearance.v1") private var appearance:AppAppearance = .system
     @AppStorage("reader.accent.v1") private var accent:AppAccent = .blue
     @State private var searchTransport:AnonymousSearchTransport
@@ -46,6 +49,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
             .task{await load()}
+            .task(id:scenePhase){await runForegroundTasks()}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json]){result in
                 Task{@MainActor in await importSource(result)}
             }
@@ -112,6 +116,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
             }label:{Label("订阅源管理",systemImage:"newspaper")}
             NavigationLink{RuleSubscriptionView(repository:repository){sources=$0}}label:{Label("规则订阅",systemImage:"arrow.triangle.2.circlepath")}
+            NavigationLink{RuleTaskCenterView(data:$taskData)}label:{Label("定时任务",systemImage:"clock.arrow.circlepath")}
             Button("导入 JSON 文件",systemImage:"square.and.arrow.down"){importing=true}.disabled(busy)
         }
     }
@@ -148,6 +153,45 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         ReaderFontLibrary.shared.restore()
         do{sources=try await repository.load();await DiagnosticsJournal.shared.record(.startupOK)}
         catch{status="读取数据库失败";await DiagnosticsJournal.shared.record(.startupFailed)}
+    }
+    private func runForegroundTasks()async{
+        guard scenePhase == .active else{return}
+        while !Task.isCancelled{
+            if !busy,let tasks=try? RuleTaskSchedule.decode(taskData){
+                for candidate in RuleTaskSchedule.due(tasks,at:Date()){
+                    if Task.isCancelled || scenePhase != .active{break}
+                    await runRuleTask(candidate.id)
+                }
+            }
+            do{try await Task.sleep(nanoseconds:30_000_000_000)}catch{return}
+        }
+    }
+    private func runRuleTask(_ id:UUID)async{
+        guard var tasks=try? RuleTaskSchedule.decode(taskData),
+              let claimed=RuleTaskSchedule.claim(id,in:&tasks,at:Date()),
+              let encoded=try? RuleTaskSchedule.encode(tasks) else{return}
+        taskData=encoded
+        var result="执行失败",success=false
+        do{
+            let catalog=try RuleSubscriptionCatalog.decode(ruleCatalogData)
+            guard catalog.contains(where:{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}),
+                  let url=URL(string:claimed.url),let origin=HTTPSOrigin(url) else{throw SourceEditError.invalid}
+            try Task.checkCancellation()
+            let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
+            let response=try await client.perform(SourceRequest(url:url))
+            guard origin.allows(response.url) else{throw NetworkError.invalidURL}
+            let docs=try SourceCodec.decode(response.data)
+            guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
+            try Task.checkCancellation()
+            guard let current=try RuleTaskSchedule.decode(taskData).first(where:{$0.id==id}),
+                  current.enabled,current.lastAttempt==claimed.lastAttempt,
+                  (try RuleSubscriptionCatalog.decode(ruleCatalogData)).contains(where:{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}) else{throw CancellationError()}
+            let imported=try await repository.importPreview(docs,mode:.keepExisting)
+            sources=try await repository.load()
+            result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条";success=true
+        }catch is CancellationError{result="已取消或停用"}catch{result="失败：订阅已删除、格式或网络不支持"}
+        if var current=try? RuleTaskSchedule.decode(taskData),RuleTaskSchedule.finish(claimed,in:&current,at:Date(),result:result,success:success),
+           let data=try? RuleTaskSchedule.encode(current){taskData=data}
     }
     private func importSource(_ result:Result<URL,Error>)async{
         guard !busy else{return}
