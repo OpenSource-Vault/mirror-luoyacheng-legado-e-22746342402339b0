@@ -235,6 +235,22 @@ final class StageBTests:XCTestCase{
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name<js>result",list:false,permission:grant))
         XCTAssertThrowsError(try OnlineRuleSession.validate("<js>result</js>$.name",list:false,permission:permission(src)))
     }
+    func testDynamicHeaderExplicitPureEvaluation()async throws{
+        let original=try source()
+        var fields=original.fields
+        fields["header"] = .string(#"@js:JSON.stringify({'User-Agent':'ReaderFixture','Referer':baseUrl+'/','Accept':'text/plain'})"#)
+        let src=SourceDocument(kind:.book,fields:fields),grant=try permission(src)
+        let url=URL(string:"https://books.example.test/book")!
+        let request=SourceRequest(url:url,headers:["accept":"application/json"])
+        XCTAssertThrowsError(try StaticPageRequest.validate(request,source:src,permission:grant))
+        let prepared=try await StaticPageRequest.prepare(request,source:src,permission:grant.grantingScript(true))
+        XCTAssertEqual(prepared.headers["User-Agent"],"ReaderFixture")
+        XCTAssertEqual(prepared.headers["accept"],"application/json")
+        XCTAssertNil(prepared.headers["Accept"])
+        fields["header"] = .string("@js:({Authorization:'secret'})")
+        let forbidden=SourceDocument(kind:.book,fields:fields)
+        do{_ = try await StaticPageRequest.prepare(request,source:forbidden,permission:grant.grantingScript(true));XCTFail("sensitive header")}catch{}
+    }
     func testHeadRequiresScriptNetworkGrant()throws{
         let src=try source(),denied=try permission(src)
         let request=SourceRequest(url:URL(string:"https://books.example.test/book")!,method:.head)

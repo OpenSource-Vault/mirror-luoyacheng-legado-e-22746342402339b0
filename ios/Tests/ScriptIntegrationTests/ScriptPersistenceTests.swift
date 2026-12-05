@@ -43,6 +43,26 @@ final class ScriptPersistenceTests:XCTestCase {
         XCTAssertThrowsError(try store.saveScriptState(sourceID:source.id,payload:Data("stale".utf8),expectedRevision:0,expectedSource:source))
         XCTAssertNil(try store.scriptState(sourceID:source.id))
     }
+    func testCachePersistenceTTLIsolationAndRollback()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let context=SourceScriptContext()
+        let first=SourceScriptSession(sourceID:"a",storage:store,now:{Date(timeIntervalSince1970:1000)})
+        _=try await first.evaluate("cache.put('short','value',10);cache.put('lasting','keep');java.put('short','variable')",context:context)
+        let second=SourceScriptSession(sourceID:"a",storage:store,now:{Date(timeIntervalSince1970:1005)})
+        let saved=try await second.evaluate("[cache.get('short'),cache.get('lasting'),java.get('short')]",context:context)
+        XCTAssertEqual(saved,.array([.string("value"),.string("keep"),.string("variable")]))
+        let other=try await SourceScriptSession(sourceID:"b",storage:store).evaluate("cache.get('lasting')",context:context)
+        XCTAssertEqual(other,.null)
+        do{_ = try await second.evaluate("cache.delete('lasting');throw Error('stop')",context:context);XCTFail("expected failure")}catch{}
+        let late=SourceScriptSession(sourceID:"a",storage:store,now:{Date(timeIntervalSince1970:1010)})
+        let expired=try await late.evaluate("[cache.get('short'),cache.get('lasting')]",context:context)
+        XCTAssertEqual(expired,.array([.null,.string("keep")]))
+        _=try await late.evaluate("cache.delete('lasting')",context:context)
+        let deleted=try await late.evaluate("cache.get('lasting')",context:context)
+        XCTAssertEqual(deleted,.null)
+    }
     func testRevisionConflict() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }

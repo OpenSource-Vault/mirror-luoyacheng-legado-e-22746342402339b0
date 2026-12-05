@@ -17,6 +17,16 @@ final class RuntimeHardeningTests: XCTestCase {
         let result=try await runtime.evaluate("10")
         XCTAssertEqual(result,.integer(10))
     }
+    func testCancellationDuringBootstrapAndUserCode()async throws{
+        let runtime=ScriptRuntime()
+        for delay in [UInt64(1_000_000),10_000_000,60_000_000]{
+            let task=Task{try await runtime.evaluate("while(true){}",limits:ScriptLimits(milliseconds:3000),utilities:JavaUtilityBridge())}
+            try await Task.sleep(nanoseconds:delay);task.cancel()
+            do{_ = try await task.value;XCTFail("expected cancellation")}catch ScriptFailure.interrupted{}catch is CancellationError{}
+            let recovered=try await runtime.evaluate("6*7")
+            XCTAssertEqual(recovered,.integer(42))
+        }
+    }
     func testMemoryLimitAndRecovery() async throws {
         let runtime=ScriptRuntime()
         do {

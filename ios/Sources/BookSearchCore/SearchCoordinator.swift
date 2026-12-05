@@ -41,7 +41,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         return try await bounded(request,source:source,permission:permission,limit:24*1024*1024)
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
-        let request=try StaticPageRequest.validate(request,source:source,permission:permission)
+        let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
                   policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}

@@ -45,6 +45,7 @@ public struct ScriptVariables: Codable, Equatable, Sendable {
     public var chapters:[String:[String:String]]
     // Independent BaseSource variable, not a magic key in the named map.
     public var sourceVariable:String?
+    public var cache:[String:ScriptCacheEntry]?
     public init(source:[String:String]=[:],books:[String:[String:String]]=[:],chapters:[String:[String:String]]=[:]) {
         self.source=source;self.books=books;self.chapters=chapters
     }
@@ -68,14 +69,24 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     private let context:SourceScriptContext
     private let downstream:(any ScriptUtilityProvider)?
     private let pure=JavaUtilityBridge()
-    init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?) {
-        self.variables=variables;self.context=context;self.downstream=downstream
+    private let now:@Sendable ()->Date
+    init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?,now:@escaping @Sendable ()->Date) {
+        self.variables=variables;self.context=context;self.downstream=downstream;self.now=now
     }
-    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements"]+(downstream?.additionalMethods ?? []) }
+    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
+        if ["cacheGet","cachePut","cacheDelete"].contains(name){
+            lock.lock();defer{lock.unlock()}
+            do{
+                var next=variables
+                let result=try ScriptCache.apply(name,args:args,to:&next,now:now())
+                variables=next
+                return ScriptEnvelope.ok(result)
+            }catch{return ScriptEnvelope.fail("Invalid cache call or quota")}
+        }
         if ["getString","getStringList","getElement","getElements"].contains(name){
             do{return ScriptEnvelope.ok(try ScriptRuleBridge.evaluate(name,args:args,context:context,control:control))}
             catch{return ScriptEnvelope.fail("Invalid or unsupported nested rule")}
@@ -133,7 +144,8 @@ public actor SourceScriptSession {
     private var active=false
     private let storage:SQLiteSourceStore?
     private let expectedSource:SourceDocument?
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource }
+    private let now:@Sendable ()->Date
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()}) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
@@ -142,7 +154,7 @@ public actor SourceScriptSession {
         let before:ScriptVariables
         if let persisted { before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload) }
         else { before=variables }
-        let bridge=VariableBridge(variables:before,context:context,downstream:additional)
+        let bridge=VariableBridge(variables:before,context:context,downstream:additional,now:now)
         let trimmed=rule.trimmingCharacters(in:.whitespacesAndNewlines)
         let script:String
         if trimmed.lowercased().hasPrefix("@js:") { script=String(trimmed.dropFirst(4)) }

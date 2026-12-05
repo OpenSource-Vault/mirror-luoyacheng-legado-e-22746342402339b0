@@ -42,6 +42,15 @@ private final class ExecutionBudget: @unchecked Sendable {
     private let lock=NSLock()
     private let deadline:UInt64
     private var stopped=false
+    private var armed=false
+    // Only user-supplied code is interruptible. Interrupting a native module
+    // during registration can leave a partially initialized C module.
+    func arm(){lock.lock();armed=true;lock.unlock()}
+    func disarm(){lock.lock();armed=false;lock.unlock()}
+    func shouldInterrupt()->Bool{
+        lock.lock();defer{lock.unlock()}
+        return armed && (stopped || DispatchTime.now().uptimeNanoseconds>=deadline)
+    }
     init(milliseconds:Int) { deadline=DispatchTime.now().uptimeNanoseconds+UInt64(milliseconds)*1_000_000 }
     func cancel() { lock.lock(); stopped=true; lock.unlock() }
     func expired() -> Bool {
@@ -79,7 +88,7 @@ public actor ScriptRuntime {
     }
     private static func execute(_ source:String,limits:ScriptLimits,budget:ExecutionBudget,utilities:(any ScriptUtilityProvider)?,bindingData:Data,library:String) throws -> JSONValue {
         guard !budget.expired() else { throw ScriptFailure.interrupted }
-        guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{budget.expired()},flushJobsAfterEval:false)),
+        guard let runtime=JSRuntime(options:JSRuntimeOptions(memoryLimit:limits.memoryBytes,enableStdModules:false,enableHelpers:false,interruptHandler:{budget.shouldInterrupt()},flushJobsAfterEval:false)),
               let context=runtime.createContext() else { throw ScriptFailure.unavailable }
         do {
             // Install the pinned upstream CryptoJS into each isolated context.
@@ -114,8 +123,12 @@ public actor ScriptRuntime {
             }
             context.setGlobalProperty(name:"__reader_bindings",value:String(decoding:bindingData,as:UTF8.self))
             try context.evaluate(Self.bindingsBootstrap)
+            guard !budget.expired() else{throw ScriptFailure.interrupted}
             context.setGlobalProperty(name:"__reader_source",value:library.isEmpty ? source : library + "\n;\n" + source)
+            budget.arm()
+            defer{budget.disarm()}
             let result=try context.evaluate(Self.wrapper,options:EvalOptions(filename:"reader-evaluate.js"))
+            budget.disarm()
             guard !budget.expired() else { throw ScriptFailure.interrupted }
             guard result.isString,let output=result.string,output.utf8.count <= 512*1024 else { throw ScriptFailure.invalidResult }
             return try JSONDecoder().decode(JSONValue.self,from:Data(output.utf8))
@@ -148,6 +161,13 @@ public actor ScriptRuntime {
           Object.defineProperty(globalThis,name,{value:bindings[name],writable:true,configurable:true});
         else if (Object.prototype.hasOwnProperty.call(globalThis,name))
           delete globalThis[name];
+      }
+      if (typeof java !== 'undefined' && typeof java.cacheGet === 'function') {
+        Object.defineProperty(globalThis,'cache',{value:Object.freeze({
+          get:(key)=>java.cacheGet(String(key)),
+          put:(key,value,ttl=0)=>java.cachePut(String(key),String(value),ttl),
+          delete:key=>java.cacheDelete(String(key))
+        }),writable:false,configurable:false});
       }
       if (typeof java !== 'undefined' && typeof java.get === 'function' && typeof source !== 'undefined' && source && typeof source === 'object') {
         Object.defineProperties(source,{

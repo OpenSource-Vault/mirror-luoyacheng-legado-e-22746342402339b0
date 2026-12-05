@@ -94,3 +94,5 @@ CI 47477066007（0a2579a）全部集成步骤成功。新增可选响应级共�
 新增 BaseSource 独立变量 getVariable/putVariable/setVariable 与 getKey 兼容，命名变量和独立变量分离；事务回滚测试。修复静态列表规则的前缀传递。待统一 CI。
 
 CI 47477486305（631ef75）全部成功。CI 47477978999（fc7adbd）失败，RuntimeHardeningTests.testCancellationAndRecovery 在 JS_FreeRuntime 的 gc_obj_list 断言触发 SIGABRT。撤回新共享 VM 至已通过的 fresh runtime 路径，保留变量及历史；共享 VM 缺口重新打开，不删取消测试。新增共用有界选择器、getString/getStringList/getElement/getElements 子集及合成回归。内联 jsLib 256KiB，远程库总量仍128KiB。待 CI。
+
+CI 47478776554（d507b6e）仍在取消测试触发 JS_FreeRuntime GC 断言，说明共享 VM 回退不足以解决。改为仅用户代码阶段启用 QuickJS 中断，可信模块初始化不在中断区，进入用户执行前检查取消，退出时解除中断。保留原测试并新增多时点取消恢复。新增 source-local cache.get/put/delete（TTL 秒、null miss、CAS、配额、无跨源共享），以及显式授权纯 JS 动态头（静态计划预检、实际 transport 执行、仍限同源及允许字段；不支持认证头或动态头中的 Java/网络）。待集中 CI。
