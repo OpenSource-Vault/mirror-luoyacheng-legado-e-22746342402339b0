@@ -82,8 +82,8 @@ public struct ReaderInteraction:Codable,Equatable,Sendable{
         return validated.zones[row*3+col]
     }
 }
-public enum OriginalPageAnimation:String,CaseIterable,Codable,Sendable{case cover,slide,scroll,none
-    public var title:String{switch self{case .cover:return "覆盖";case .slide:return "滑动";case .scroll:return "滚动翻页";case .none:return "无动画"}}
+public enum OriginalPageAnimation:String,CaseIterable,Codable,Sendable{case simulation,cover,slide,scroll,none
+    public var title:String{switch self{case .simulation:return "仿真";case .cover:return "覆盖";case .slide:return "滑动";case .scroll:return "滚动";case .none:return "无动画"}}
 }
 public enum OriginalTipContent:String,CaseIterable,Codable,Sendable{case none,book,chapter,page,progress,time
     public var title:String{switch self{case .none:return "无";case .book:return "书名";case .chapter:return "章名";case .page:return "页码";case .progress:return "阅读进度";case .time:return "时间"}}

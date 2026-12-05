@@ -53,6 +53,7 @@ import LocalBookCore
     @State private var sliderPosition:Double=0
     @State private var turningForward=true
     @State private var openAtLastPage=false
+    @State private var contentRevision=UUID()
     @State private var bookAnimation:OriginalPageAnimation?
     @State private var autoPanel=false
     @State private var grantedNetwork=false
@@ -121,23 +122,8 @@ import LocalBookCore
             if let content,let rendered,pages.indices.contains(page){
                 if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
-                    ZStack{
-                        if inlineSelection{
-                            OriginalInlineSelection(text:rendered.attributedSubstring(from:pages[page].range),selection:$selectionRange)
-                        }else{
-                            PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)
-                                .contentShape(Rectangle())
-                                .onLongPressGesture(minimumDuration:0.45){guard layout.selectText else{return};autoReading=false;readerMenuVisible=false;selectionRange=NSRange(location:0,length:0);inlineSelection=true}
-                                .simultaneousGesture(SpatialTapGesture().onEnded{value in
-                                    performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
-                                })
-                                .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
-                                    let distance=layout.animation == .scroll ? value.translation.height:value.translation.width
-                                    if distance < -CGFloat(layout.touchSlop){turn(1)}
-                                    else if distance > CGFloat(layout.touchSlop){turn(-1)}
-                                })
-                        }
-                    }.clipped().onChange(of:geo.size,initial:true){_,value in updateSize(value)}
+                    readerPage(rendered:rendered,viewport:geo.size)
+                        .clipped().onChange(of:geo.size,initial:true){_,value in updateSize(value)}
 
                 }
                 if layout.footerVisible{tipBar(header:false)}
@@ -168,6 +154,57 @@ import LocalBookCore
         .persistentSystemOverlays(layout.hideStatusBar && !readerMenuVisible ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible{originalReadMenu}}
+    }
+    @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
+        if inlineSelection{
+            OriginalInlineSelection(text:rendered.attributedSubstring(from:pages[page].range),selection:$selectionRange)
+        }else if layout.animation == .scroll{
+            OriginalContinuousReader(text:continuousText(rendered),anchor:anchor,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:beginSelection)
+                .id(chapter?.url)
+        }else if layout.animation == .simulation{
+            OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:beginSelection)
+                .id(chapter?.url)
+        }else{
+            PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)
+                .contentShape(Rectangle())
+                .onLongPressGesture(minimumDuration:0.45,perform:beginSelection)
+                .simultaneousGesture(SpatialTapGesture().onEnded{value in
+                    performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(viewport.width),height:Double(viewport.height)))
+                })
+                .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
+                    if value.translation.width < -CGFloat(layout.touchSlop){turn(1)}
+                    else if value.translation.width > CGFloat(layout.touchSlop){turn(-1)}
+                })
+        }
+    }
+    private func beginSelection(){
+        guard layout.selectText,work==nil else{return}
+        autoReading=false;readerMenuVisible=false;selectionRange=NSRange(location:0,length:0);inlineSelection=true
+    }
+    private func recordCurlPage(_ next:Int){
+        guard work==nil,pages.indices.contains(next),next != page else{return}
+        turningForward=next>page;page=next;anchor=pages[next].location
+        if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private func recordScrollPosition(_ offset:Int){
+        guard work==nil,let content else{return}
+        let ns=content.text as NSString;guard ns.length>0 else{return}
+        let next=ns.rangeOfComposedCharacterSequence(at:min(max(0,offset),ns.length-1)).location
+        guard anchor != next else{return}
+        anchor=next;page=Paginator.pageIndex(for:next,in:pages)
+        if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+    }
+    private func continuousText(_ rendered:NSAttributedString)->NSAttributedString{
+        let prefs=preferences.validated
+        let font=UIFont(name:prefs.resolvedFontName,size:CGFloat(prefs.fontSize)) ?? UIFont.systemFont(ofSize:CGFloat(prefs.fontSize))
+        let style=NSMutableParagraphStyle();style.lineSpacing=CGFloat(prefs.lineSpacing);style.paragraphSpacing=CGFloat(prefs.paragraphSpacing);style.firstLineHeadIndent=CGFloat(layout.indent*prefs.fontSize);style.alignment=layout.justify ? .justified:.natural
+        let value=NSMutableAttributedString(string:rendered.string,attributes:[.font:font,.foregroundColor:UIColor(cgColor:palette.foreground),.paragraphStyle:style,.kern:CGFloat(layout.letterSpacing)])
+        let range=NSRange(location:0,length:rendered.length)
+        if layout.underline{value.addAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,range:range)}
+        rendered.enumerateAttribute(NSAttributedString.Key(kCTUnderlineColorAttributeName as String),in:range){color,part,_ in
+            if color != nil{value.addAttribute(.underlineStyle,value:NSUnderlineStyle.single.rawValue,range:part);value.addAttribute(.underlineColor,value:UIColor.systemOrange,range:part)}
+        }
+        return value
     }
     private func readerToolbar<V:View>(_ view:V)->some View{
         view
@@ -355,7 +392,7 @@ import LocalBookCore
     }
     private var pageTransition:AnyTransition{
         switch layout.animation{
-        case .none:return .identity
+        case .none,.simulation:return .identity
         case .cover:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.opacity)
         case .slide:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.move(edge:turningForward ? .leading:.trailing))
         case .scroll:return .asymmetric(insertion:.move(edge:turningForward ? .bottom:.top),removal:.move(edge:turningForward ? .top:.bottom))
@@ -504,7 +541,7 @@ import LocalBookCore
                     marked.addAttribute(NSAttributedString.Key(kCTUnderlineColorAttributeName as String),value:UIColor.systemOrange.cgColor,range:range)
                 }
             }
-            pages=try Paginator.pages(marked,size:size);rendered=marked
+            pages=try Paginator.pages(marked,size:size);rendered=marked;contentRevision=UUID()
             page=Paginator.pageIndex(for:anchor,in:pages)
             if layout.pageSlider{sliderPosition=Double(page)}
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
@@ -697,7 +734,7 @@ private struct PageSurface:UIViewRepresentable{
         view.text=text;view.span=span;view.setNeedsDisplay()
     }
 }
-private final class CoreTextPageView:UIView{
+final class CoreTextPageView:UIView{
     var text:NSAttributedString?
     var span:PageSpan?
     override init(frame:CGRect){

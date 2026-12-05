@@ -25,6 +25,11 @@ final class PreferencesTests:XCTestCase{
         XCTAssertGreaterThan(spaced.count,normal.count)
         XCTAssertEqual(spaced.map(\.length).reduce(0,+),(raw as NSString).length)
     }
+    func testSimulationPreferenceRoundtrip()throws{
+        var value=ReadingPreferences();value.layout.animation = .simulation
+        XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(value)).layout.animation,.simulation)
+        XCTAssertEqual(OriginalPageAnimation.allCases.count,5)
+    }
     func testFontSizeRepagination()throws{
         let raw=String(repeating:"中文阅读测试。新的段落。\n",count:200)
         let size=CGSize(width:250,height:350)

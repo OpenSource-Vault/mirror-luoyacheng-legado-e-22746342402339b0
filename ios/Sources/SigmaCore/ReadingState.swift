@@ -49,7 +49,7 @@ public enum ReadingStateError:Error {case invalid,limit,conflict}
 extension LibraryRecord {
     public var readerPageAnimation:String?{fields["readerPageAnimation"]?.string}
     public func updatingReaderPageAnimation(_ value:String?)throws->LibraryRecord{
-        if let value,!["cover","slide","scroll","none"].contains(value){throw ReadingStateError.invalid}
+        if let value,!["simulation","cover","slide","scroll","none"].contains(value){throw ReadingStateError.invalid}
         var next=fields;next["readerPageAnimation"]=value.map{.string($0)}
         return LibraryRecord(fields:next)
     }
