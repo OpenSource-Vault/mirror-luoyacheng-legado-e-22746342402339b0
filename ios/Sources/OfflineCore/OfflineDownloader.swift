@@ -41,18 +41,20 @@ public actor OfflineDownloader{
                 let batch=Array(pending[start..<min(start+size,pending.count)])
                 let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true)
                 do{
-                    let result=try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant)
-                    for chapter in batch{
-                        try Task.checkCancellation()
-                        guard let value=result[chapter.url] else{continue}
-                        try await repository.saveOffline(OfflineChapter(title:value.title,text:value.text),chapter:chapter,job:job)
-                        stored.insert(chapter.url);done+=1
-                        await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+                    let store=repository.scriptStorage
+                    _=try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant){chapter,value in
+                        try store.saveOffline(OfflineChapter(title:value.title,text:value.text),chapter:chapter,job:job)
                     }
+                    stored=try await repository.offlineURLs(bookID:job.bookID)
+                    done=job.urls.filter{stored.contains($0)}.count
+                    await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
                 }catch is CancellationError{throw CancellationError()}
                 catch is ReadingStateError{throw ReadingStateError.conflict}
                 catch{
                     try Task.checkCancellation()
+                    // Successful callbacks before a script failure are durable.
+                    stored=try await repository.offlineURLs(bookID:job.bookID)
+                    done=job.urls.filter{stored.contains($0)}.count
                     failed+=1
                     await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
                     return

@@ -394,7 +394,7 @@ extension SQLiteSourceStore {
             let chapters=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=?"){stmt in
                 try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:ChapterRecord.self)
             }
-            guard Set(job.urls).isSubset(of:Set(chapters.filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true)}.map(\.url))) else{throw StorageError("Invalid or paid chapter")}
+            guard Set(job.urls).isSubset(of:Set(chapters.filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url))) else{throw StorageError("Invalid or paid chapter")}
             try statement(db,"INSERT INTO offline_jobs(book_id,payload) VALUES(?,?) ON CONFLICT(book_id) DO UPDATE SET payload=excluded.payload"){stmt in
                 try bindText(db,stmt,1,job.bookID);try bindRecord(db,stmt,2,job)
                 guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
@@ -420,7 +420,8 @@ extension SQLiteSourceStore {
         }}
     }
     public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{
-        guard chapter.bookURL==job.bookID,job.urls.contains(chapter.url),!value.text.isEmpty,value.text.utf8.count<=512*1024,value.title.utf8.count<=8192 else{throw StorageError("Invalid offline content")}
+        guard chapter.bookURL==job.bookID,job.urls.contains(chapter.url),chapter.fields["isVolume"] != .bool(true),
+              chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),!value.text.isEmpty,value.text.utf8.count<=512*1024,value.title.utf8.count<=8192 else{throw StorageError("Invalid offline content")}
         try withDatabase{db in try transaction(db){
             try Task.checkCancellation()
             guard try readOfflineJob(db,bookID:job.bookID)==job else{throw ReadingStateError.conflict}

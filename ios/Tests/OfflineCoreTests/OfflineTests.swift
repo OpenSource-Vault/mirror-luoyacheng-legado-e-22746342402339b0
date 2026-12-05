@@ -40,6 +40,26 @@ final class OfflineTests:XCTestCase{
         let requests=await fixture.history()
         XCTAssertEqual(requests,["/three"])
     }
+    func testBatchImmediateCommitSurvivesFailure()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:[
+            "bookSourceUrl":"https://example.test",
+            "ruleContent":["content":"$.body","contentBatch":"java.cacheContent(result[0],'first'); java.cacheContent(result[0],'duplicate'); throw Error('fixture');","maxBatchSize":2]
+        ]))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapters=["one","three"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let fixture=Fixture(),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        try await OfflineDownloader(repository:repo,transport:fixture,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:true){_ in}
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set([chapters[0].url]))
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[0].url)?.text,"first")
+        XCTAssertEqual(try store.offlineJob(bookID:book.id),job)
+        let requests=await fixture.history();XCTAssertTrue(requests.isEmpty)
+    }
     func testMainBatchImportAndSingleFallback()async throws{
         let program="""
         const config={bookSourceUrl:'https://example.test',bookSourceName:'fixture',maxBatchSize:2};

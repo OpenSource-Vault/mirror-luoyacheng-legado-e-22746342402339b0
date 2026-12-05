@@ -114,3 +114,5 @@ B07 审计新增批量正文授权提示，非法 maxBatchSize 或不支持类�
 独立 JS 书源离线导入检查新增 maxBatchSize 与 getContentBatch 配对校验；原版动态运行时完整性仍待实测。
 
 旧版显式脚本登录：识别脚本+旧版表单、同源临时 Cookie 流程、用户点击行按钮执行 action，新增 login() 提交；本次表单 result、临时 getLoginInfo/getLoginInfoMap（仅授权动作，不持久化）；用户确认后才保存 Cookie。旧版动态表单使用内联登录脚本、离线生成。未实现自动 loginCheckJs、密码存储、自定义认证头自动写回、自动输入回调、跨域/代理和完整 Android API。待CI及真机。
+
+CI 47489351380（62ab434）：228/228 tests、XcodeGen、模拟器及 ARM64 全通过。B04 新增显式登录与脚本授权下的 loginCheckJs 受限响应适配（body/code/url/header/isSuccessful、返回原对象/true）；保持原响应、拒绝失败、不自动重登、不读取或传输凭证。尚无错误响应重试、自动 login()、原版完整 StrResponse API；WebView、跨域、代理未关闭。

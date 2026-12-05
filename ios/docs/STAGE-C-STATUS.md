@@ -52,3 +52,5 @@ CI 47485880342（35241aa）：224/224 Swift tests 与 XcodeGen、模拟器、ARM
 CI 47486961295（3519510）：测试编译因 ## 与 Swift raw string 分隔符冲突而失败，未完成测试或构建。已改为 JSONSerialization 构造测试数据。补独立 JS config.maxBatchSize/getContentBatch 配对（整数>1、上限20），以明确授权运行，缺失回存按单章 getContent 兜底；脚本异常仍停止，暂存/逐章 CAS 保护不变。待统一 CI。
 
 最终阶段门槛复核：独立 JS 批量正文及普通批量回存已完成候选实现，仍有即时回存、重复URL章节、文件源和字体映射、实际 iPhone/iPad 交互等未验收差异。不得以编译或合成 fixture 等同全功能验收。
+
+C02/C07 批量回存新增回调时立即进行 SQLite job/chapter CAS 写入，首个成功回调保留，异常/取消不丢已提交正文；失败刷新实际进度。存储层禁止付费和卷名入任务及回存。新增回归；重复 URL 仍须重构持久身份，真机未验收。

@@ -45,7 +45,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
                   policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}
-            return try await loginRegistry.performAuthenticated(request,for:policy,responseLimit:limit)
+            if LoginResponseCheck.script(source) != nil,!permission.allowScript{throw SearchFailure.permission}
+            let response=try await loginRegistry.performAuthenticated(request,for:policy,responseLimit:limit)
+            try await LoginResponseCheck.verify(response,source:source,permission:permission)
+            return response
         }
         let id=source.id
         let client:SourceHTTPClient

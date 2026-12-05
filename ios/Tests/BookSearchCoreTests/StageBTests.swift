@@ -35,6 +35,22 @@ final class StageBTests:XCTestCase{
     func permission(_ source:SourceDocument)throws->SearchPermission{
         SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))
     }
+    func testLoginResponseCheckRequiresExplicitGrantAndPreservesResponse()async throws{
+        let original=try source()
+        var fields=original.fields
+        fields["loginCheckJs"] = .string("if(result.code()!==200 || result.body()!=='ok')throw Error('secret'); result")
+        let source=SourceDocument(kind:.book,fields:fields)
+        let base=try XCTUnwrap(URL(string:source.url)),origin=try XCTUnwrap(HTTPSOrigin(base))
+        let response=SourceResponse(data:Data("ok".utf8),url:base,status:200,contentType:"text/plain",charset:nil)
+        let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowLogin:true)
+        try await LoginResponseCheck.verify(response,source:source,permission:grant)
+        XCTAssertEqual(try response.text(),"ok")
+        let denied=SearchPermission(sourceID:source.id,origin:origin,allowLogin:true)
+        do{try await LoginResponseCheck.verify(response,source:source,permission:denied);XCTFail("missing script grant")}catch{}
+        let failed=SourceResponse(data:Data("expired".utf8),url:base,status:200,contentType:"text/plain",charset:nil)
+        do{try await LoginResponseCheck.verify(failed,source:source,permission:grant);XCTFail("expired session")}catch{}
+        try await LoginResponseCheck.verify(failed,source:source,permission:SearchPermission(sourceID:source.id,origin:origin))
+    }
     func testMainSourceInspectionAndDispatch()async throws{
         let script="""
         const config={bookSourceUrl:'https://books.example.test',bookSourceName:'JS fixture'};

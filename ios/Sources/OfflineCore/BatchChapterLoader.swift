@@ -10,7 +10,8 @@ import ScriptContextCore
 import ScriptNetworkCore
 import JavaScriptRuntime
 
-/// Stage callbacks until the script succeeds; durable writes use the existing job CAS.
+/// Optional durable callback sink commits each accepted chapter immediately using the job CAS.
+    /// Without a sink, the caller receives an in-memory preview only.
 public struct BatchChapterLoader:Sendable{
     public static func size(for source:SourceDocument)->Int?{
         if MainSourceEngine.isMain(source){
@@ -27,7 +28,7 @@ public struct BatchChapterLoader:Sendable{
     }
     private let transport:any BookPageTransport
     public init(transport:any BookPageTransport){self.transport=transport}
-    public func load(source:SourceDocument,book:LibraryRecord,chapters:[ChapterRecord],permission:SearchPermission)async throws->[String:ChapterContent]{
+    public func load(source:SourceDocument,book:LibraryRecord,chapters:[ChapterRecord],permission:SearchPermission,onSave:(@Sendable (ChapterRecord,ChapterContent)throws->Void)?=nil)async throws->[String:ChapterContent]{
         guard permission.allowScript,permission.allowScriptNetwork,!permission.allowLogin,!permission.allowPOST,
               permission.scriptStorage==nil,source.enabled,source.bookType == .text,book.isTextBook,!book.isLocalBook,
               book.origin==source.url,source.id==permission.sourceID,
@@ -68,12 +69,18 @@ public struct BatchChapterLoader:Sendable{
             guard library.utf8.count<=128*1024 else{throw SearchFailure.limit}
         }
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:6),transport:BatchTransport(source:source,permission:permission,transport:transport),baseURL:tocBase)
-        let bridge=BatchCallback(chapters:chapters,base:tocBase,origin:permission.origin,replacement:replacement,network:network)
+        let bridge=BatchCallback(chapters:chapters,base:tocBase,origin:permission.origin,replacement:replacement,network:network,onSave:onSave)
         let allowed:Set<String>=["title","url","bookUrl","index","isVolume","tag","baseUrl"]
         let result:JSONValue = .array(chapters.map{.object($0.fields.filter{allowed.contains($0.key)})})
         let context=SourceScriptContext(result:result,book:book.fields,chapter:chapters.first?.fields,source:source.fields,baseURL:tocBase)
         try Task.checkCancellation()
-        _=try await SourceScriptSession(sourceID:source.id).evaluate(script,context:context,library:library,limits:ScriptLimits(milliseconds:15000),additional:bridge)
+        do{
+            _=try await SourceScriptSession(sourceID:source.id).evaluate(script,context:context,library:library,limits:ScriptLimits(milliseconds:15000),additional:bridge)
+        }catch{
+            if let failure=bridge.sinkFailure(){throw failure}
+            throw error
+        }
+        if let failure=bridge.sinkFailure(){throw failure}
         try Task.checkCancellation()
         return bridge.snapshot()
     }
@@ -97,9 +104,12 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
     private var saved:[String:ChapterContent]=[:]
     private var bytes=0
     private var calls=0
+    private let onSave:(@Sendable (ChapterRecord,ChapterContent)throws->Void)?
+    private var saveError:Error?
+    func sinkFailure()->Error?{lock.lock();defer{lock.unlock()};return saveError}
     var additionalMethods:[String]{["cacheContent"]+network.additionalMethods}
-    init(chapters:[ChapterRecord],base:URL,origin:HTTPSOrigin,replacement:String?,network:SourceScriptNetwork){
-        self.chapters=chapters;self.base=base;self.origin=origin;self.replacement=replacement;self.network=network
+    init(chapters:[ChapterRecord],base:URL,origin:HTTPSOrigin,replacement:String?,network:SourceScriptNetwork,onSave:(@Sendable (ChapterRecord,ChapterContent)throws->Void)?){
+        self.chapters=chapters;self.base=base;self.origin=origin;self.replacement=replacement;self.network=network;self.onSave=onSave
     }
     func snapshot()->[String:ChapterContent]{lock.lock();defer{lock.unlock()};return saved}
     func invoke(_ request:String)->String{ScriptEnvelope.fail("Controlled invocation required")}
@@ -108,6 +118,7 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
         guard name=="cacheContent" else{return network.invoke(request,control:control)}
         lock.lock();defer{lock.unlock()}
         do{
+            guard saveError==nil else{throw SearchFailure.permission}
             calls+=1
             guard calls<=chapters.count*3,args.count==2,let raw=args[1].string,raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
             let matches:[ChapterRecord]
@@ -122,9 +133,17 @@ private final class BatchCallback:ScriptUtilityProvider,@unchecked Sendable{
             var text=PlainChapterText.normalize(raw)
             if let replacement{text=PlainChapterText.normalize(try BoundedRegex.replaceWholeContent(text,rule:replacement))}
             guard !text.isEmpty else{return ScriptEnvelope.ok(.bool(false))}
-            let next=bytes-(saved[chapter.url]?.text.utf8.count ?? 0)+text.utf8.count
+            // First successful callback wins, matching the durable store's INSERT
+            // conflict behavior. Repeated callbacks cannot overwrite prior text.
+            if saved[chapter.url] != nil{return ScriptEnvelope.ok(.bool(true))}
+            let next=bytes+text.utf8.count
             guard text.utf8.count<=512*1024,next<=4*1024*1024,!control.isCancelled else{throw SearchFailure.limit}
-            saved[chapter.url]=ChapterContent(title:chapter.title,text:text);bytes=next
+            let value=ChapterContent(title:chapter.title,text:text)
+            if let onSave{
+                do{try onSave(chapter,value)}
+                catch{saveError=error;throw error}
+            }
+            saved[chapter.url]=value;bytes=next
             return ScriptEnvelope.ok(.bool(true))
         }catch{return ScriptEnvelope.fail("Invalid batch chapter identity, content or quota")}
     }
