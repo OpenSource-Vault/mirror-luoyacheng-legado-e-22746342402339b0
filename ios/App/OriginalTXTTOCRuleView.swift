@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// UI port: CCSSNE/legado item_txt_toc_rule.xml and txt_toc_rule menus.
+import SwiftUI
+import UniformTypeIdentifiers
+import LocalBookCore
+
+@MainActor struct OriginalTXTTOCRuleView:View{
+    @AppStorage(OriginalTXTTOCRule.storageKey) private var data=Data()
+    @State private var selection=Set<Int64>()
+    @State private var editor:OriginalTXTTOCRule?
+    @State private var importing=false
+    @State private var exporting=false
+    @State private var file=SourceJSONFile()
+    @State private var delete=false
+    @State private var error:String?
+    private var rules:[OriginalTXTTOCRule]{OriginalTXTTOCRule.load(data)}
+    var body:some View{
+        List(rules){rule in
+            VStack(alignment:.leading,spacing:6){
+                HStack(spacing:8){
+                    Button{if selection.contains(rule.id){selection.remove(rule.id)}else{selection.insert(rule.id)}}label:{Image(systemName:selection.contains(rule.id) ? "checkmark.square.fill":"square")}.buttonStyle(.borderless)
+                    Text(rule.name).lineLimit(1);Spacer(minLength:0)
+                    Toggle("",isOn:Binding(get:{rule.enable},set:{value in var next=rule;next.enable=value;save(next)})).labelsHidden().fixedSize()
+                    Button{editor=rule}label:{Image(systemName:"pencil")}.buttonStyle(.borderless)
+                    Menu{
+                        Button("置顶"){move([rule.id],top:true)}
+                        Button("置底"){move([rule.id],top:false)}
+                        Button("删除",role:.destructive){selection=[rule.id];delete=true}
+                    }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90))}
+                }
+                if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
+            }.padding(.vertical,8)
+        }.listStyle(.plain).navigationTitle("TXT 目录规则").navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                Button("本地导入"){importing=true}
+                Button("导入默认规则"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
+                Button("导出"){export(rules)}
+            }label:{Image(systemName:"ellipsis")}}
+        }
+        .safeAreaInset(edge:.bottom){
+            HStack{
+                Button(selection.count==rules.count ? "取消全选":"全选"){selection=selection.count==rules.count ? []:Set(rules.map(\.id))}
+                Text("\(selection.count)/\(rules.count)").foregroundStyle(.secondary)
+                Spacer()
+                Button("删除",role:.destructive){delete=true}.disabled(selection.isEmpty)
+                Menu{
+                    Button("启用选中"){setEnabled(true)}
+                    Button("禁用选中"){setEnabled(false)}
+                    Button("选中置顶"){move(selection,top:true)}
+                    Button("选中置底"){move(selection,top:false)}
+                    Button("导出选中"){export(rules.filter{selection.contains($0.id)})}
+                }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
+            }.padding().background(.regularMaterial)
+        }
+        .sheet(item:$editor){rule in OriginalTXTTOCEditor(rule:rule){save($0)}}
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText]){result in
+            do{
+                let url=try result.get(),access=url.startAccessingSecurityScopedResource()
+                defer{if access{url.stopAccessingSecurityScopedResource()}}
+                let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max
+                guard size<=1024*1024 else{throw TXTError.limit}
+                persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(Data(contentsOf:url))))
+            }catch{self.error=error.localizedDescription}
+        }
+        .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"txtTocRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
+        .confirmationDialog("删除选中规则？",isPresented:$delete,titleVisibility:.visible){Button("删除",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
+        .alert("TXT 目录规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+    }
+    private func persist(_ rules:[OriginalTXTTOCRule]){do{data=try JSONEncoder().encode(rules)}catch{self.error=error.localizedDescription}}
+    private func save(_ rule:OriginalTXTTOCRule){persist(OriginalTXTTOCRule.merged(rules,[rule]))}
+    private func setEnabled(_ value:Bool){persist(rules.map{var r=$0;if selection.contains(r.id){r.enable=value};return r})}
+    private func move(_ ids:Set<Int64>,top:Bool){
+        let picked=rules.filter{ids.contains($0.id)},others=rules.filter{!ids.contains($0.id)}
+        persist((top ? Array(picked.reversed())+others:others+picked).enumerated().map{index,item in var r=item;r.serialNumber=index;return r})
+    }
+    private func export(_ rules:[OriginalTXTTOCRule]){do{file=SourceJSONFile(data:try JSONEncoder().encode(rules));exporting=true}catch{self.error=error.localizedDescription}}
+}
+
+@MainActor private struct OriginalTXTTOCEditor:View{
+    @State var rule:OriginalTXTTOCRule
+    let onSave:(OriginalTXTTOCRule)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var result=""
+    var body:some View{
+        NavigationStack{
+            Form{
+                TextField("名称",text:$rule.name)
+                Section("目录规则"){TextEditor(text:$rule.rule).font(.system(.body,design:.monospaced)).frame(minHeight:110).autocorrectionDisabled().textInputAutocapitalization(.never)}
+                Section("示例"){TextEditor(text:Binding(get:{rule.example ?? ""},set:{rule.example=$0})).frame(minHeight:100)}
+                Button("测试"){
+                    do{
+                        let regex=try rule.compiled(),sample=String((rule.example ?? "").prefix(4096)),ns=sample as NSString
+                        result=regex.matches(in:sample,range:NSRange(location:0,length:ns.length)).map{ns.substring(with:$0.range)}.joined(separator:"\n")
+                        if result.isEmpty{result="未匹配"}
+                    }catch{result=error.localizedDescription}
+                }
+                if !result.isEmpty{Text(result).textSelection(.enabled)}
+            }.navigationTitle("编辑目录规则").navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}};ToolbarItem(placement:.confirmationAction){Button("保存"){onSave(rule);dismiss()}.disabled(rule.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}
+        }
+    }
+}

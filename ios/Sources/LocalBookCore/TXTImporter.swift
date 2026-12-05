@@ -143,9 +143,13 @@ public enum TXTImporter{
         }
         return merged
     }
-    public static func prepare(data:Data,title:String,author:String="",encoding:TXTEncoding = .automatic,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024,customHeading:String="")throws->TXTImport{
+    public static func prepare(data:Data,title:String,author:String="",encoding:TXTEncoding = .automatic,mode:TXTSplitMode = .automatic,chunkBytes:Int=24*1024,customHeading:String="",tocRules:[OriginalTXTTOCRule]?=nil)throws->TXTImport{
         let (text,detected)=try TXTEncoding.decode(data,as:encoding)
-        let sections=try sections(text,mode:mode,chunkBytes:chunkBytes,customHeading:customHeading)
+        let sections:[TXTSection]
+        if mode == .automatic,let tocRules{
+            if let rule=OriginalTXTTOCRule.best(in:text,rules:tocRules){sections=try originalSections(text,rule:rule)}
+            else{sections=try Self.sections(text,mode:.fixed,chunkBytes:10*1024)}
+        }else{sections=try Self.sections(text,mode:mode,chunkBytes:chunkBytes,customHeading:customHeading)}
         let hash=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
         let id="reader-local://txt/"+hash
         let name=title.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -157,6 +161,36 @@ public enum TXTImporter{
             return ChapterRecord(fields:["bookUrl":.string(id),"url":.string(url),"title":.string(section.title),"index":.integer(Int64(index))])
         }
         return TXTImport(book:book,chapters:chapters,bodies:bodies,encoding:detected,original:data)
+    }
+    public static func originalSections(_ input:String,rule:OriginalTXTTOCRule)throws->[TXTSection]{
+        guard input.utf8.count<=maxDecodedBytes else{throw TXTError.limit}
+        let text=input.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
+        let regex=try rule.compiled(),ns=text as NSString
+        var matches:[NSRange]=[]
+        regex.enumerateMatches(in:text,range:NSRange(location:0,length:ns.length)){match,_,stop in
+            if let match,match.range.length>0{matches.append(match.range)}
+            if matches.count>4096 || Task.isCancelled{stop.pointee=true}
+        }
+        try Task.checkCancellation()
+        guard matches.count<=4096 else{throw TXTError.limit}
+        guard !matches.isEmpty else{return try sections(text,mode:.fixed,chunkBytes:10*1024)}
+        var output:[TXTSection]=[]
+        func append(_ name:String,_ body:String)throws{
+            guard !body.isEmpty else{return}
+            if body.utf8.count<=maxChapterBytes{output.append(TXTSection(title:name,text:body))}
+            else{for (i,part) in try sections(body,mode:.fixed,chunkBytes:10*1024).enumerated(){output.append(TXTSection(title:name+"(\(i+1))",text:part.text))}}
+            guard output.count<=4096 else{throw TXTError.limit}
+        }
+        if let first=matches.first,first.location>0{
+            let prefix=ns.substring(to:first.location)
+            try append("前言",prefix)
+        }
+        for i in matches.indices{
+            try Task.checkCancellation()
+            let range=matches[i],end=i+1<matches.count ? matches[i+1].location:ns.length
+            try append(ns.substring(with:range).trimmingCharacters(in:.whitespacesAndNewlines),ns.substring(with:NSRange(location:range.location,length:end-range.location)))
+        }
+        return output
     }
     public static func save(_ value:TXTImport,repository:SourceRepository)async throws{
         try Task.checkCancellation()

@@ -14,6 +14,7 @@ import StorageCore
     @State private var encoding:TXTEncoding = .automatic
     @State private var mode:TXTSplitMode = .automatic
     @State private var customHeading=""
+    @AppStorage(OriginalTXTTOCRule.storageKey) private var tocRulesData=Data()
     @State private var preview:TXTImport?
     @State private var busy=false
     @State private var message=""
@@ -77,11 +78,11 @@ import StorageCore
     }
     private func prepare(){
         guard let bytes else{return}
-        let name=title,writer=author,encoding=encoding,mode=mode,heading=customHeading
+        let name=title,writer=author,encoding=encoding,mode=mode,heading=customHeading,rules=OriginalTXTTOCRule.load(tocRulesData)
         busy=true;preview=nil;message=""
         Task{@MainActor in
             defer{busy=false}
-            do{preview=try await Task.detached{try TXTImporter.prepare(data:bytes,title:name,author:writer,encoding:encoding,mode:mode,customHeading:heading)}.value}
+            do{preview=try await Task.detached{try TXTImporter.prepare(data:bytes,title:name,author:writer,encoding:encoding,mode:mode,customHeading:heading,tocRules:rules)}.value}
             catch{message=error.localizedDescription}
         }
     }

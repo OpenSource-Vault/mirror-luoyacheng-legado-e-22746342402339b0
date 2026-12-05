@@ -98,7 +98,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         List{
             Section{
                 NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","books.vertical")}
-                preference("TXT 目录规则","配置 TXT 目录规则","books.vertical").foregroundStyle(.secondary).accessibilityHint("原版功能尚未移植")
+                NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","books.vertical")}
                 Button{cleanup=(try? JSONDecoder().decode(CleanupPreferences.self,from:cleanupData)) ?? CleanupPreferences();showCleanup=true}label:{preference("替换净化","配置替换净化规则","arrow.left.arrow.right")}.buttonStyle(.plain)
                 preference("字典规则","配置字典规则","character.book.closed").foregroundStyle(.secondary).accessibilityHint("原版规则管理尚未移植")
                 Menu{

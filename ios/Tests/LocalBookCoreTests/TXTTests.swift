@@ -97,3 +97,16 @@ final class TXTTests:XCTestCase{
         XCTAssertTrue(try store.books().isEmpty)
     }
 }
+
+final class OriginalTXTTOCRuleTests:XCTestCase{
+    func testUpstreamDefaultsAndPatternSelection()throws{
+        XCTAssertEqual(OriginalTXTTOCRule.defaults.count,26)
+        let rule=OriginalTXTTOCRule(id:100,name:"标题",rule:"^CH[0-9]{1,4}$",serialNumber:0)
+        let input="前言\nCH1\n"+String(repeating:"文",count:1100)+"\nCH2\n第二章正文"
+        let chosen=try XCTUnwrap(OriginalTXTTOCRule.best(in:input,rules:[rule]))
+        let sections=try TXTImporter.originalSections(input,rule:chosen)
+        XCTAssertEqual(sections.map(\.title),["前言","CH1","CH2"])
+        XCTAssertEqual(sections.map(\.text).joined(),input)
+        XCTAssertNil(OriginalTXTTOCRule.best(in:input,rules:[]))
+    }
+}
