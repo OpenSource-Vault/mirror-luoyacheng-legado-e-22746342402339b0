@@ -17,7 +17,7 @@ import WebLoginCore
     var body:some View{
         Form{
             Section("登录表单兼容预览"){
-                Text("当前只离线预览和测试表单，不发送网络请求、不保存登录信息。请只使用测试数据，不输入真实密码。实际网页登录仍使用独立网页登录入口。").font(.caption)
+                Text("支持静态、旧版动态及 V2 表单的离线预览。不发送网络请求、不保存登录信息；旧版任意动作不执行。请勿输入真实密码。实际登录使用独立入口。").font(.caption)
                 Button("解析表单"){confirm=true}.disabled(busy)
                 if busy{ProgressView();Button("取消运行",role:.cancel){work?.cancel()}}
                 if !message.isEmpty{Text(message).font(.caption)}

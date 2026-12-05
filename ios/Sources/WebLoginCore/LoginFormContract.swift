@@ -3,6 +3,7 @@ import Foundation
 import SigmaCore
 import SourceCore
 import JavaScriptRuntime
+import ScriptContextCore
 
 public enum LoginFormError:Error {case invalid,unsupported,limit}
 public struct LoginFormRow:Decodable,Equatable,Sendable{
@@ -37,7 +38,29 @@ public enum LoginFormContract{
     }
     public static func rows(_ value:JSONValue,v2:Bool)throws->[LoginFormRow]{
         let raw=try data(value),decoder=JSONDecoder()
-        let rows=v2 ? try decoder.decode(Render.self,from:raw).rows : try decoder.decode([LoginFormRow].self,from:raw)
+        let rows:[LoginFormRow]
+        if v2{rows=try decoder.decode(Render.self,from:raw).rows}
+        else{
+            // Legacy rows use chars/default and may use a distinct viewName.
+            // Normalize the data only; never evaluate a viewName or action.
+            let legacy=try decoder.decode([JSONValue].self,from:raw)
+            guard legacy.count<=64 else{throw LoginFormError.limit}
+            let normalized=try legacy.map{item -> JSONValue in
+                guard case .object(var fields)=item,let name=fields["name"]?.string else{throw LoginFormError.invalid}
+                let kind=fields["type"]?.string ?? "text"
+                if ["text","password","select","toggle"].contains(kind),fields["key"]==nil{fields["key"] = .string(name)}
+                if fields["options"]==nil,case .array=fields["chars"]{fields["options"]=fields["chars"]}
+                if fields["value"]==nil,let value=fields["default"]?.string{fields["value"] = .string(value)}
+                if kind=="toggle",case .array(let chars)=fields["options"],!chars.isEmpty{
+                    // Legacy toggles with custom labels are previewed as choices.
+                    // Never coerce arbitrary labels into true or false.
+                    fields["type"] = .string("select")
+                }else if kind=="toggle",case .bool(let flag)=fields["default"],fields["value"]==nil{fields["value"] = .string(flag ? "true":"false")}
+                if kind=="button",fields["action"]==nil || fields["action"] == .string(""){fields["type"] = .string("label")}
+                return .object(fields)
+            }
+            rows=try decoder.decode([LoginFormRow].self,from:JSONEncoder().encode(normalized))
+        }
         guard !rows.isEmpty,rows.count<=64 else{throw LoginFormError.limit}
         var keys=Set<String>(),actions=Set<String>()
         for row in rows{
@@ -104,7 +127,22 @@ public enum LoginFormContract{
     }
     public static func render(_ source:SourceDocument,state:[String:JSONValue]=[:])async throws->[LoginFormRow]{
         guard let raw=source.fields["loginUi"]?.string else{throw LoginFormError.invalid}
-        if !isV2(source){return try rows(.string(raw),v2:false)}
+        if !isV2(source){
+            let rule=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=rule.lowercased()
+            let body:String
+            if lower.hasPrefix("@js:"){body=String(rule.dropFirst(4))}
+            else if lower.hasPrefix("<js>"),lower.hasSuffix("</js>"){body=String(rule.dropFirst(4).dropLast(5))}
+            else{return try rows(.string(raw),v2:false)}
+            // Explicit offline preview; no network, credentials, or remote JS.
+            let inline=(source.fields["jsLib"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            if !inline.isEmpty{
+                if let url=URL(string:inline),url.scheme != nil,url.host != nil{throw LoginFormError.unsupported}
+                if let parsed=try? JSONDecoder().decode(JSONValue.self,from:Data(inline.utf8)),case .object=parsed{throw LoginFormError.unsupported}
+            }
+            let context=SourceScriptContext(result:.object(state),source:source.fields)
+            let value=try await SourceScriptSession(sourceID:source.id).evaluate(body,context:context,library:inline)
+            return try rows(value,v2:false)
+        }
         let script=try library(source)
         let result=try await ScriptRuntime().evaluate("loginUi(result)",bindings:["result":.object(state),"book":.null,"chapter":.null],library:script)
         return try rows(result,v2:true)

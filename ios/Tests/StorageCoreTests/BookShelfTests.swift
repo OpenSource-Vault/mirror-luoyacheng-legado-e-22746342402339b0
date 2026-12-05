@@ -64,6 +64,14 @@ final class BookShelfTests:XCTestCase {
         XCTAssertEqual(ShelfReadingHistory.entries([base,unopened,read]),[read])
         XCTAssertTrue(ShelfReadingHistory.entries([read],limit:0).isEmpty)
     }
+    func testAddingExistingGroupAtCapacity()throws{
+        let book=LibraryRecord(fields:["bookUrl":.string("book")])
+        let names=(1...32).map{"分组\($0)"}
+        let full=try ShelfQuery.updatingGroups(book,groups:names,change:.replace)
+        let same=try ShelfQuery.updatingGroups(full,groups:[names[0]],change:.add)
+        XCTAssertEqual(same.shelfGroups,names)
+        XCTAssertThrowsError(try ShelfQuery.updatingGroups(full,groups:["额外"],change:.add))
+    }
     func testAtomicInsertAndNoOverwrite()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

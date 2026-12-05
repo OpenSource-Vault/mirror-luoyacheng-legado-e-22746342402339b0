@@ -52,7 +52,7 @@ public enum ShelfQuery{
         let result:[String]
         switch change{
         case .replace:result=names
-        case .add:result=try validatedGroups(book.shelfGroups+names)
+        case .add:result=try validatedGroups(book.shelfGroups+names.filter{!book.shelfGroups.contains($0)})
         case .remove:result=book.shelfGroups.filter{!names.contains($0)}
         }
         var fields=book.fields

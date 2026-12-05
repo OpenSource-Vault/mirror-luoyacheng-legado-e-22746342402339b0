@@ -25,6 +25,8 @@ struct CleanupSettingsView:View {
                             TextField(rule.usesRegex ? "正则表达式":"查找文字",text:$rule.pattern)
                             TextField("替换为（留空删除）",text:$rule.replacement)
                             TextField("限定书名或来源（留空全局）",text:$rule.scope)
+                            TextField("排除范围",text:Binding(get:{rule.excludedScope ?? ""},set:{rule.excludedScope=$0}))
+                            if rule.androidScope==true{Text("原版导入范围：书名或书源URL包含匹配").font(.caption)}
                             Toggle("启用",isOn:$rule.enabled)
                             Toggle("作用于标题",isOn:$rule.title)
                             Toggle("作用于正文",isOn:$rule.body)
@@ -39,7 +41,7 @@ struct CleanupSettingsView:View {
                             let items=try CleanupPreferences.importCompatible(raw)
                             guard draft.rules.count+items.count<=64 else{throw CleanupError.limit}
                             draft.rules+=items;raw="";error=""
-                        }catch{self.error="导入失败：需明确 isRegex、无原版 scope/excludeScope；正则必须符合有界语法"}
+                        }catch{self.error="导入失败：需要明确 isRegex；不支持直接修改书源的 scopeSource；正则必须符合有界语法"}
                     }.disabled(raw.isEmpty)
                 }
                 Section{Text("仅改变显示正文，原始章节缓存不变。替换改变字符位置时，将从章首恢复。支持有限捕获和有限重复的正则；不执行无界重复、回溯高风险表达式。").font(.caption)

@@ -299,7 +299,7 @@ import CoreText
     }
     private func applyCleanup(){
         guard let originalContent else{return}
-        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? (book.isLocalEPUB ? "本地 EPUB":"本地 TXT"))}
+        do{content=try TextCleanup.apply(originalContent,preferences:cleanup,bookTitle:book.title,sourceName:source?.name ?? (book.isLocalEPUB ? "本地 EPUB":"本地 TXT"),sourceURL:book.origin)}
         catch{content=originalContent;message="净化失败，已显示原文"}
         acceptContent()
     }

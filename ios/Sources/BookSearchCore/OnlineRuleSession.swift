@@ -77,7 +77,7 @@ public actor OnlineRuleSession {
               baseURL.map({permission.origin.allows($0)}) ?? true,input.utf8.count<=512*1024 else{throw SearchFailure.permission}
         let stages=try Self.stages(rule,list:list,permission:permission)
         if stages.count==1,case .selector(let selector)=stages[0]{
-            return list ? try RuleEngine().elements(rule,in:input) : try RuleEngine().strings(selector,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
+            return list ? try RuleEngine().elements(selector,in:input) : try RuleEngine().strings(selector,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
         }
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         if library==nil{
@@ -101,8 +101,11 @@ public actor OnlineRuleSession {
             case .selector(let selector):
                 let inputs:[JSONValue]
                 if case .array(let items)=value{inputs=items}else{inputs=[value]}
+                guard inputs.count<=5000 else{throw SearchFailure.limit}
                 var output:[String]=[],bytes=0
                 for item in inputs{
+                    try Task.checkCancellation()
+                    guard DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
                     let raw=try serialized(item)
                     let values=list ? try RuleEngine().elements(selector,in:raw):try RuleEngine().strings(selector,in:raw)
                     for text in values{

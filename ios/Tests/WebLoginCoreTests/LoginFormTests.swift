@@ -22,6 +22,15 @@ final class LoginFormTests:XCTestCase{
         XCTAssertThrowsError(try LoginFormContract.rows(.string(#"{"rows":[{"name":"未知","type":"custom"}]}"#),v2:true))
         XCTAssertThrowsError(try LoginFormContract.command(.string(#"{"login":"invalid"}"#)))
     }
+    func testLegacyDynamicFormAndCustomChoices()async throws{
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"jsLib":.string("function label(){return '模式'}"),"loginUi":.string(#"@js:JSON.stringify([{name:label(),type:'select',chars:['甲','乙'],default:'乙'},{name:'开关',type:'toggle',chars:['关','开'],default:'关'},{name:'说明',type:'button'}])"#)])
+        let rows=try await LoginFormContract.render(source)
+        XCTAssertEqual(rows.map(\.kind),["select","select","label"])
+        XCTAssertEqual(rows[0].key,"模式")
+        XCTAssertEqual(rows[0].options,["甲","乙"])
+        XCTAssertEqual(rows[0].value,"乙")
+        XCTAssertEqual(rows[1].options,["关","开"])
+    }
     func testOfflineV2RenderAndAction()async throws{
         let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"loginUi":.string(#"{"version":2}"#),"loginUrl":.string("""
         function loginUi(state){return {rows:[{name:'测试',key:'u'},{name:'下一步',type:'button',action:'next'}]}}

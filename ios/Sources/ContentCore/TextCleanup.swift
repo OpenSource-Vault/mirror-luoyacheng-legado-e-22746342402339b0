@@ -12,13 +12,16 @@ public struct LiteralReplacement:Codable,Equatable,Sendable,Identifiable {
     public var title:Bool=false
     public var body:Bool=true
     public var scope:String=""
+    public var excludedScope:String?
+    // Imported Android scope matches containment of book name or source URL.
+    public var androidScope:Bool?
     // Optional for old JSON settings.
     public var regex:Bool?
     public var usesRegex:Bool{get{regex ?? false}set{regex=newValue}}
     public init(name:String,pattern:String,replacement:String=""){self.name=name;self.pattern=pattern;self.replacement=replacement}
     public var valid:Bool{
         guard !pattern.isEmpty,pattern.utf8.count<=1024,replacement.utf8.count<=4096,
-              name.utf8.count<=256,scope.utf8.count<=1024,(title || body) else{return false}
+              name.utf8.count<=256,scope.utf8.count<=1024,(excludedScope?.utf8.count ?? 0)<=1024,(title || body) else{return false}
         if usesRegex{
             guard let groups=try? BoundedRegex.validate(pattern) else{return false}
             do{try BoundedRegex.validateReplacement(replacement,groups:groups)}catch{return false}
@@ -51,6 +54,8 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
             let scopeContent:Bool?
             let scope:String?
             let excludeScope:String?
+            let scopeSource:Bool?
+            let order:Int?
         }
         let data=Data(raw.utf8)
         guard data.count<=256*1024 else{throw CleanupError.limit}
@@ -59,11 +64,16 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
         if let list=try? decoder.decode([Android].self,from:data){items=list}
         else{items=[try decoder.decode(Android.self,from:data)]}
         guard items.count<=64 else{throw CleanupError.limit}
-        return try items.map{
-            guard let isRegex=$0.isRegex,(!isRegex || allowRegex),($0.scope ?? "").isEmpty,($0.excludeScope ?? "").isEmpty else{throw CleanupError.unsupported}
-            var rule=LiteralReplacement(name:$0.name ?? "导入规则",pattern:$0.pattern,replacement:$0.replacement ?? "")
+        return try items.enumerated().sorted{
+            let a=$0.element.order ?? $0.offset,b=$1.element.order ?? $1.offset
+            return a==b ? $0.offset<$1.offset:a<b
+        }.map{item in
+            let value=item.element
+            guard let isRegex=value.isRegex,(!isRegex || allowRegex),value.scopeSource != true else{throw CleanupError.unsupported}
+            var rule=LiteralReplacement(name:value.name ?? "导入规则",pattern:value.pattern,replacement:value.replacement ?? "")
             rule.usesRegex=isRegex
-            rule.enabled=$0.isEnabled ?? true;rule.title=$0.scopeTitle ?? false;rule.body=$0.scopeContent ?? true
+            rule.enabled=value.isEnabled ?? true;rule.title=value.scopeTitle ?? false;rule.body=value.scopeContent ?? true
+            rule.scope=value.scope ?? "";rule.excludedScope=value.excludeScope;rule.androidScope=true
             guard rule.valid else{throw CleanupError.unsupported}
             return rule
         }
@@ -71,7 +81,7 @@ public struct CleanupPreferences:Codable,Equatable,Sendable {
 }
 public enum CleanupError:Error {case limit,unsupported,empty}
 public enum TextCleanup {
-    public static func apply(_ input:ChapterContent,preferences:CleanupPreferences,bookTitle:String,sourceName:String)throws->ChapterContent{
+    public static func apply(_ input:ChapterContent,preferences:CleanupPreferences,bookTitle:String,sourceName:String,sourceURL:String="")throws->ChapterContent{
         guard preferences.rules.count<=64,preferences.rules.allSatisfy(\.valid),
               input.text.utf8.count<=512*1024,input.title.utf8.count<=8192 else{throw CleanupError.limit}
         var title=input.title,body=input.text
@@ -113,7 +123,16 @@ public enum TextCleanup {
             guard result.utf8.count<=512*1024 else{throw CleanupError.limit}
             return result
         }
-        for rule in preferences.rules where rule.enabled && (rule.scope.isEmpty || rule.scope==bookTitle || rule.scope==sourceName){
+        func matches(_ rule:LiteralReplacement)->Bool{
+            let identifiers=[bookTitle,rule.androidScope==true ? sourceURL:sourceName].filter{!$0.isEmpty}
+            func contains(_ scope:String)->Bool{
+                if rule.androidScope==true{return identifiers.contains{scope.localizedCaseInsensitiveContains($0)}}
+                return identifiers.contains(scope)
+            }
+            return rule.enabled && (rule.scope.isEmpty || contains(rule.scope)) &&
+                !(rule.excludedScope.map{!$0.isEmpty && contains($0)} ?? false)
+        }
+        for rule in preferences.rules where matches(rule){
             try Task.checkCancellation()
             if rule.title{title=try replace(title,rule)}
             if rule.body{body=try replace(body,rule)}

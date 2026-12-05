@@ -44,6 +44,15 @@ final class CleanupPagingReviewTests:XCTestCase {
         var prefs=CleanupPreferences();prefs.rules=rules;prefs.conversion = .simplified
         XCTAssertEqual(try TextCleanup.apply(ChapterContent(title:"書",text:"閱讀廣告"),preferences:prefs,bookTitle:"",sourceName:"").text,"阅读")
     }
+    func testImportedScopeExclusionAndOrder()throws{
+        var prefs=CleanupPreferences()
+        prefs.rules=try CleanupPreferences.importCompatible(#"[{"pattern":"B","replacement":"C","isRegex":false,"scope":"甲书,https://example.test","order":2},{"pattern":"A","replacement":"B","isRegex":false,"scope":"甲书,https://example.test","excludeScope":"乙书","order":1}]"#)
+        let original=ChapterContent(title:"标题",text:"A")
+        XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"甲书",sourceName:"源",sourceURL:"https://example.test").text,"C")
+        XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"乙书",sourceName:"源",sourceURL:"https://example.test").text,"A")
+        XCTAssertEqual(try TextCleanup.apply(original,preferences:prefs,bookTitle:"其他",sourceName:"源",sourceURL:"https://other.test").text,"A")
+        XCTAssertThrowsError(try CleanupPreferences.importCompatible(#"{"pattern":"a","isRegex":false,"scopeSource":true}"#))
+    }
     func testBoundedRegexCleanup()throws{
         let rules=try CleanupPreferences.importCompatible(#"{"name":"id","pattern":"ID:([0-9]{1,3})","replacement":"[$1]","isRegex":true}"#)
         var prefs=CleanupPreferences();prefs.rules=rules

@@ -18,7 +18,7 @@ public enum StaticPageRequest {
     public static func prepare(_ input:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceRequest{
         _=try validate(input,source:source,permission:permission)
         guard let rule=dynamic(source) else{return try validate(input,source:source,permission:permission)}
-        guard permission.allowScript,!permission.allowLogin,let base=URL(string:source.url) else{throw SearchFailure.permission}
+        guard permission.allowScript,let base=URL(string:source.url) else{throw SearchFailure.permission}
         // Header scripts run offline with sanitized metadata, no host bridge,
         // network, cache, cookie, or persisted state. Only inline libraries.
         let lib=try InlineSourceLibrary.resolve(source,allowMain:true)
@@ -40,7 +40,7 @@ public enum StaticPageRequest {
         if let raw=source.fields["header"],raw != .null,raw != .string("") {
             let decoded:JSONValue
             if dynamic(source) != nil{
-                guard permission.allowScript,!permission.allowLogin else{throw SearchFailure.permission}
+                guard permission.allowScript else{throw SearchFailure.permission}
                 decoded=resolved ?? .object([:])
             }else if let text=raw.string { decoded=try JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)) }
             else { decoded=raw }
