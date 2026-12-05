@@ -32,6 +32,22 @@ final class RuleTaskScheduleTests:XCTestCase{
         tasks[0].enabled=false
         XCTAssertNil(RuleTaskSchedule.nextDue(tasks,at:now))
     }
+    func testCronUpstreamSemantics()throws{
+        let zone=try XCTUnwrap(TimeZone(secondsFromGMT:0))
+        let formatter=ISO8601DateFormatter()
+        let now=try XCTUnwrap(formatter.date(from:"2026-12-05T07:59:01Z"))
+        let expected=try XCTUnwrap(formatter.date(from:"2026-12-05T08:00:00Z"))
+        XCTAssertEqual(try ReaderCronSchedule("0 8 * * *").next(after:now,zone:zone),expected)
+        XCTAssertEqual(try ReaderCronSchedule("0 8 1 * 6").next(after:now,zone:zone),expected)
+        XCTAssertEqual(try ReaderCronSchedule("*/15 8-9 * * *").next(after:now,zone:zone),expected)
+        XCTAssertThrowsError(try ReaderCronSchedule("*/0 * * * *"))
+        XCTAssertThrowsError(try ReaderCronSchedule("0 25 * * *"))
+        var task=ScheduledRuleTask(subscription:RuleSubscriptionRecord(name:"a",url:"https://example.test/r",type:0),enabled:true)
+        task.cron="*/1 * * * *"
+        XCTAssertTrue(task.due(at:now))
+        let roundtrip=try RuleTaskSchedule.decode(RuleTaskSchedule.encode([task]))
+        XCTAssertEqual(roundtrip,[task])
+    }
     func testBoundsAndDuplicateSubscription()throws{
         let record=RuleSubscriptionRecord(name:"fixture",url:"https://example.test/rules",type:1)
         let a=ScheduledRuleTask(subscription:record,enabled:true)

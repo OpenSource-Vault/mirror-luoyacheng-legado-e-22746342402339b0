@@ -50,3 +50,6 @@ CI #69（f85d6fd，47496479800）确认 238/238 tests、XcodeGen、模拟器和 
 
 
 CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化 invalid）；Foundation URL.path 可能去掉末尾斜杠，改用 URLComponents.percentEncodedPath 判断。B03 对照 JsExtensions.kt 加入本地 hex ZIP getZipByteArrayContent（只读单条、CRC、64KiB、拒绝路径穿越；网络 ZIP/RAR/7z 仍待）。C05 EPUB2/3 目录多锚点映射，支持同一 spine 文档顶层锚点分章节，分配各段图片，保留前置文本；嵌套锚点与完整样式仍待。D02/D03 对照 BookContent.kt，支持静态 subContent 内联歌词/弹幕或同源 HTTPS 文本副文，256KiB；失败不阻断音视频，取消停止；音频 LRC、视频已有 JSON/VTT/SRT 格式，未兼容所有弹幕协议。新增回归测试，本批统一 CI，F 仍锁定。保留全部 B/C/D/E 真实差分与设备验收。
+
+
+本轮用户要求集中开发、不主动 CI。B02 增加 JSONPath 分组括号及一元否定，沿用预算和全分支预检；C05 加入明确授权的 HTTPS TXT/EPUB 文件下载及现有预览确认、原文件保存通路（非完整 file 类型书源）；D02 在线 TTS 增加结构化 POST 表单/JSON、可选 speakSpeed 参数；E01 移植上游 CronSchedule.kt 五字段数字语法及 DOM/DOW 语义、八年搜索/时区、前后台共用调度；E02 按上游 MCP 增加 list_sources/get_source，仅本次明确选择的书源定义可读，默认统计，保留临时令牌和回环限制。新增回归测试，未执行。上次 CI #78 单测已通过、App 构建待确认；不修改 .github/ios-ci-request。尚未实现完整 Rhino/Android API、实际书源差分、EPUB CSS/字体、网络 WebView、HLS、完整评论及认证 TTS、原版 Provider 写接口及多设备同步；未验收的 B/C/D/E 不标完成，F 保持锁定。

@@ -10,6 +10,7 @@ public struct ScheduledRuleTask:Codable,Equatable,Sendable,Identifiable{
     public let url:String
     public let type:Int
     public var intervalHours:Int
+    public var cron:String?
     public var enabled:Bool
     public var lastAttempt:Date?
     public var lastSuccess:Date?
@@ -20,12 +21,14 @@ public struct ScheduledRuleTask:Codable,Equatable,Sendable,Identifiable{
     }
     public var valid:Bool{
         [0,1].contains(type) && [1,6,24,168].contains(intervalHours) &&
+        (cron.map{(try? ReaderCronSchedule($0)) != nil} ?? true) &&
         RuleSubscriptionRecord(id:subscriptionID,name:name,url:url,type:type).valid &&
         (lastAttempt?.timeIntervalSince1970.isFinite ?? true) &&
         (lastSuccess?.timeIntervalSince1970.isFinite ?? true) && (result?.utf8.count ?? 0)<=256
     }
     public func due(at now:Date)->Bool{
         guard enabled,valid else{return false}
+        if let cron,let schedule=try? ReaderCronSchedule(cron){return schedule.next(after:lastAttempt ?? now.addingTimeInterval(-300)).map{$0<=now} ?? false}
         guard let lastAttempt else{return true}
         return now.timeIntervalSince(lastAttempt)>=Double(intervalHours)*3600
     }
@@ -54,8 +57,9 @@ public enum RuleTaskSchedule{
         }.prefix(max(0,min(3,limit))))
     }
     public static func nextDue(_ tasks:[ScheduledRuleTask],at now:Date)->Date?{
-        tasks.filter{$0.enabled && $0.valid}.map{task in
-            max(now,task.lastAttempt?.addingTimeInterval(Double(task.intervalHours)*3600) ?? now)
+        tasks.filter{$0.enabled && $0.valid}.compactMap{task -> Date? in
+            if let cron=task.cron,let schedule=try? ReaderCronSchedule(cron){return schedule.next(after:task.lastAttempt ?? now.addingTimeInterval(-300)).map{max(now,$0)}}
+            return max(now,task.lastAttempt?.addingTimeInterval(Double(task.intervalHours)*3600) ?? now)
         }.min()
     }
     public static func claim(_ id:UUID,in tasks:inout [ScheduledRuleTask],at now:Date)->ScheduledRuleTask?{

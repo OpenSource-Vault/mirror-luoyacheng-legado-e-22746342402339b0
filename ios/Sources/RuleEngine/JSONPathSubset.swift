@@ -97,6 +97,7 @@ enum JSONPathSubset {
         budget-=1
         guard depth < 16,budget>=0 else { throw RuleError.limitExceeded }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let inner=try groupedPredicate(text){return try matches(inner,item:item,depth:depth+1,budget:&budget)}
         // Wrap in a bracket pair so the lexer can handle quoted literals at top level.
         for op in ["||", "&&"] {
             let parts = try predicateParts(text, operator: op)
@@ -109,6 +110,7 @@ enum JSONPathSubset {
                 return true
             }
         }
+        if text.hasPrefix("!"),!text.hasPrefix("!="){return try !matches(String(text.dropFirst()),item:item,depth:depth+1,budget:&budget)}
         for op in ["==","!=",">=","<=",">","<"] {
             let parts = try predicateParts(text, operator: op)
             if parts.count == 2 {
@@ -159,6 +161,7 @@ enum JSONPathSubset {
     private static func validatePredicate(_ raw:String,depth:Int)throws{
         guard depth<4,raw.utf8.count<=256 else{throw RuleError.limitExceeded}
         let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let inner=try groupedPredicate(text){try validatePredicate(inner,depth:depth+1);return}
         for op in ["||","&&"]{
             let parts=try predicateParts(text,operator:op)
             if parts.count>1{
@@ -167,6 +170,7 @@ enum JSONPathSubset {
                 return
             }
         }
+        if text.hasPrefix("!"),!text.hasPrefix("!="){try validatePredicate(String(text.dropFirst()),depth:depth+1);return}
         func path(_ raw:String)throws{
             let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
             guard value.hasPrefix("@"),!value.contains("?"),!value.contains("(") else{throw RuleError.unsupported("JSONPath predicate path")}
@@ -222,6 +226,28 @@ enum JSONPathSubset {
         }
         guard !escaped else { throw RuleError.malformed(token) }
         return result
+    }
+    private static func groupedPredicate(_ text:String)throws->String?{
+        guard text.first=="(" else{return nil}
+        var depth=0,quote:Character?,escaped=false
+        for i in text.indices{
+            let c=text[i]
+            if escaped{escaped=false;continue}
+            if let q=quote{
+                if c=="\\"{escaped=true}else if c==q{quote=nil}
+                continue
+            }
+            if c=="'" || c=="\""{quote=c;continue}
+            if c=="("{depth+=1}
+            if c==")"{
+                depth-=1
+                if depth==0{
+                    guard text.index(after:i)==text.endIndex else{return nil}
+                    return String(text.dropFirst().dropLast())
+                }
+            }
+        }
+        throw RuleError.malformed(text)
     }
     private static func predicateParts(_ text: String, operator op: String) throws -> [String] {
         var parts: [String] = [], quote: Character?, escaped = false, depth = 0

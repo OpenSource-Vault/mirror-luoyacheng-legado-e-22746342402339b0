@@ -10,6 +10,9 @@ import NetworkCore
     @AppStorage("reader.ruleTasks.backgroundStatus.v1") private var backgroundStatus=""
     @State private var selection:UUID?
     @State private var interval=24
+    @State private var cron=""
+    @State private var cronEdit:UUID?
+    @State private var cronDraft=""
     @State private var message=""
     @State private var enabling:UUID?
     private var tasks:[ScheduledRuleTask]{(try? RuleTaskSchedule.decode(data)) ?? []}
@@ -35,6 +38,7 @@ import NetworkCore
                         Picker("间隔",selection:Binding(get:{task.intervalHours},set:{hours in change(task.id){$0.intervalHours=hours}})){
                             ForEach([1,6,24,168],id:\.self){Text("\($0) 小时").tag($0)}
                         }
+                        Button(task.cron.map{"Cron: "+$0} ?? "设置 Cron（可选）"){cronDraft=task.cron ?? "";cronEdit=task.id}.font(.caption)
                         if let attempt=task.lastAttempt{Text("最近尝试 "+attempt.formatted()).font(.caption)}
                         if let success=task.lastSuccess{Text("最近成功 "+success.formatted()).font(.caption)}
                         if let result=task.result{Text(result).font(.caption).foregroundStyle(.secondary)}
@@ -47,11 +51,14 @@ import NetworkCore
                     ForEach(available){record in Text(record.name).tag(Optional(record.id))}
                 }
                 Picker("更新间隔",selection:$interval){ForEach([1,6,24,168],id:\.self){Text("\($0) 小时").tag($0)}}
+                TextField("可选 Cron：0 8 * * *",text:$cron).autocorrectionDisabled().textInputAutocapitalization(.never)
+                Text("五字段：分钟 小时 日 月 星期；留空按间隔。系统后台执行时间仍不保证。").font(.caption)
                 Button("添加（默认关闭）"){add()}.disabled(selection==nil)
                 Text("当前支持书源和 RSS 源订阅；替换规则仍需手动预览。").font(.caption)
             }
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("定时任务")
+        .alert("编辑 Cron",isPresented:Binding(get:{cronEdit != nil},set:{if !$0{cronEdit=nil}})){TextField("0 8 * * *",text:$cronDraft);Button("保存"){if let id=cronEdit{let raw=cronDraft.trimmingCharacters(in:.whitespacesAndNewlines);if raw.isEmpty || (try? ReaderCronSchedule(raw)) != nil{change(id){$0.cron=raw.isEmpty ? nil:raw}}else{message="Cron 格式无效"}};cronEdit=nil};Button("取消",role:.cancel){cronEdit=nil}}message:{Text("留空恢复间隔模式。")}
         .confirmationDialog("允许此订阅按设定间隔在前台联网？",isPresented:Binding(get:{enabling != nil},set:{if !$0{enabling=nil}}),titleVisibility:.visible){
             Button("启用"){if let id=enabling{change(id){$0.enabled=true};enabling=nil}}
         }message:{Text("只追加缺失来源；不会静默覆盖现有规则。")}
@@ -65,7 +72,10 @@ import NetworkCore
     }
     private func add(){
         guard let record=available.first(where:{$0.id==selection}),let url=URL(string:record.url),HTTPSOrigin(url) != nil else{message="请选择有效 HTTPS 订阅";return}
-        edit{$0.append(ScheduledRuleTask(subscription:record,intervalHours:interval))}
+        let raw=cron.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard raw.isEmpty || (try? ReaderCronSchedule(raw)) != nil else{message="Cron 格式无效";return}
+        var task=ScheduledRuleTask(subscription:record,intervalHours:interval);task.cron=raw.isEmpty ? nil:raw
+        edit{$0.append(task)};cron=""
         selection=nil
     }
 }

@@ -77,6 +77,9 @@ import StorageCore
     @Environment(\.scenePhase) private var scene
     @State private var confirm=false
     @State private var loading=false
+    @State private var candidates:[SourceDocument]=[]
+    @State private var selected=Set<String>()
+    @State private var visible=false
     var body:some View{
         Form{
             Section("本机 Web / MCP"){
@@ -88,12 +91,18 @@ import StorageCore
                     Text("GET /health · GET /v1/summary · POST /mcp").font(.caption)
                     Button("停止服务",role:.destructive){service.stop()}
                 }
-                Text("仅监听本机回环地址，临时令牌、最多4连接、请求16 KiB、连接5秒。只返回启动时的聚合数量。离开页面或切后台停止，不提供局域网控制或写操作。").font(.caption)
+                Text("仅监听本机回环地址，临时令牌、最多4连接、请求16 KiB、连接5秒。默认仅返回聚合数量。离开页面或切后台停止，不提供局域网控制或写操作。").font(.caption)
+            }
+            if service.token.isEmpty{Section("可选书源授权（最多50条）"){
+                Text("选中的书源完整 JSON 可能包含私密字段或密钥。只选择确定可以分享的书源。Keychain 登录会话不会读取。").font(.caption)
+                ForEach(candidates){source in Toggle(source.name,isOn:Binding(get:{selected.contains(source.id)},set:{value in if value,selected.count<50{selected.insert(source.id)}else if !value{selected.remove(source.id)}}))}
+            }
             }
         }.navigationTitle("Web / MCP 服务")
-        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}
+        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次授权 \(selected.count) 条书源完整定义。持有临时令牌的本机客户端可读取。")}
+        .task{visible=true;if let docs=try? await repository.load(){candidates=Array(docs.filter{$0.kind == .book}.prefix(500))}}
         .onChange(of:scene){_,value in if value != .active{service.stop()}}
-        .onDisappear{service.stop()}
+        .onDisappear{visible=false;selected=[];service.stop()}
     }
     private func start(){
         guard !loading else{return};loading=true
@@ -101,8 +110,10 @@ import StorageCore
             defer{loading=false}
             do{
                 let docs=try await repository.load(),books=try await repository.libraryBooks()
-                guard scene == .active else{return}
-                service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:books.count))
+                guard scene == .active,visible else{return}
+                let shared=docs.filter{doc in selected.contains(doc.id) && candidates.contains(doc)}
+                guard shared.count==selected.count else{return}
+                service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:books.count,sharedSources:shared))
             }catch{service.stop()}
         }
     }

@@ -9,6 +9,10 @@ import NetworkCore
     let start:Int
     let onPosition:(Int)->Void
     @State private var endpoint=""
+    @State private var method:HTTPSpeechMethod = .get
+    @State private var textField="text"
+    @State private var speed=50
+    @State private var sendSpeed=false
     @State private var confirmation=false
     @State private var work:Task<Void,Never>?
     @State private var player:AVAudioPlayer?
@@ -19,7 +23,9 @@ import NetworkCore
         NavigationStack{Form{
             Section("自定义在线朗读"){
                 TextField("HTTPS 引擎地址",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(work != nil)
-                Text("在查询参数的值中使用 {{text}}，例如 https://example.com/tts?q={{text}}。只支持返回音频的 GET 接口。").font(.caption)
+                Picker("请求方式",selection:$method){Text("GET").tag(HTTPSpeechMethod.get);Text("POST 表单").tag(HTTPSpeechMethod.form);Text("POST JSON").tag(HTTPSpeechMethod.json)}.disabled(work != nil)
+                if method == .get{Text("查询参数值使用 {{text}}，例如 https://example.com/tts?q={{text}}。").font(.caption)}
+                else{TextField("正文参数名",text:$textField).autocorrectionDisabled().textInputAutocapitalization(.never).disabled(work != nil);Toggle("发送 speakSpeed 参数",isOn:$sendSpeed).disabled(work != nil);if sendSpeed{Stepper("速度参数：\(speed)",value:$speed,in:1...100).disabled(work != nil)}}
                 Text("此功能会把当前正文片段发送到你指定的服务；服务可能记录正文及请求。请仅使用有权使用的内容和可信服务。").font(.caption)
                 if work != nil{Button("停止",role:.cancel){work?.cancel();player?.stop()}}
                 else{Button("确认后朗读下一批"){confirmation=true}.disabled(endpoint.isEmpty || (nextOffset ?? start)>=text.utf16.count)}
@@ -35,7 +41,7 @@ import NetworkCore
         work=Task{@MainActor in
             defer{player?.stop();player=nil;try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation);work=nil}
             do{
-                let plan=try HTTPSpeechPlan(template:endpoint)
+                let plan=try HTTPSpeechPlan(template:endpoint,method:method,textField:textField,speed:sendSpeed ? speed:nil)
                 let segments=try SpeechSegments.make(text,start:offset,maximum:400).prefix(12)
                 let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:2*1024*1024,loginOrigin:plan.origin)
                 try AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio)

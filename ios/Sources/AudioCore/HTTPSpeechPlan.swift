@@ -2,13 +2,24 @@
 import Foundation
 import NetworkCore
 
-/// Explicit user-configured GET endpoint. Text is sent only in one query
-/// parameter, with no cookies, credentials, scripts or cross-origin redirect.
+/// Explicit GET or POST speech endpoint. Structured POST avoids injecting
+/// text into raw JSON/form syntax; no cookies or cross-origin redirect.
+public enum HTTPSpeechMethod:String,CaseIterable,Sendable{case get,form,json}
 public struct HTTPSpeechPlan:Sendable{
     public let origin:HTTPSOrigin
     private let template:String
-    public init(template:String)throws{
+    private let method:HTTPSpeechMethod
+    private let textField:String
+    private let speed:Int?
+    public init(template:String,method:HTTPSpeechMethod = .get,textField:String="text",speed:Int?=nil)throws{
         let raw=template.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard speed.map({(1...100).contains($0)}) ?? true,!textField.isEmpty,textField.utf8.count<=64,
+              textField.utf8.allSatisfy({(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||[45,95].contains($0)}),textField != "speakSpeed" else{throw HTTPSpeechError.invalid}
+        self.method=method;self.textField=textField;self.speed=speed
+        if method != .get{
+            guard raw.utf8.count<=2048,!raw.contains("{"),!raw.contains("}"),!raw.contains("\0"),!raw.contains("\r"),!raw.contains("\n"),let url=URL(string:raw),let origin=HTTPSOrigin(url),url.fragment==nil else{throw HTTPSpeechError.invalid}
+            self.origin=origin;self.template=raw;return
+        }
         guard raw.utf8.count<=2048,!raw.contains("\0"),!raw.contains("\r"),!raw.contains("\n"),
               raw.components(separatedBy:"{{text}}").count==2,
               let parts=URLComponents(string:raw.replacingOccurrences(of:"{{text}}",with:"READER_TEXT_PLACEHOLDER")),
@@ -22,6 +33,20 @@ public struct HTTPSpeechPlan:Sendable{
     }
     public func request(text:String)throws->SourceRequest{
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf16.count<=400,text.utf8.count<=1600,!text.contains("\0") else{throw HTTPSpeechError.invalid}
+        if method != .get{
+            guard let url=URL(string:template),origin.allows(url) else{throw HTTPSpeechError.invalid}
+            var values=[textField:text];if let speed{values["speakSpeed"]=String(speed)}
+            let body:Data,type:String
+            if method == .json{body=try JSONEncoder().encode(values);type="application/json; charset=utf-8"}
+            else{
+                let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+                body=Data(try values.sorted(by:{$0.key<$1.key}).map{key,value in
+                    guard let encoded=value.addingPercentEncoding(withAllowedCharacters:allowed) else{throw HTTPSpeechError.invalid}
+                    return key+"="+encoded.replacingOccurrences(of:"%20",with:"+")
+                }.joined(separator:"&").utf8);type="application/x-www-form-urlencoded"
+            }
+            return SourceRequest(url:url,method:.post,headers:["Content-Type":type],body:body)
+        }
         let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let encoded=text.addingPercentEncoding(withAllowedCharacters:allowed),
               let url=URL(string:template.replacingOccurrences(of:"{{text}}",with:encoded)),

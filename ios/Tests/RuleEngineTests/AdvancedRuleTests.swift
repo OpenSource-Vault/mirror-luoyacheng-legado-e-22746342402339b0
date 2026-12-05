@@ -21,6 +21,13 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$.books[?(@.name)].name", in: json), ["A","B","C"])
         XCTAssertThrowsError(try engine.strings("$.books[?(@.name =~ /A/)]", in: json))
     }
+    func testGroupedAndNegatedPredicates()throws{
+        let rule="$.books[?((@.price==2 || @.price==8) && !@.missing)].name"
+        XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath(rule))
+        XCTAssertEqual(try engine.strings(rule,in:json),["A","C"])
+        XCTAssertEqual(try engine.strings("$.books[?(!(@.price==5))].name",in:json),["A","C"])
+        XCTAssertThrowsError(try RuleEngine.validateOnlineJSONPath("$.books[?(!(@.name =~ /A/))]"))
+    }
     func testBoundedOnlineJSONPathAndRegex()throws{
         for path in ["$..name","$.books[?(@.price>=5 && @.name!='C')].name","$.books[?(@.name)].name","$['a]b']"]{
             XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath(path))

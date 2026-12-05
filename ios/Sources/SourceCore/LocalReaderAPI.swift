@@ -15,11 +15,12 @@ public struct LocalReaderSnapshot:Sendable{
     public let sources:Int
     public let feeds:Int
     public let books:Int
-    public init(sources:Int,feeds:Int,books:Int){self.sources=sources;self.feeds=feeds;self.books=books}
+    public let sharedSources:[SourceDocument]
+    public init(sources:Int,feeds:Int,books:Int,sharedSources:[SourceDocument]=[]){self.sources=sources;self.feeds=feeds;self.books=books;self.sharedSources=Array(sharedSources.filter{$0.kind == .book}.prefix(50))}
     var object:[String:Int]{["sources":sources,"feeds":feeds,"books":books]}
 }
-/// Deliberately narrow HTTP/JSON-RPC interface. Never exposes URLs, names,
-/// content, credentials, source definitions or writes.
+/// Read-only HTTP/JSON-RPC. Source data is exposed only for individual
+/// source definitions explicitly selected by the user for this session.
 public enum LocalReaderAPI{
     public static let maxRequest=16*1024
     public static func reply(to data:Data,token:String,snapshot:LocalReaderSnapshot)->Data?{
@@ -66,10 +67,28 @@ public enum LocalReaderAPI{
             return result(["protocolVersion":"2025-03-26","capabilities":["tools":[:]],"serverInfo":["name":"reader-local","version":"1"]])
         case "ping":return result([String:String]())
         case "tools/list":
-            return result(["tools":[["name":"reader_summary","description":"Read aggregate library counts only","inputSchema":["type":"object","properties":[:],"additionalProperties":false]]]])
+            var tools:[[String:Any]]=[["name":"reader_summary","description":"Read aggregate library counts only","inputSchema":["type":"object","properties":[:],"additionalProperties":false]]]
+            if !snapshot.sharedSources.isEmpty{
+                tools.append(["name":"list_sources","description":"List only source definitions explicitly shared for this session","inputSchema":["type":"object","properties":["keyword":["type":"string"]],"additionalProperties":false]])
+                tools.append(["name":"get_source","description":"Read an explicitly shared book source by URL","inputSchema":["type":"object","properties":["url":["type":"string"]],"required":["url"],"additionalProperties":false]])
+            }
+            return result(["tools":tools])
         case "tools/call":
-            guard let params=json["params"] as? [String:Any],params["name"] as? String=="reader_summary",
-                  (params["arguments"] as? [String:Any] ?? [:]).isEmpty else{return error(-32602,"Invalid params")}
+            guard let params=json["params"] as? [String:Any],let name=params["name"] as? String else{return error(-32602,"Invalid params")}
+            let args=params["arguments"] as? [String:Any] ?? [:]
+            func textResult(_ value:String)->Data{result(["content":[["type":"text","text":value]]])}
+            if !snapshot.sharedSources.isEmpty,name=="list_sources"{
+                guard args.keys.allSatisfy({$0=="keyword"}),args["keyword"]==nil || args["keyword"] is String else{return error(-32602,"Invalid params")}
+                let keyword=args["keyword"] as? String ?? "";guard keyword.utf8.count<=256 else{return error(-32602,"Invalid params")}
+                let rows=snapshot.sharedSources.filter{keyword.isEmpty || $0.name.localizedCaseInsensitiveContains(keyword) || $0.url.localizedCaseInsensitiveContains(keyword)}.map{["name":String($0.name.prefix(256)),"url":String($0.url.prefix(8192))]}
+                guard let data=try? JSONSerialization.data(withJSONObject:rows),data.count<=256*1024 else{return error(-32602,"Output limit")}
+                return textResult(String(decoding:data,as:UTF8.self))
+            }
+            if !snapshot.sharedSources.isEmpty,name=="get_source"{
+                guard args.count==1,let url=args["url"] as? String,url.utf8.count<=8192,let source=snapshot.sharedSources.first(where:{$0.url==url}),let json=try? source.editableJSON(),json.utf8.count<=200000 else{return error(-32602,"Not shared or output limit")}
+                return textResult(json)
+            }
+            guard name=="reader_summary",args.isEmpty else{return error(-32602,"Invalid params")}
             let summary="Sources: \(snapshot.sources); RSS: \(snapshot.feeds); Books: \(snapshot.books)"
             return result(["content":[["type":"text","text":summary]]])
         default:return error(-32601,"Method not found")
