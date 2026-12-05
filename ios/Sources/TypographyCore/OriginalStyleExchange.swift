@@ -50,8 +50,8 @@ public enum OriginalStyleExchange{
         public var tipDividerColor:Int?
         public init(name:String){self.name=name}
         private static let animations:[OriginalPageAnimation]=[.cover,.slide,.simulation,.scroll,.none]
-        private static let tips:[Int:OriginalTipContent]=[0:.none,1:.chapter,2:.time,4:.page,5:.progress,6:.page,7:.book,11:.progress]
-        private static func code(_ value:OriginalTipContent)->Int{switch value{case .none:return 0;case .chapter:return 1;case .time:return 2;case .page:return 6;case .progress:return 5;case .book:return 7}}
+        private static let tips:[Int:OriginalTipContent]=[0:.none,1:.chapter,2:.time,3:.battery,4:.pageNumber,5:.progress,6:.page,7:.book,8:.timeBattery,9:.timeBatteryPercentage,10:.batteryPercentage,11:.progressInteger]
+        private static func code(_ value:OriginalTipContent)->Int{switch value{case .none:return 0;case .chapter:return 1;case .time:return 2;case .battery:return 3;case .pageNumber:return 4;case .progress:return 5;case .page:return 6;case .book:return 7;case .timeBattery:return 8;case .timeBatteryPercentage:return 9;case .batteryPercentage:return 10;case .progressInteger:return 11}}
         private static func color(_ value:String?)throws->String?{
             guard let value else{return nil};let raw=value.hasPrefix("#") ? String(value.dropFirst()):value
             let rgb=raw.count==8 ? String(raw.suffix(6)):raw

@@ -143,7 +143,7 @@ final class FeedTests:XCTestCase{
         for item in items{try store.setFeedState(sourceID:src.id,id:item.id,read:nil,favorite:true)}
         try store.moveFeedFavorite(sourceID:src.id,id:items[0].id,group:"资料")
         try store.mergeFeed(expected:src,incoming:items)
-        XCTAssertEqual(try store.feedArticles().first?.resolvedFavoriteGroup,"资料")
+        XCTAssertEqual(try store.feedArticles().first{$0.id==items[0].id}?.resolvedFavoriteGroup,"资料")
         try store.clearFeedFavoriteGroup("资料")
         XCTAssertEqual(try store.feedArticles().filter(\.favorite).map(\.id),[items[1].id])
     }

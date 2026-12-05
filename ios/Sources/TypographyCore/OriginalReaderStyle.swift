@@ -53,14 +53,15 @@ public struct OriginalReaderStyle:Identifiable,Sendable{
         return value.validated
     }
 }
-public struct OriginalAppTheme:Identifiable,Sendable{
+public struct OriginalAppTheme:Identifiable,Equatable,Sendable{
     public let name:String
     public let night:Bool
     public let primary:String
     public let accent:String
     public let background:String
     public let bottom:String
-    public var id:String{name}
+    public var id:String{(night ? "night:":"day:")+name}
+    public init(name:String,night:Bool,primary:String,accent:String,background:String,bottom:String){self.name=name;self.night=night;self.primary=primary;self.accent=accent;self.background=background;self.bottom=bottom}
     public static let defaults:[Self]=[
         .init(name:"默认",night:false,primary:"795548",accent:"E53935",background:"F5F5F5",bottom:"EEEEEE"),
         .init(name:"典雅蓝",night:false,primary:"03A9F4",accent:"AD1457",background:"F5F5F5",bottom:"EEEEEE"),

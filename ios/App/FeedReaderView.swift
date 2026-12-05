@@ -30,6 +30,7 @@ import RSSCore
     @State private var favoriteClear=false
     @State private var favoriteClearAll=false
     @State private var movingFavorite:FeedArticle?
+    @State private var favoriteMoveOpen=false
     @State private var favoriteGroupName=""
     private var favoriteGroups:[String]{Array(Set(articles.filter(\.favorite).map(\.resolvedFavoriteGroup))).sorted()}
     @State private var initialPrompt=false
@@ -94,7 +95,7 @@ import RSSCore
             }
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
-        .alert("移动收藏分组",isPresented:Binding(get:{movingFavorite != nil},set:{if !$0{movingFavorite=nil}})){TextField("分组名称",text:$favoriteGroupName);Button("保存"){if let item=movingFavorite{moveFavorite(item)}};Button("取消",role:.cancel){movingFavorite=nil}}
+        .alert("移动收藏分组",isPresented:$favoriteMoveOpen){TextField("分组名称",text:$favoriteGroupName);Button("保存"){if let item=movingFavorite{moveFavorite(item)}};Button("取消",role:.cancel){movingFavorite=nil}}
         .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
         .sheet(isPresented:$adding){addView}
         .confirmationDialog("允许离线 JS 计算订阅分类？",isPresented:$categoryConfirm,titleVisibility:.visible){Button("加载分类"){loadDynamicCategories()}}message:{Text("只执行分类脚本，不允许脚本联网。")}
@@ -161,7 +162,7 @@ import RSSCore
     }
     private func articleLink(_ article:FeedArticle)->some View{
         NavigationLink{FeedArticleView(article:article,repository:repository,source:feeds.first{$0.id==article.sourceID},transport:transport,loginRegistry:loginRegistry)}label:{articleRow(article)}
-            .contextMenu{if article.favorite{Button("移动分组"){favoriteGroupName=article.resolvedFavoriteGroup;movingFavorite=article}}}
+            .contextMenu{if article.favorite{Button("移动分组"){favoriteGroupName=article.resolvedFavoriteGroup;movingFavorite=article;favoriteMoveOpen=true}}}
             .swipeActions{
                 Button(article.favorite ? "取消收藏":"收藏"){change(article,favorite:!article.favorite)}.tint(.orange)
                 Button(article.isRead ? "未读":"已读"){change(article,read:!article.isRead)}.tint(.blue)

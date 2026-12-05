@@ -31,7 +31,7 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(OriginalPageAnimation.allCases.count,5)
     }
     func testOriginalStyleExchangeRoundTrip()throws{
-        let raw=Data(#"[{"name":"样式","bgStr":"#ffc0edc6","bgStrNight":"#000000","textColor":"#0b0b0b","textColorNight":"#ADADAD","textSize":24,"paragraphIndent":"　　","paddingLeft":22,"pageAnim":2,"tipHeaderLeft":7}]"#.utf8)
+        let raw=Data(##"[{"name":"样式","bgStr":"#ffc0edc6","bgStrNight":"#000000","textColor":"#0b0b0b","textColorNight":"#ADADAD","textSize":24,"paragraphIndent":"　　","paddingLeft":22,"pageAnim":2,"tipHeaderLeft":7}]"##.utf8)
         let style=try XCTUnwrap(OriginalStyleExchange.decode(raw).first)
         let prefs=try style.applying(to:ReadingPreferences(),shareLayout:false)
         XCTAssertEqual(prefs.customBackground,"C0EDC6");XCTAssertEqual(prefs.fontSize,24)
@@ -40,6 +40,20 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(try OriginalStyleExchange.decode(OriginalStyleExchange.encode([captured])),[captured])
         XCTAssertEqual(try captured.applying(to:ReadingPreferences(),shareLayout:true).fontSize,20)
         XCTAssertThrowsError(try OriginalStyleExchange.decode(Data(#"{"name":"外部","bgType":2,"bgStr":"/tmp/image.jpg"}"#.utf8)))
+    }
+    func testOriginalAppThemeExchangeAndAllTipCodes()throws{
+        let values=OriginalAppTheme.defaults
+        let bytes=try OriginalAppThemeExchange.encode(values)
+        XCTAssertEqual(try OriginalAppThemeExchange.decode(bytes),values)
+        XCTAssertTrue(String(decoding:bytes,as:UTF8.self).contains("themeName"))
+        XCTAssertThrowsError(try OriginalAppThemeExchange.validate(.init(name:"bad",night:false,primary:"INVALID",accent:"000000",background:"000000",bottom:"000000")))
+        XCTAssertEqual(OriginalTipContent.allCases.count,12)
+        for tip in OriginalTipContent.allCases{
+            var prefs=ReadingPreferences();prefs.layout.header=[tip,.none,.none]
+            let item=try OriginalStyleExchange.Style.capture(prefs,name:"tip")
+            let restored=try item.applying(to:ReadingPreferences(),shareLayout:false)
+            XCTAssertEqual(restored.layout.header[0],tip)
+        }
     }
     func testFontSizeRepagination()throws{
         let raw=String(repeating:"中文阅读测试。新的段落。\n",count:200)

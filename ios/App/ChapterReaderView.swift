@@ -404,9 +404,19 @@ import LocalBookCore
         case .book:return book.title
         case .chapter:return content?.title ?? chapter?.title ?? ""
         case .page:return "\(page+1) / \(pages.count)"
-        case .progress:
+        case .pageNumber:return String(page+1)
+        case .battery,.batteryPercentage,.timeBattery,.timeBatteryPercentage:
+            let device=UIDevice.current
+            let previous=device.isBatteryMonitoringEnabled
+            device.isBatteryMonitoringEnabled=true
+            let level=device.batteryLevel
+            device.isBatteryMonitoringEnabled=previous
+            let percentage=level>=0 ? String(format:"%.0f%%",level*100):"—"
+            let time=Date().formatted(date:.omitted,time:.shortened)
+            return (item == .timeBattery || item == .timeBatteryPercentage) ? time+" "+percentage:percentage
+        case .progress,.progressInteger:
             let fraction=Double(position)+Double(page+1)/Double(max(1,pages.count))
-            return String(format:"%.1f%%",100*fraction/Double(max(1,chapters.count)))
+            return String(format:item == .progressInteger ? "%.0f%%":"%.1f%%",100*fraction/Double(max(1,chapters.count)))
         case .time:return Date().formatted(date:.omitted,time:.shortened)
         }
     }

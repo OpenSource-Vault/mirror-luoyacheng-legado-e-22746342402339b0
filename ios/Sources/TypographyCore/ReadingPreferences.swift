@@ -85,8 +85,8 @@ public struct ReaderInteraction:Codable,Equatable,Sendable{
 public enum OriginalPageAnimation:String,CaseIterable,Codable,Sendable{case simulation,cover,slide,scroll,none
     public var title:String{switch self{case .simulation:return "仿真";case .cover:return "覆盖";case .slide:return "滑动";case .scroll:return "滚动";case .none:return "无动画"}}
 }
-public enum OriginalTipContent:String,CaseIterable,Codable,Sendable{case none,book,chapter,page,progress,time
-    public var title:String{switch self{case .none:return "无";case .book:return "书名";case .chapter:return "章名";case .page:return "页码";case .progress:return "阅读进度";case .time:return "时间"}}
+public enum OriginalTipContent:String,CaseIterable,Codable,Sendable{case none,book,chapter,time,battery,batteryPercentage,pageNumber,progress,progressInteger,page,timeBattery,timeBatteryPercentage
+    public var title:String{switch self{case .none:return "无";case .book:return "书名";case .chapter:return "章名";case .page:return "页码/总页数";case .pageNumber:return "页码";case .progress:return "阅读进度";case .progressInteger:return "阅读进度（整数）";case .time:return "时间";case .battery:return "电量";case .batteryPercentage:return "电量百分比";case .timeBattery:return "时间和电量";case .timeBatteryPercentage:return "时间和电量百分比"}}
 }
 public struct OriginalReaderLayout:Codable,Equatable,Sendable{
     public var letterSpacing:Double=0

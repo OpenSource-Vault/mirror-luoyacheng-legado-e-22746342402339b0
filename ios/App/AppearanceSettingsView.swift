@@ -39,7 +39,7 @@ struct AppearanceSettingsView:View{
                 Button("恢复默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030"}
             }
         }.navigationTitle("主题设置")
-        .sheet(isPresented:$themeList){NavigationStack{List(OriginalAppTheme.defaults){theme in Button{applyTheme(theme);themeList=false}label:{HStack{Text(theme.name);Spacer();ForEach([theme.primary,theme.accent,theme.background,theme.bottom],id:\.self){hex in Circle().fill(Color(cgColor:ReadingPreferences.rgb(hex)!)).frame(width:24,height:24)}}}.buttonStyle(.plain)}.navigationTitle("主题列表").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){themeList=false}}}}}
+        .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:.init(name:"日间",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom),currentNight:.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom),apply:applyTheme)}
         .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .onChange(of:cleanup){_,value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}}
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
