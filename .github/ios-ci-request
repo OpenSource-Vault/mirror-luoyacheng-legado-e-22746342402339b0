@@ -1,2 +1,2 @@
 E
-B01/B03 checkpoint: native object property contracts, Base64 nullable bytes, redacted static audit export; compile/tests only, no release.
+Validate batch 27 dc79c9b: Java form encoding, redacted network errors, machine-readable bridge inventory. Tests and builds only; no release.
