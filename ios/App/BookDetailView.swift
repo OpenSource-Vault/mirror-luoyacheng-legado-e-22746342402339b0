@@ -140,6 +140,8 @@ import LocalBookCore
     @State private var deleting=false
     @State private var moving=false
     @State private var targetGroup=""
+    @State private var batchRefresh=false
+    @State private var groupChange:ShelfGroupChange = .replace
     @State private var editing:LibraryRecord?
     @State private var jobs:[OfflineJob]=[]
     private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:sort)}
@@ -155,9 +157,14 @@ import LocalBookCore
             .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
                 Button("删除",role:.destructive){deleteSelected()}
             }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
-            .alert("批量移动分组",isPresented:$moving){
-                TextField("分组名称（留空为未分组）",text:$targetGroup)
-                Button("移动"){moveSelected()}
+            .sheet(isPresented:$batchRefresh,onDismiss:{Task{await reload()}}){
+                ShelfBatchRefreshView(books:selecting ? books.filter{selection.contains($0.id)}:visible,records:records,repository:repository,transport:transport)
+            }
+            .alert("批量分组",isPresented:$moving){
+                TextField("分组名称（逗号分隔）",text:$targetGroup)
+                Button("替换全部分组"){groupChange = .replace;moveSelected()}
+                Button("添加分组"){groupChange = .add;moveSelected()}
+                Button("移除分组"){groupChange = .remove;moveSelected()}
                 Button("取消",role:.cancel){}
             }message:{Text("仅修改所选书籍的分组，不改变进度和缓存。")}
             .onAppear{Task{await reload()}}
@@ -171,7 +178,7 @@ import LocalBookCore
             ForEach(visible){book in shelfRow(book)}
         }
     }
-    private var groupNames:[String]{Array(Set(books.map(\.shelfGroup).filter{!$0.isEmpty})).sorted()}
+    private var groupNames:[String]{Array(Set(books.flatMap(\.shelfGroups))).sorted()}
     private var filterSection:some View{
         Section{
             Picker("分组",selection:$group){
@@ -188,7 +195,7 @@ import LocalBookCore
             if selecting{
                 Button("选择当前列表"){selection.formUnion(visible.map(\.id))}
                 Button("清空选择"){selection.removeAll()}.disabled(selection.isEmpty)
-                Button("移动所选 \(selection.count) 本到分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
+                Button("调整所选 \(selection.count) 本的分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
                 Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)
             }
         }
@@ -206,6 +213,7 @@ import LocalBookCore
         Menu{
             Button("导入 TXT"){importing=true}
             Button("导入 EPUB"){importingEPUB=true}
+            Button("批量更新目录"){batchRefresh=true}.disabled(selecting ? selection.isEmpty:visible.isEmpty)
             Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}
         }label:{Image(systemName:"plus").accessibilityLabel("书架管理")}
     }
@@ -229,13 +237,13 @@ import LocalBookCore
             if book.isAudio{Text("听书").font(.caption)}
             if book.isVideo{Text("视频").font(.caption)}
             Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
-            if !book.shelfGroup.isEmpty{Text(book.shelfGroup).font(.caption2)}
+            if !book.shelfGroups.isEmpty{Text(book.shelfGroups.joined(separator:" · ")).font(.caption2)}
         }
     }
     private func moveSelected(){
-        let ids=selection,target=targetGroup
+        let ids=selection,groups=targetGroup.replacingOccurrences(of:"，",with:",").components(separatedBy:","),change=groupChange
         Task{@MainActor in
-            do{try await repository.moveShelf(ids:ids,group:target);selection.removeAll();await reload()}
+            do{try await repository.changeShelfGroups(ids:ids,groups:groups,change:change);selection.removeAll();await reload()}
             catch{self.error="批量移动失败，未修改分组"}
         }
     }

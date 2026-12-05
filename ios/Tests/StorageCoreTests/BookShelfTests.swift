@@ -24,6 +24,24 @@ final class BookShelfTests:XCTestCase {
         try store.moveShelf(ids:["a"],group:"")
         XCTAssertEqual(try store.book(id:"a")?.shelfGroup,"")
     }
+    func testMultipleGroupsAndLegacyCompatibility()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("a"),"name":.string("书"),"readerShelfGroup":.string("旧组")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("a"),"url":.string("one"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        XCTAssertEqual(book.shelfGroups,["旧组"])
+        try store.changeShelfGroups(ids:["a"],groups:["新组","旧组"],change:.add)
+        let updated=try XCTUnwrap(store.book(id:"a"))
+        XCTAssertEqual(updated.shelfGroups,["旧组","新组"])
+        XCTAssertEqual(ShelfQuery.filter([updated],group:"新组"),[updated])
+        XCTAssertEqual(ShelfQuery.filter([updated],keyword:"新组"),[updated])
+        XCTAssertThrowsError(try store.changeShelfGroups(ids:["a","missing"],groups:["第三组"],change:.add))
+        XCTAssertEqual(try store.book(id:"a"),updated)
+        try store.changeShelfGroups(ids:["a"],groups:["旧组"],change:.remove)
+        XCTAssertEqual(try store.book(id:"a")?.shelfGroups,["新组"])
+    }
     func testAtomicInsertAndNoOverwrite()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

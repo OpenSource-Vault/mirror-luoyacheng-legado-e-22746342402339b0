@@ -66,7 +66,7 @@ public enum SourceSwitch {
               SearchGrouping.sameBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
               let chapter=detail.chapters.first(where:{$0.index==selectedIndex}) else {throw SearchFailure.invalidResponse}
         var fields=detail.book.fields
-        for key in ["group","readerShelfGroup","customTag","customCoverUrl","customIntro","order","readConfig","canUpdate"] {
+        for key in ["group","readerShelfGroup","readerShelfGroups","customTag","customCoverUrl","customIntro","order","readConfig","canUpdate"] {
             if let value=previous.fields[key]{fields[key]=value}
         }
         // Character offsets are not transferable across editions; preserve the old

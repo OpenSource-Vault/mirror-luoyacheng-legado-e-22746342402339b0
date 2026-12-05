@@ -112,7 +112,7 @@ public enum BackupFormat{
                     sources[row.key]=source
                 case .library_books:
                     let book=try decoder.decode(LibraryRecord.self,from:row.payload)
-                    guard book.id==row.key,book.validAnnotations,book.readingBookmarks.count<=500,book.readingBookmarks.allSatisfy({$0.position.valid && $0.note.utf8.count<=2048}) else{throw BackupError.invalid}
+                    guard book.id==row.key,book.validAnnotations,book.validShelfGroups,book.readingBookmarks.count<=500,book.readingBookmarks.allSatisfy({$0.position.valid && $0.note.utf8.count<=2048}) else{throw BackupError.invalid}
                     books[row.key]=book
                 case .library_chapters:
                     let chapter=try decoder.decode(ChapterRecord.self,from:row.payload)

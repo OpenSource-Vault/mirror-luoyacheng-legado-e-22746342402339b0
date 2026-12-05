@@ -109,7 +109,7 @@ import OfflineCore
         NavigationStack{Form{
             TextField("书名",text:$title).disabled(!book.isLocalBook || busy)
             TextField("作者",text:$author).disabled(!book.isLocalBook || busy)
-            TextField("书架分组",text:$group).disabled(busy)
+            TextField("书架分组（逗号分隔）",text:$group).disabled(busy)
             if !book.isLocalBook{Text("在线书名与作者保留来源数据，避免影响换源匹配。").font(.caption)}
             Text(error).font(.caption)
         }.navigationTitle("书籍信息").toolbar{
@@ -118,9 +118,9 @@ import OfflineCore
                 busy=true
                 Task{@MainActor in
                     defer{busy=false}
-                    do{try await repository.editShelf(bookID:book.id,title:title,author:author,group:group);dismiss()}catch{self.error="保存失败"}
+                    do{try await repository.editShelf(bookID:book.id,title:title,author:author,groups:group.replacingOccurrences(of:"，",with:",").components(separatedBy:","));dismiss()}catch{self.error="保存失败"}
                 }
             }.disabled(busy || title.isEmpty)}
-        }.task{title=book.title;author=book.author;group=book.shelfGroup}}.interactiveDismissDisabled(busy)
+        }.task{title=book.title;author=book.author;group=book.shelfGroups.joined(separator:", ")}}.interactiveDismissDisabled(busy)
     }
 }

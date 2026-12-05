@@ -17,14 +17,53 @@ public struct OfflineChapter:Codable,Equatable,Sendable{
 }
 public enum ShelfSort:String,CaseIterable,Sendable{case title,author,recent}
 extension LibraryRecord{
-    public var shelfGroup:String{fields["readerShelfGroup"]?.string ?? ""}
+    public var shelfGroups:[String]{
+        if case .array(let items)=fields["readerShelfGroups"]{
+            return (try? ShelfQuery.validatedGroups(items.compactMap(\.string))) ?? []
+        }
+        let old=fields["readerShelfGroup"]?.string ?? ""
+        return old.isEmpty ? []:[old]
+    }
+    public var shelfGroup:String{shelfGroups.first ?? ""}
+    public var validShelfGroups:Bool{
+        guard let raw=fields["readerShelfGroups"] else{return true}
+        guard case .array(let items)=raw,items.allSatisfy({$0.string != nil}),
+              let groups=try? ShelfQuery.validatedGroups(items.compactMap(\.string)) else{return false}
+        return groups==items.compactMap(\.string)
+    }
     public var shelfRecent:Int{fields["durChapterTime"]?.int ?? 0}
 }
+public enum ShelfGroupChange:Sendable{case replace,add,remove}
+public enum ShelfGroupError:Error{case invalid}
 public enum ShelfQuery{
+    public static func validatedGroups(_ raw:[String])throws->[String]{
+        guard raw.count<=32 else{throw ShelfGroupError.invalid}
+        var seen=Set<String>(),result:[String]=[]
+        for value in raw{
+            let name=value.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard name.utf8.count<=256,!name.contains("\0"),!name.contains("\n"),!name.contains("\r") else{throw ShelfGroupError.invalid}
+            if !name.isEmpty,seen.insert(name).inserted{result.append(name)}
+        }
+        return result
+    }
+    public static func updatingGroups(_ book:LibraryRecord,groups:[String],change:ShelfGroupChange)throws->LibraryRecord{
+        guard book.validShelfGroups else{throw ShelfGroupError.invalid}
+        let names=try validatedGroups(groups)
+        let result:[String]
+        switch change{
+        case .replace:result=names
+        case .add:result=try validatedGroups(book.shelfGroups+names)
+        case .remove:result=book.shelfGroups.filter{!names.contains($0)}
+        }
+        var fields=book.fields
+        fields["readerShelfGroups"] = .array(result.map{.string($0)})
+        fields["readerShelfGroup"] = .string(result.first ?? "")
+        return LibraryRecord(fields:fields)
+    }
     public static func filter(_ books:[LibraryRecord],keyword:String="",group:String?=nil,sort:ShelfSort = .title)->[LibraryRecord]{
         let term=keyword.trimmingCharacters(in:.whitespacesAndNewlines)
         return books.filter{book in
-            (group==nil || book.shelfGroup==group) && (term.isEmpty || [book.title,book.author,book.shelfGroup].contains{$0.localizedCaseInsensitiveContains(term)})
+            (group==nil || (group=="" ? book.shelfGroups.isEmpty:book.shelfGroups.contains(group!))) && (term.isEmpty || ([book.title,book.author]+book.shelfGroups).contains{$0.localizedCaseInsensitiveContains(term)})
         }.sorted{a,b in
             if sort == .recent,a.shelfRecent != b.shelfRecent{return a.shelfRecent>b.shelfRecent}
             let x=sort == .author ? a.author:a.title,y=sort == .author ? b.author:b.title
