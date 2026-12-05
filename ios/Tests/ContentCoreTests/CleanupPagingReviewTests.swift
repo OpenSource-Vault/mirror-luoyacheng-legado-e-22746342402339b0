@@ -118,6 +118,19 @@ final class CleanupPagingReviewTests:XCTestCase {
         let response=SourceResponse(data:Data(#"{"body":"正文","next":"https://other.test/next"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
         XCTAssertThrowsError(try plan.nextPage(response))
     }
+    func testReviewSummaryStaticSubset()throws{
+        let (original,_,chapters,permission)=try setup()
+        var fields=original.fields
+        fields["ruleReview"] = .object(["reviewSummaryUrl":.string("/summary?chapter={{chapterUrl}}"),"summaryListRule":.string("$.items[*]"),"summaryParagraphIndexRule":.string("$.index"),"summaryCountRule":.string("$.count")])
+        let source=SourceDocument(kind:.book,fields:fields)
+        let plan=try ChapterReviewSummaryPlan(source:source,chapter:chapters[0],permission:permission)
+        let response=SourceResponse(data:Data(#"{"items":[{"index":3,"count":12},{"index":0,"count":2}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let result=try plan.parse(response)
+        XCTAssertEqual(result.map(\.index),[0,3])
+        XCTAssertEqual(result.map(\.count),[2,12])
+        let invalid=SourceResponse(data:Data(#"{"items":[{"index":0,"count":-1}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertThrowsError(try plan.parse(invalid))
+    }
     func testReviewStaticSubset()throws{
         let (source,_,chapters,permission)=try setup()
         let plan=try ChapterReviewPlan(source:source,chapter:chapters[0],permission:permission)

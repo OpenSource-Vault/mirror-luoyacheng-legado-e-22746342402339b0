@@ -69,6 +69,8 @@ import VideoCore
     @State private var lastSaved = -10
     @State private var initialized=false
     @State private var seeking=false
+    @State private var sleepMinutes=0
+    @State private var sleepDeadline:Date?
     @State private var lyrics:TimedText?
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
@@ -77,6 +79,8 @@ import VideoCore
             Text(book.title).font(.title2)
             Text(chapter?.title ?? "").font(.headline)
             controls
+            Picker("定时停止",selection:$sleepMinutes){ForEach([0,15,30,60,90],id:\.self){value in Text(value==0 ? "关闭":"\(value) 分钟").tag(value)}}
+            if let sleepDeadline{Text("停止时间：\(sleepDeadline.formatted(date:.omitted,time:.shortened))").font(.caption)}
             TimedTextPanel(time:player.time,track:$lyrics,formats:[.lrc,.srt,.vtt])
             HStack{
                 Button("上一章"){change(-1)}.disabled(position==0 || task != nil)
@@ -99,6 +103,9 @@ import VideoCore
             while !Task.isCancelled{
                 try? await Task.sleep(nanoseconds:500_000_000)
                 guard !Task.isCancelled else{return}
+                if let sleepDeadline,Date()>=sleepDeadline{
+                    player.pause();save();self.sleepDeadline=nil;sleepMinutes=0;message="定时停止已触发"
+                }
                 if !seeking{
                     let was=player.playing
                     player.tick()
@@ -106,6 +113,7 @@ import VideoCore
                 }
             }
         }
+        .onChange(of:sleepMinutes){_,value in sleepDeadline=value==0 ? nil:Date().addingTimeInterval(Double(value*60))}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in
             if let type=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,type==AVAudioSession.InterruptionType.began.rawValue{
                 player.pause();save();message="音频被中断，请手动恢复"

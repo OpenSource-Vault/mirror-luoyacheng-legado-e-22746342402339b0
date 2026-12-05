@@ -38,12 +38,15 @@ public struct SQLiteSourceStore: Sendable {
             }
         }
     }
-    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
+    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode,expected:SourceUpdatePreview?=nil)throws->ManagedImportResult {
         try withDatabase { db in
             try migrate(db)
             return try transaction(db) {
                 let current=try read(db)
                 let unique=SourceStore.merge([],incoming)
+                if let expected{
+                    guard unique==expected.incoming,expected.matches(current) else{throw SourceEditError.conflict}
+                }
                 let existing=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
                 let accepted=unique.filter{ if case .replaceExisting=mode { return true };return existing[$0.id]==nil }
                 let inserted=accepted.filter{existing[$0.id]==nil}.count
@@ -792,6 +795,10 @@ public actor SourceRepository {
     public func importPreview(_ documents:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
         // Revalidate the complete payload at the transaction boundary.
         try store.importManaged(SourceCodec.decode(SourceCodec.encode(documents)),mode:mode)
+    }
+    public func applySourceUpdate(_ preview:SourceUpdatePreview,mode:SourceImportMode)throws->ManagedImportResult{
+        let incoming=try SourceCodec.decode(SourceCodec.encode(preview.incoming))
+        return try store.importManaged(incoming,mode:mode,expected:preview)
     }
     public func importText(_ raw:String,mode:SourceImportMode)throws->ManagedImportResult {
         try store.importManaged(SourceCodec.decode(Data(raw.utf8)),mode:mode)

@@ -111,6 +111,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             NavigationLink{
                 SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)
             }label:{Label("订阅源管理",systemImage:"newspaper")}
+            NavigationLink{RuleSubscriptionView(repository:repository){sources=$0}}label:{Label("规则订阅",systemImage:"arrow.triangle.2.circlepath")}
             Button("导入 JSON 文件",systemImage:"square.and.arrow.down"){importing=true}.disabled(busy)
         }
     }

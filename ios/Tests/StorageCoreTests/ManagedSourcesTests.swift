@@ -37,6 +37,22 @@ final class ManagedSourcesTests:XCTestCase {
             XCTAssertEqual(replaced.records.map(\.name),["new","last"])
         }
     }
+    func testSubscriptionPreviewCAS()throws{
+        try withStore{store in
+            let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)
+            _=try store.merge(old)
+            let incoming=try decode(#"[{"bookSourceUrl":"a","bookSourceName":"new"},{"sourceUrl":"b"}]"#)
+            let preview=try SourceUpdatePreview(incoming:incoming,current:store.load())
+            XCTAssertEqual(preview.added,1);XCTAssertEqual(preview.changed,1)
+            _=try store.patchSources(ids:[old[0].id],patch:SourceMetadataPatch(name:"local"))
+            XCTAssertThrowsError(try store.importManaged(incoming,mode:.replaceExisting,expected:preview))
+            XCTAssertEqual(try store.load().map(\.name),["local"])
+            let fresh=try SourceUpdatePreview(incoming:incoming,current:store.load())
+            let result=try store.importManaged(incoming,mode:.replaceExisting,expected:fresh)
+            XCTAssertEqual(result.records.map(\.name),["new","b"])
+            XCTAssertThrowsError(try store.importManaged(incoming,mode:.replaceExisting,expected:fresh))
+        }
+    }
     func testPatchAndStaleEdit()throws{
         try withStore{store in
             let records=try decode(#"[{"bookSourceUrl":"a","custom":{"a":true}},{"bookSourceUrl":"b"},{"sourceUrl":"a"}]"#)

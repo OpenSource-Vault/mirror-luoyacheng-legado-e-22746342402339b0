@@ -19,6 +19,7 @@ import RSSCore
     @State private var message=""
     @State private var work:Task<Void,Never>?
     @State private var confirmation=false
+    @State private var batchConfirmation=false
     @State private var clearing=false
     @State private var adding=false
     @State private var address=""
@@ -53,6 +54,7 @@ import RSSCore
         }label:{Image(systemName:"plus")}}}
         .sheet(isPresented:$adding){addView}
         .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("刷新"){refresh()}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；不执行脚本或自动加载外部图片。任一页失败保留旧数据。")}
+        .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
         .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
         .onAppear{Task{await reload()}}
         .onChange(of:sources){_,_ in
@@ -79,6 +81,7 @@ import RSSCore
             if work != nil{Button("取消刷新",role:.cancel){work?.cancel()}}
             else{
                 Button("刷新所选订阅源"){confirmation=true}.disabled(selected?.enabled != true)
+                Button("批量刷新当前分类（最多5源）"){batchConfirmation=true}.disabled(!feeds.contains{source in source.enabled && (group.map{source.groups.contains($0)} ?? true)})
                 Button("清理未收藏文章",role:.destructive){clearing=true}.disabled(selected==nil)
             }
         }
@@ -127,6 +130,24 @@ import RSSCore
                 try await repository.mergeFeed(expected:source,incoming:values)
                 await reload();message="已刷新 \(values.count) 篇"
             }catch is CancellationError{message="已取消"}catch{message="刷新失败：订阅格式、静态规则或网络不支持"}
+        }
+    }
+    private func refreshBatch(){
+        guard work==nil else{return}
+        let selected=Array(feeds.filter{source in source.enabled && (group.map{source.groups.contains($0)} ?? true)}.prefix(5))
+        work=Task{@MainActor in
+            defer{work=nil}
+            var success=0,failed=0
+            for source in selected{
+                do{
+                    try Task.checkCancellation()
+                    let values=try await FeedPlan(source:source).load(using:transport)
+                    try Task.checkCancellation()
+                    try await repository.mergeFeed(expected:source,incoming:values)
+                    success+=1
+                }catch is CancellationError{break}catch{failed+=1}
+            }
+            await reload();message="批量刷新：成功 \(success)，失败 \(failed)，未处理 \(selected.count-success-failed)"
         }
     }
     private func change(_ article:FeedArticle,read:Bool?=nil,favorite:Bool?=nil){

@@ -18,6 +18,7 @@ import ComicCore
     @State private var total=0
     @State private var page=0
     @State private var vertical=true
+    @State private var zoom=1.0
     @State private var work:Task<Void,Never>?
     @State private var confirm=false
     @State private var clearConfirm=false
@@ -27,6 +28,7 @@ import ComicCore
     var body:some View{
         VStack(spacing:8){
             Picker("阅读方式",selection:$vertical){Text("纵向滚动").tag(true);Text("横向翻页").tag(false)}.pickerStyle(.segmented).padding(.horizontal)
+            HStack{Image(systemName:"magnifyingglass");Slider(value:$zoom,in:1...3,step:0.25);Text("\(zoom.formatted())×").font(.caption);Button("重置"){zoom=1}}.padding(.horizontal)
             if total>0{ProgressView(value:Double(images.count),total:Double(total)).padding(.horizontal)}
             reader
             Text(status).font(.caption).foregroundStyle(.secondary)
@@ -56,12 +58,16 @@ import ComicCore
         }
     }
     @ViewBuilder private func imageView(_ data:Data)->some View{
-        if let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity)}
+        if let image=UIImage(data:data){
+            if zoom>1{
+                ScrollView(.horizontal){Image(uiImage:image).resizable().scaledToFit().containerRelativeFrame(.horizontal){length,_ in length*zoom}}
+            }else{Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:.infinity)}
+        }
         else{Text("图片无法显示")}
     }
     private func change(_ delta:Int){
         guard chapters.indices.contains(position+delta),work==nil else{return}
-        position+=delta;images=[];page=0;total=0;status=""
+        position+=delta;images=[];page=0;total=0;zoom=1;status=""
     }
     private func load(){
         guard work==nil,let chapter else{return}

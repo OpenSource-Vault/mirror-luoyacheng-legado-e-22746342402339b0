@@ -29,6 +29,8 @@ import VideoCore
     @State private var initialized=false
     @State private var message=""
     @State private var seconds=0.0
+    @State private var duration=0.0
+    @State private var seeking=false
     @State private var lastSaved = -10
     @State private var rate=1.0
     @State private var captions:TimedText?
@@ -41,6 +43,11 @@ import VideoCore
                 Text(chapter?.title ?? "").font(.headline)
                 if file != nil{
                     VideoPlayer(player:player).frame(height:240)
+                    Slider(value:$seconds,in:0...max(1,duration),onEditingChanged:{active in
+                        seeking=active
+                        if !active{let target=seconds;Task{@MainActor in await player.seek(to:CMTime(seconds:target,preferredTimescale:600));save()}}
+                    }).disabled(duration<=0 || task != nil)
+                    HStack{Text(formatTime(seconds));Spacer();Text(formatTime(duration))}.font(.caption.monospacedDigit())
                     Picker("播放速度",selection:$rate){ForEach([0.75,1.0,1.25,1.5,2.0],id:\.self){Text("\($0.formatted())×").tag($0)}}.pickerStyle(.segmented)
                     Button(player.rate==0 ? "播放":"暂停"){if player.rate==0{player.playImmediately(atRate:Float(rate))}else{player.pause();save()}}
                 }else{ContentUnavailableView("尚未加载视频",systemImage:"play.rectangle").frame(height:180)}
@@ -65,7 +72,7 @@ import VideoCore
                 guard !Task.isCancelled else{return}
                 if file != nil{
                     let time=player.currentTime().seconds
-                    if time.isFinite,time>=0{seconds=time;if abs(Int(time)-lastSaved)>=10{save()}}
+                    if !seeking,time.isFinite,time>=0{seconds=min(time,max(0,duration));if abs(Int(time)-lastSaved)>=10{save()}}
                     if player.currentItem?.status == .failed{message="视频解码失败";player.pause()}
                 }
             }
@@ -73,6 +80,9 @@ import VideoCore
         .onChange(of:rate){_,value in if player.rate != 0{player.rate=Float(value)}}
         .onChange(of:scene){_,value in if value != .active{player.pause();save()}}
         .onDisappear{task?.cancel();player.pause();save();release()}
+    }
+    private func formatTime(_ value:Double)->String{
+        let count=Int(max(0,min(86400,value)));return String(format:"%02d:%02d",count/60,count%60)
     }
     private var chapterControls:some View{
         HStack{
@@ -91,7 +101,7 @@ import VideoCore
     private func release(){
         player.pause();player.replaceCurrentItem(with:nil)
         if let file{try? FileManager.default.removeItem(at:file)}
-        file=nil;digest=nil;seconds=0;lastSaved = -10
+        file=nil;digest=nil;seconds=0;duration=0;seeking=false;lastSaved = -10
     }
     private func load(){
         guard task==nil,let chapter else{return}
@@ -120,7 +130,7 @@ import VideoCore
                 player.replaceCurrentItem(with:AVPlayerItem(asset:asset))
                 await player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
                 try Task.checkCancellation()
-                file=url;temporary=nil;digest=hash;seconds=offset;restored=nil;message="加载完成，请点击播放"
+                file=url;temporary=nil;digest=hash;seconds=offset;self.duration=duration;restored=nil;message="加载完成，请点击播放"
             }catch is CancellationError{message="已取消"}catch{message="视频加载失败或格式不支持"}
         }
     }

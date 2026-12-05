@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import SourceCore
+import StorageCore
+import NetworkCore
+import ContentCore
+
+/// Explicit foreground rule subscription refresh. No JS execution, automatic
+/// replacement or deletion. Persist the three most recently selected endpoints.
+@MainActor struct RuleSubscriptionView:View{
+    let repository:SourceRepository
+    let onSave:([SourceDocument])->Void
+    @AppStorage("reader.rulesub.book.v1") private var bookAddress=""
+    @AppStorage("reader.rulesub.rss.v1") private var rssAddress=""
+    @AppStorage("reader.rulesub.replace.v1") private var replacementAddress=""
+    @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
+    @State private var type=0
+    @State private var address=""
+    @State private var preview:SourceUpdatePreview?
+    @State private var replacement:[LiteralReplacement]=[]
+    @State private var previousCleanup:Data?
+    @State private var expectedCleanup:Data?
+    @State private var appliedCleanup:Data?
+    @State private var overwrite=false
+    @State private var work:Task<Void,Never>?
+    @State private var saving=false
+    @State private var message=""
+    var body:some View{
+        Form{
+            Section("规则订阅"){
+                Picker("类型",selection:$type){Text("书源").tag(0);Text("RSS 源").tag(1);Text("替换规则").tag(3)}
+                    .disabled(work != nil || saving)
+                TextField("HTTPS JSON 地址",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .disabled(work != nil || saving)
+                Button("获取更新并预览"){load()}.disabled(address.isEmpty || work != nil || saving)
+                if work != nil{Button("取消",role:.cancel){work?.cancel()}}
+                Text("保存最近使用的地址；仅手动刷新。预览后必须确认应用，不执行订阅脚本。").font(.caption)
+            }
+            if let preview{
+                Section("预览"){
+                    Text("新增 \(preview.added) · 变更 \(preview.changed) · 相同 \(preview.unchanged)")
+                    ForEach(Array(preview.incoming.prefix(20))){source in Text(source.name).lineLimit(1)}
+                    Toggle("允许覆盖已有来源",isOn:$overwrite)
+                    Button("确认应用"){applySources(preview)}.disabled(saving || work != nil)
+                    Text("只更新所列来源，保留其他来源；预览后本地定义有变更则拒绝写入。").font(.caption)
+                }
+            }
+            if !replacement.isEmpty{
+                Section("替换规则预览（追加）"){
+                    ForEach(replacement){rule in Text(rule.name)}
+                    Button("确认追加规则"){applyReplacement()}.disabled(saving || work != nil)
+                    Text("最多64条规则，不自动删除或覆盖已有规则。").font(.caption)
+                }
+            }
+            if appliedCleanup != nil{Button("撤销本次替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
+            if !message.isEmpty{Text(message).font(.caption)}
+        }.navigationTitle("规则订阅")
+        .task{address=bookAddress}
+        .onChange(of:type){_,value in reset();address=value==0 ? bookAddress:value==1 ? rssAddress:replacementAddress}
+        .onChange(of:address){_,_ in reset()}
+        .onDisappear{work?.cancel()}
+    }
+    private func reset(){preview=nil;replacement=[];expectedCleanup=nil}
+    private func load(){
+        guard work==nil,!saving else{return}
+        let raw=address.trimmingCharacters(in:.whitespacesAndNewlines),kind=type
+        guard raw.utf8.count<=8192,let url=URL(string:raw),let origin=HTTPSOrigin(url) else{message="需要有效 HTTPS 地址";return}
+        reset();message="读取中"
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
+                let response=try await client.perform(SourceRequest(url:url))
+                guard origin.allows(response.url) else{throw NetworkError.invalidURL}
+                if kind==3{
+                    guard response.data.count<=256*1024,let rawText=String(data:response.data,encoding:.utf8) else{throw CleanupError.limit}
+                    let rules=try CleanupPreferences.importCompatible(rawText)
+                    guard !rules.isEmpty else{throw CleanupError.empty}
+                    try Task.checkCancellation();expectedCleanup=cleanupData;replacement=rules;replacementAddress=raw
+                }else{
+                    let incoming=try SourceCodec.decode(response.data)
+                    guard incoming.allSatisfy({$0.kind == (kind==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
+                    let current=try await repository.load()
+                    try Task.checkCancellation()
+                    preview=try SourceUpdatePreview(incoming:incoming,current:current)
+                    if kind==0{bookAddress=raw}else{rssAddress=raw}
+                }
+                message="已读取，确认后才写入"
+            }catch is CancellationError{message="已取消"}catch{message="更新读取失败：格式、权限或规则不支持"}
+        }
+    }
+    private func applySources(_ value:SourceUpdatePreview){
+        guard !saving,work==nil else{return};saving=true
+        let mode:SourceImportMode=overwrite ? .replaceExisting:.keepExisting
+        Task{@MainActor in
+            defer{saving=false}
+            do{
+                let result=try await repository.applySourceUpdate(value,mode:mode)
+                onSave(result.records);reset();message="新增 \(result.inserted) · 更新 \(result.replaced) · 跳过 \(result.skipped)"
+            }catch{reset();message="未应用：来源已变更或写入失败，请重新预览"}
+        }
+    }
+    private func applyReplacement(){
+        guard !replacement.isEmpty,let expectedCleanup,expectedCleanup==cleanupData else{reset();message="本地规则已变更，请重新预览";return}
+        var draft=CleanupPreferences.decode(cleanupData)
+        guard draft.rules.count+replacement.count<=64 else{message="超过64条限制";return}
+        draft.rules+=replacement
+        guard let data=try? JSONEncoder().encode(draft),data.count<=256*1024 else{message="规则超限";return}
+        previousCleanup=cleanupData;cleanupData=data;appliedCleanup=data;reset();message="已追加，可在本页撤销"
+    }
+    private func rollbackReplacement(){
+        guard let previousCleanup,let appliedCleanup,cleanupData==appliedCleanup else{message="规则已被修改，拒绝覆盖";return}
+        cleanupData=previousCleanup;self.appliedCleanup=nil;self.previousCleanup=nil;message="已撤销"
+    }
+}

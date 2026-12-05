@@ -10,6 +10,8 @@ import BookSearchCore
     let chapter:ChapterRecord
     let transport:AnonymousSearchTransport
     @State private var comments:[String]=[]
+    @State private var summaries:[ReviewParagraphSummary]=[]
+    @State private var summaryMode=false
     @State private var work:Task<Void,Never>?
     @State private var message=""
     @State private var confirm=false
@@ -22,9 +24,14 @@ import BookSearchCore
                     Toggle("按段落查询（来源需支持）",isOn:$paragraph).disabled(work != nil)
                     if paragraph{Stepper("段落索引（从 0 开始）：\(index)",value:$index,in:0...9999).disabled(work != nil)}
                     if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                    else{Button("读取评论"){confirm=true}}
+                    else{Button("读取评论"){summaryMode=false;confirm=true};Button("读取段落评论数量"){summaryMode=true;confirm=true}}
                     Text(message).font(.caption)
                     Text("仅发送章节地址及可选的段落索引，读取同源静态评论。索引由来源定义，尚未与原版段落自动匹配。不支持发送、点赞、回复。").font(.caption)
+                }
+                if !summaries.isEmpty{
+                    Section("段落评论数量"){ForEach(summaries,id:\.index){item in
+                        Button("段落 \(item.index) · \(item.count) 条"){paragraph=true;index=item.index;summaryMode=false;confirm=true}.disabled(work != nil)
+                    }}
                 }
                 Section("来源返回的评论（\(comments.count)）"){
                     ForEach(Array(comments.enumerated()),id:\.offset){_,text in Text(text)}
@@ -40,7 +47,12 @@ import BookSearchCore
             defer{work=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let plan=try ChapterReviewPlan(source:source,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),paragraphIndex:paragraphIndex)
+                let permission=SearchPermission(sourceID:source.id,origin:origin)
+                if summaryMode{
+                    let values=try await ChapterReviewSummaryPlan(source:source,chapter:chapter,permission:permission).load(using:transport)
+                    try Task.checkCancellation();summaries=values;message="已读取 \(values.count) 个段落统计";return
+                }
+                let plan=try ChapterReviewPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:paragraphIndex)
                 let values=try await plan.load(using:transport)
                 try Task.checkCancellation()
                 comments=values;message=values.isEmpty ? "未返回评论":"已读取"
