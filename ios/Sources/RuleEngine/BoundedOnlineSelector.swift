@@ -60,26 +60,35 @@ public enum BoundedOnlineSelector {
             return
         }
         if lower.hasPrefix("@css:"){value=String(value.dropFirst(5))}
-        // Simple tag, class, id, descendant and child selectors, plus legacy @ chains.
-        // No pseudo selectors, quoted selectors, XPath, replacement or mixed modes.
-        let parts=value.split(separator:"@",omittingEmptySubsequences:false)
+        // Simple tag/class/id/child selectors plus bounded attribute predicates.
+        // Split outside brackets, never inside quoted attribute values.
+        let parts=try RuleSyntax.split(value,tokens:["@"]).parts
         guard !parts.isEmpty,parts.count<=8 else { throw RuleError.unsupported("online selector") }
         let selectorParts=list ? parts : Array(parts.dropLast())
         if !list,parts.count==1 {
             guard ["text","html","ownText","textNodes","all","outerHtml"].contains(value) else { throw RuleError.unsupported("online selector") }
             return
         }
-        let pattern = #"^[A-Za-z0-9_.#* >-]{1,256}$"#
         for part in selectorParts {
-            let stage=try OriginalLegacySelector.parse(String(part))
-            let checked=stage.selector
-            guard checked.range(of:pattern,options:.regularExpression) != nil,
-                  !checked.contains("  "),checked.split(whereSeparator:{$0==" " || $0==">"}).count<=8 else { throw RuleError.unsupported("online selector") }
+            let stage=try OriginalLegacySelector.parse(part)
+            try validateCSS(stage.selector)
         }
         if !list {
             guard let field=parts.last,
                   field.range(of:#"^[A-Za-z_][A-Za-z0-9_-]{0,63}$"#,options:.regularExpression) != nil else { throw RuleError.unsupported("online selector") }
         }
+    }
+    private static func validateCSS(_ selector:String)throws{
+        guard !selector.isEmpty,selector.utf8.count<=256 else{throw RuleError.limitExceeded}
+        // Only existence and literal equality, never regex, pseudo-functions,
+        // namespace tricks, escapes, arbitrary XPath or complex expressions.
+        let attribute=try NSRegularExpression(pattern:#"\[[A-Za-z_][A-Za-z0-9_-]{0,63}(?:=(?:'[A-Za-z0-9_ .:/-]{0,64}'|"[A-Za-z0-9_ .:/-]{0,64}"|[A-Za-z0-9_-]{1,64}))?\]"#)
+        let range=NSRange(selector.startIndex...,in:selector)
+        let matches=attribute.matches(in:selector,range:range)
+        guard matches.count<=4 else{throw RuleError.limitExceeded}
+        let checked=attribute.stringByReplacingMatches(in:selector,range:range,withTemplate:"x")
+        guard checked.range(of:#"^[A-Za-z0-9_.#* >-]{1,256}$"#,options:.regularExpression) != nil,
+              !checked.contains("  "),checked.split(whereSeparator:{$0==" " || $0==">"}).count<=8 else{throw RuleError.unsupported("online selector")}
     }
     private static func validateXPath(_ value:String,list:Bool)throws{
         // No axes, unions, arbitrary functions, wildcards, nested predicates,

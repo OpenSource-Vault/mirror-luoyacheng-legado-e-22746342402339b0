@@ -50,3 +50,5 @@
 第二十批整合修复：第十九批 CI 47534265111 在 Swift 单测编译时失败，确认 OriginalFeedCategory / OriginalFeedContentPlan 缺少 SourceCore import；补齐导入并对原生卷页 API 显式传 completion:nil，新增 CCSSNE-PARITY-ACCEPTANCE.md 已知功能差异和发行验收门槛（非穷尽清单）。触发第十九、二十批集中 E 编译，不发行；仍未完成100%。
 
 第二十一批（待验收）：上一轮 CI 47534747440 全部通过。对照原版 AnalyzeByJSonPath.kt 的内嵌 `{$.path}` 语法增加平衡括号/引号解析、16 个表达式与共享计算预算、输出长度限制；支持 JSONPath 末尾 length/size/keys/min/max/sum/avg 子集，新增离线与在线前置检查回归。仍不是完整 Jayway JSONPath 函数、Rhino/Java 兼容；聚合、多值、键顺序等边界需进一步原版对照。触发阶段 E，不发行。
+
+第二十二批（待验收）：按用户真实464条样本的离线词法统计确定优先级，新增受限 CSS 属性存在/字面量等值选择器，以及书源搜索流水线内嵌 JSON/属性回归；不执行任何真实书源，不上传用户源文件，样本汇总写入验收清单。保留复杂选择器和网络执行限制。第二十一批 CI 47537343888 已触发；本批不重复触发 CI，仍需合并验收，不发行。

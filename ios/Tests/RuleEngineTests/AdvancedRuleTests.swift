@@ -15,6 +15,16 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$['a]b']", in: json), ["ok"])
         XCTAssertThrowsError(try engine.strings("$.books[::0]", in: json))
     }
+    func testBoundedCSSAttributePredicates()throws{
+        let html="<div data-kind='book'><a data-id='42' href='/42'>甲</a><a href='/43'>乙</a></div><div data-kind='other'><a href='/44'>丙</a></div>"
+        let rule="@CSS:div[data-kind='book'] a[data-id]@href"
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate(rule,list:false))
+        XCTAssertEqual(try engine.strings(rule,in:html),["/42"])
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("@CSS:a[data-id=42]",list:true))
+        for unsafe in ["@CSS:a[data-id*=42]@href","@CSS:a:has(b)@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
+            XCTAssertThrowsError(try BoundedOnlineSelector.validate(unsafe,list:false))
+        }
+    }
     func testOriginalJSONTemplatesAndFunctions()throws{
         let raw = #"{"id":42,"data":{"name":"阅读","a}b":"ok"},"numbers":[2,5,8]}"#
         XCTAssertEqual(try engine.strings("https://example.test/book/{$.id}?name={$.data.name}",in:raw),["https://example.test/book/42?name=阅读"])

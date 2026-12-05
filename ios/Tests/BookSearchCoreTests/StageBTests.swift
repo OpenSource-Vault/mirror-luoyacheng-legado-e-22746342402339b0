@@ -114,6 +114,22 @@ final class StageBTests:XCTestCase{
         let json=SourceResponse(data:Data(#"{"books":[{"name":"一","url":"/1"},{"name":"二","url":"/2"},{"name":"三","url":"/3"}]}"#.utf8),url:jsonPlan.request.url,status:200,contentType:"application/json",charset:nil)
         XCTAssertEqual(try jsonPlan.parse(json).map(\.name),["一","三"])
     }
+    func testOriginalSearchRulesWithEmbeddedJSONAndAttributes()throws{
+        let base=try source()
+        var fields=base.fields
+        fields["ruleSearch"] = .object(["bookList":.string("$.books[*]"),"name":.string("{$.name}"),"bookUrl":.string("/book/{$.id}")])
+        let jsonSource=SourceDocument(kind:.book,fields:fields)
+        let jsonPlan=try SearchPlan(source:jsonSource,keyword:"x",permission:permission(jsonSource))
+        let json=SourceResponse(data:Data(#"{"books":[{"name":"甲","id":42}]}"#.utf8),url:jsonPlan.request.url,status:200,contentType:"application/json",charset:nil)
+        let hits=try jsonPlan.parse(json)
+        XCTAssertEqual(hits.map(\.name),["甲"])
+        XCTAssertEqual(hits.count,1)
+        fields["ruleSearch"] = .object(["bookList":.string("@CSS:div[data-kind='book']"),"name":.string("@CSS:h2@text"),"bookUrl":.string("@CSS:a[data-id]@href")])
+        let htmlSource=SourceDocument(kind:.book,fields:fields)
+        let htmlPlan=try SearchPlan(source:htmlSource,keyword:"x",permission:permission(htmlSource))
+        let html=SourceResponse(data:Data("<div data-kind='book'><h2>甲</h2><a data-id='42' href='/book/42'>链接</a></div><div data-kind='other'><h2>乙</h2></div>".utf8),url:htmlPlan.request.url,status:200,contentType:"text/html",charset:nil)
+        XCTAssertEqual(try htmlPlan.parse(html).map(\.name),["甲"])
+    }
     func testRemoteLibraryRequiresSeparateGrant()async throws{
         let base=try source()
         var fields=base.fields
