@@ -1,2 +1,2 @@
 E
-E2 candidate: response-scoped DOM across online/static search, details, TOC, RSS and reviews; bounded CSS and JS bridge regression. No E2E or release.
+E2 CSS regression correction and E3 pure inline AnalyzeUrl expressions. No E2E or release.

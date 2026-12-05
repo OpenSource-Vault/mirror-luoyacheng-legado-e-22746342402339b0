@@ -224,6 +224,23 @@ final class StageBTests:XCTestCase{
         XCTAssertThrowsError(try OnlineSelector.validate("$.books[?(@.price==2 || @.name =~ /A/)]",list:true))
         XCTAssertThrowsError(try OnlineSelector.validate("text##(a+)+##x",list:false))
     }
+    func testInlineAnalyzeUrlExpressionsBeforePageSelection()async throws{
+        let src=try source(search:"/<first,other>?q={{encodeURIComponent(key)}}&p={{page+1}}&v={{({a:'A'}).a}}")
+        let grant=try permission(src).grantingScript(true)
+        let plan=try await SearchPlan.prepare(source:src,keyword:"甲 &",page:2,permission:grant)
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/other?q=%E7%94%B2%20%26&p=3&v=A")
+        do{_=try await SearchPlan.prepare(source:src,keyword:"x",permission:permission(src));XCTFail("missing JS permission")}catch{}
+    }
+    func testInlineAnalyzeUrlPostOptions()async throws{
+        let src=try source(search:#"/search,{"method":"POST","headers":{"Accept":"application/json"},"body":{"count":"{{page*2}}","q":"{{key}}"}}"#)
+        let base=try permission(src)
+        let grant=SearchPermission(sourceID:src.id,origin:base.origin,allowPOST:true,allowScript:true)
+        let plan=try await SearchPlan.prepare(source:src,keyword:"甲 &",page:2,permission:grant)
+        XCTAssertEqual(plan.request.method,.post)
+        XCTAssertEqual(plan.request.headers["Accept"],"application/json")
+        let body=try JSONDecoder().decode([String:String].self,from:XCTUnwrap(plan.request.body))
+        XCTAssertEqual(body,["count":"4","q":"甲 &"])
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

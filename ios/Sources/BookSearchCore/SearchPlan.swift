@@ -89,7 +89,9 @@ public struct SearchPlan:Sendable {
         guard let raw=source.fields["searchUrl"]?.string else {throw SearchFailure.unsupported}
         let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
         guard lower.hasPrefix("@js:") || (lower.hasPrefix("<js>") && lower.hasSuffix("</js>")) else {
-            return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission)
+            guard let base=URL(string:source.url) else{throw SearchFailure.permission}
+            let expanded=try await InlineRequestExpression.expand(trimmed,source:source,permission:permission,key:keyword,page:page,base:base)
+            return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:expanded,approvedCategories:nil)
         }
         guard permission.allowScript,source.kind == .book,source.enabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
@@ -98,7 +100,8 @@ public struct SearchPlan:Sendable {
         let values=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(trimmed,in:"",baseURL:base,key:keyword,page:page)
         guard values.count==1,let resolved=values.first,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
         try Task.checkCancellation()
-        return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:resolved,approvedCategories:nil)
+        let expanded=try await InlineRequestExpression.expand(resolved,source:source,permission:permission,key:keyword,page:page,base:base)
+        return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:expanded,approvedCategories:nil)
     }
     public static func prepareDiscovery(source:SourceDocument,category:ExploreCategory,page:Int=1,permission:SearchPermission,allowScript:Bool=false,transport:(any BookPageTransport)?=nil)async throws->SearchPlan {
         let permission=permission.grantingScript(allowScript)

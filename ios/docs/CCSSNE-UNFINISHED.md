@@ -51,3 +51,7 @@
 在线搜索/详情/目录的 CSS/XPath 节点现在通过响应级 arena 的类型化值传递，JS 结果可保留受控节点。仍需同步解析、RSS/媒体列表及所有混合规则的审计；非 CSS/XPath 数据的旧字符串化不能泛称完全等效。高级选择器只实现有限子集；Kanna/Jsoup HTML5 差异、通用 JVM 对象、Android 真实源执行证据仍未关闭。新回归待 CI。
 
 C39 补充候选：同步搜索/详情/目录、自定义 RSS、评论/回复迁移至节点值；静态高级 CSS 同编译器；实际节点尺寸限制保留，脚本内 JSON 序列化语义不因跨阶段导出而改变。仍未完成全部混合规则（尤其任意嵌套对象与 XML）、Jsoup HTML5/高级选择器、Java 对象全契约及真实源差分。待 CI；不标 E2 完成。
+
+### E3 initial candidate
+
+InlineRequestExpression adds pure expressions to search URL and request option templates; no new network path. Balanced braces and quotes, no regex/template literals/comments; original AnalyzeUrl evaluates broader JS and option.js, and uses Java query/form encoding. Those and discovery/detail/TOC/content URL option handling remain incomplete. Test against Android generated method/URL/headers/body before parity status. #106 CSS test corrected; candidate pending CI.

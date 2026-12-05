@@ -37,7 +37,9 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("@CSS:a[data-id=\"42\"]@href",in:html),["/42"])
         XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[data-id] >",list:true))
         XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[data-id][x][y][z][w]",list:true))
-        for unsafe in ["@CSS:a[data-id*=42]@href","@CSS:a:has(b)@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("@CSS:a:has(b)@href",list:false))
+        XCTAssertEqual(try engine.strings("@CSS:a:has(b)@href",in:"<a href='/yes'><b>x</b></a><a href='/no'>y</a>"),["/yes"])
+        for unsafe in ["@CSS:a[data-id*=42]@href","@CSS:a:has(:unknown(b))@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
             XCTAssertThrowsError(try BoundedOnlineSelector.validate(unsafe,list:false))
         }
     }

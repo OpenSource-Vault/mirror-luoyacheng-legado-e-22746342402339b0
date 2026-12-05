@@ -114,3 +114,7 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - C38 静态选择器也计入响应阶段预算（10000 次暂定，20 秒），保留节点上限、输入与输出限制。待 CI；仅基础设施，无真实 E2E。
 
 C39 补充：同步搜索、详情、目录、RSS 自定义列表（含动态）、书评与回复列表使用同一 arena 的值接口；原生 XML/JSON 仍保留原有解析路径。静态 RuleEngine 高级 CSS 使用同一受限 XPath 编译。修正相邻兄弟条件；节点尺寸按真实片段校验而非 token 字节数；JSON.stringify 在用户 JS 内保持旧 HTML 表示，只在执行返回边界导出直接节点/数组句柄。新增 AdvancedRuleTests.testStaticBoundedSiblingAndPseudoFields。部分嵌套 JS 对象结果、完整 HTML5/CSS、所有规则阶段类型、通用集合和真实 Android 证据仍待完成；未执行 CI。E1 剩余旧网络接口审计和真机仍未关闭。
+
+## E2 correction / E3 initial candidate C40
+
+#106 339 tests, 338 passed: old testBoundedCSSAttributePredicates expected newly supported a:has(b) to be rejected. Replace with positive match and retain rejection of unsupported nested pseudo selectors and malformed attributes. InlineRequestExpression implements bounded pure JS expressions with balanced braces/quotes before page selection and strict request options. SearchPlan.prepare applies it to raw or whole-script-generated URL. Retains key/page context-aware encoding and existing validation. No additional network, persisted variables or remote library access in this expression path. Tests: testInlineAnalyzeUrlExpressionsBeforePageSelection and testInlineAnalyzeUrlPostOptions. Not yet run. E3 remaining: option.js, explicit mixed script segments, discovery category templates, charset/query encoding, retry/webView, detailed chapter URL options, Android differential. E2/E1 remaining audit and device evidence not closed.
