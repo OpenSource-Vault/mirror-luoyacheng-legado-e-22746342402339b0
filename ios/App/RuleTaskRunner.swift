@@ -5,6 +5,7 @@ import SourceCore
 import StorageCore
 import NetworkCore
 import DiagnosticsCore
+import ContentCore
 
 @MainActor final class RuleTaskRunner{
     static let identifier="org.opensourcevault.legado.reader.rule-refresh"
@@ -56,13 +57,34 @@ import DiagnosticsCore
             let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
             let response=try await client.perform(SourceRequest(url:url))
             guard origin.allows(response.url) else{throw NetworkError.invalidURL}
-            let docs=try SourceCodec.decode(response.data)
-            guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
             try Task.checkCancellation()
             guard !paused,(!background || backgroundEnabled),catalogContains(claimed),
                   let current=tasks?.first(where:{$0.id==id}),current.enabled,current.lastAttempt==claimed.lastAttempt else{throw CancellationError()}
-            let imported=try await repository.importPreview(docs,mode:.keepExisting)
-            result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条";success=true
+            if claimed.type==3{
+                guard response.data.count<=256*1024,let raw=String(data:response.data,encoding:.utf8) else{throw CleanupError.limit}
+                let rules=try CleanupPreferences.importCompatible(raw)
+                guard !rules.isEmpty else{throw CleanupError.empty}
+                let old=defaults.data(forKey:"reader.cleanup.v1") ?? Data()
+                var preferences=old.isEmpty ? CleanupPreferences():try JSONDecoder().decode(CleanupPreferences.self,from:old)
+                let count=preferences.rules.count
+                preferences.rules=try CleanupPreferences.appendingUnique(rules,to:preferences.rules)
+                let added=preferences.rules.count-count
+                if added>0{
+                    let next=try JSONEncoder().encode(preferences)
+                    let receipt=try JSONEncoder().encode([old,next])
+                    guard next.count<=256*1024,receipt.count<=768*1024 else{throw CleanupError.limit}
+                    try Task.checkCancellation()
+                    defaults.set(receipt,forKey:"reader.cleanup.rollback.v1")
+                    defaults.set(next,forKey:"reader.cleanup.v1")
+                }
+                result="新增 \(added) 条替换规则"
+            }else{
+                let docs=try SourceCodec.decode(response.data)
+                guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
+                let imported=try await repository.importPreview(docs,mode:.keepExisting)
+                result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条"
+            }
+            success=true
         }catch is CancellationError{result="已取消或停用"}catch{result="失败：订阅已删除、格式或网络不支持"}
         if var current=tasks,RuleTaskSchedule.finish(claimed,in:&current,at:Date(),result:result,success:success){try? persist(current)}
         return success

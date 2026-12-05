@@ -20,7 +20,7 @@ public struct ScheduledRuleTask:Codable,Equatable,Sendable,Identifiable{
         self.intervalHours=intervalHours;self.enabled=enabled
     }
     public var valid:Bool{
-        [0,1].contains(type) && [1,6,24,168].contains(intervalHours) &&
+        [0,1,3].contains(type) && [1,6,24,168].contains(intervalHours) &&
         (cron.map{(try? ReaderCronSchedule($0)) != nil} ?? true) &&
         RuleSubscriptionRecord(id:subscriptionID,name:name,url:url,type:type).valid &&
         (lastAttempt?.timeIntervalSince1970.isFinite ?? true) &&

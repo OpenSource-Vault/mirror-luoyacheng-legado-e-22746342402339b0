@@ -101,3 +101,13 @@ private struct LyricFixture:BookPageTransport{
         return SourceResponse(data:Data("[00:02.00]二".utf8),url:request.url,status:200,contentType:"text/plain; charset=utf-8",charset:nil)
     }
 }
+
+final class HTTPSpeechPresetTests:XCTestCase{
+    func testPresetRoundtripAndValidation()throws{
+        let value=HTTPSpeechPreset(name:"fixture",endpoint:"https://example.test/tts",method:.json,speed:50)
+        XCTAssertEqual(try HTTPSpeechPresets.decode(HTTPSpeechPresets.encode([value])),[value])
+        XCTAssertThrowsError(try HTTPSpeechPresets.encode([value,value]))
+        let invalid=HTTPSpeechPreset(name:"bad",endpoint:"http://example.test/tts",method:.json)
+        XCTAssertThrowsError(try HTTPSpeechPresets.encode([invalid]))
+    }
+}

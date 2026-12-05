@@ -4,7 +4,7 @@ import NetworkCore
 
 /// Explicit GET or POST speech endpoint. Structured POST avoids injecting
 /// text into raw JSON/form syntax; no cookies or cross-origin redirect.
-public enum HTTPSpeechMethod:String,CaseIterable,Sendable{case get,form,json}
+public enum HTTPSpeechMethod:String,CaseIterable,Codable,Sendable{case get,form,json}
 public struct HTTPSpeechPlan:Sendable{
     public let origin:HTTPSOrigin
     private let template:String
@@ -61,3 +61,37 @@ public struct HTTPSpeechPlan:Sendable{
     }
 }
 public enum HTTPSpeechError:Error{case invalid}
+
+// Presets store no separate passwords or authentication headers.
+public struct HTTPSpeechPreset:Codable,Equatable,Sendable,Identifiable{
+    public let id:UUID
+    public var name:String
+    public var endpoint:String
+    public var method:HTTPSpeechMethod
+    public var textField:String
+    public var speed:Int?
+    public init(id:UUID=UUID(),name:String,endpoint:String,method:HTTPSpeechMethod,textField:String="text",speed:Int?=nil){
+        self.id=id;self.name=name;self.endpoint=endpoint;self.method=method;self.textField=textField;self.speed=speed
+    }
+    public var valid:Bool{
+        !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.utf8.count<=128 && !name.contains("\0") &&
+        (try? HTTPSpeechPlan(template:endpoint,method:method,textField:textField,speed:speed)) != nil
+    }
+}
+public enum HTTPSpeechPresets{
+    public static func decode(_ data:Data)throws->[HTTPSpeechPreset]{
+        if data.isEmpty{return []}
+        guard data.count<=128*1024 else{throw HTTPSpeechError.invalid}
+        let values=try JSONDecoder().decode([HTTPSpeechPreset].self,from:data)
+        try validate(values);return values
+    }
+    public static func encode(_ values:[HTTPSpeechPreset])throws->Data{
+        try validate(values)
+        let data=try JSONEncoder().encode(values)
+        guard data.count<=128*1024 else{throw HTTPSpeechError.invalid}
+        return data
+    }
+    private static func validate(_ values:[HTTPSpeechPreset])throws{
+        guard values.count<=32,values.allSatisfy(\.valid),Set(values.map(\.id)).count==values.count else{throw HTTPSpeechError.invalid}
+    }
+}

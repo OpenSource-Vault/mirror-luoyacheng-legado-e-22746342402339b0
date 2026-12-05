@@ -18,7 +18,7 @@ import NetworkCore
     private var tasks:[ScheduledRuleTask]{(try? RuleTaskSchedule.decode(data)) ?? []}
     private var available:[RuleSubscriptionRecord]{
         ((try? RuleSubscriptionCatalog.decode(catalogData)) ?? []).filter{record in
-            [0,1].contains(record.type) && !tasks.contains{$0.subscriptionID==record.id}
+            [0,1,3].contains(record.type) && !tasks.contains{$0.subscriptionID==record.id}
         }
     }
     var body:some View{
@@ -29,7 +29,7 @@ import NetworkCore
                 if !backgroundStatus.isEmpty{Text(backgroundStatus).font(.caption)}
             }
             Section("自动任务"){
-                Text("前台检查到期任务；可独立授权系统后台刷新。启用后访问已保存的 HTTPS 订阅地址，只新增缺失来源，不覆盖已有配置、不运行脚本。").font(.caption)
+                Text("前台检查到期任务；可独立授权系统后台刷新。启用后访问已保存的 HTTPS 订阅地址，只新增缺失来源或替换规则，不覆盖已有配置、不运行脚本。").font(.caption)
                 if tasks.isEmpty{Text("暂无任务").foregroundStyle(.secondary)}
                 ForEach(tasks){task in
                     VStack(alignment:.leading,spacing:6){
@@ -54,14 +54,14 @@ import NetworkCore
                 TextField("可选 Cron：0 8 * * *",text:$cron).autocorrectionDisabled().textInputAutocapitalization(.never)
                 Text("五字段：分钟 小时 日 月 星期；留空按间隔。系统后台执行时间仍不保证。").font(.caption)
                 Button("添加（默认关闭）"){add()}.disabled(selection==nil)
-                Text("当前支持书源和 RSS 源订阅；替换规则仍需手动预览。").font(.caption)
+                Text("支持书源、RSS、替换规则订阅；自动追加，不删除本地配置。").font(.caption)
             }
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("定时任务")
         .alert("编辑 Cron",isPresented:Binding(get:{cronEdit != nil},set:{if !$0{cronEdit=nil}})){TextField("0 8 * * *",text:$cronDraft);Button("保存"){if let id=cronEdit{let raw=cronDraft.trimmingCharacters(in:.whitespacesAndNewlines);if raw.isEmpty || (try? ReaderCronSchedule(raw)) != nil{change(id){$0.cron=raw.isEmpty ? nil:raw}}else{message="Cron 格式无效"}};cronEdit=nil};Button("取消",role:.cancel){cronEdit=nil}}message:{Text("留空恢复间隔模式。")}
         .confirmationDialog("允许此订阅按设定间隔在前台联网？",isPresented:Binding(get:{enabling != nil},set:{if !$0{enabling=nil}}),titleVisibility:.visible){
             Button("启用"){if let id=enabling{change(id){$0.enabled=true};enabling=nil}}
-        }message:{Text("只追加缺失来源；不会静默覆盖现有规则。")}
+        }message:{Text("只追加缺失来源或替换规则；不会静默覆盖现有规则。")}
     }
     private func edit(_ action:(inout [ScheduledRuleTask])->Void){
         do{var values=try RuleTaskSchedule.decode(data);action(&values);data=try RuleTaskSchedule.encode(values);message=""}

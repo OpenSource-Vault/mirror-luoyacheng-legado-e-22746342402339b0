@@ -53,7 +53,7 @@ final class RuleTaskScheduleTests:XCTestCase{
         let a=ScheduledRuleTask(subscription:record,enabled:true)
         XCTAssertThrowsError(try RuleTaskSchedule.encode([a,ScheduledRuleTask(subscription:record)]))
         let wrong=RuleSubscriptionRecord(name:"replace",url:record.url,type:3)
-        XCTAssertThrowsError(try RuleTaskSchedule.encode([ScheduledRuleTask(subscription:wrong)]))
+        XCTAssertEqual(try RuleTaskSchedule.decode(RuleTaskSchedule.encode([ScheduledRuleTask(subscription:wrong)])).first?.type,3)
         let tasks=(0..<5).map{index in ScheduledRuleTask(subscription:RuleSubscriptionRecord(name:"n",url:"https://example.test/\(index)",type:0),enabled:true)}
         XCTAssertEqual(RuleTaskSchedule.due(tasks,at:Date(),limit:5).count,3)
     }
