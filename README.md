@@ -47,3 +47,7 @@ RC.1 已完成预发行；RC.2 在 F 自动化门禁通过后发布独立未签�
 ## 全功能移植 A–F
 
 目标以 LegadoTeam/legado 为完整功能权威，当前 F 入口候选，尚未等效功能延期至 F 后。详见 [开发规范](ios/docs/DEVELOPMENT-RULES.md)、[路线图](ios/docs/ROADMAP.md)、[上游基准](ios/docs/UPSTREAM-BASELINE.md)、[源码索引](ios/docs/UPSTREAM-INVENTORY.md)、[契约索引](ios/docs/UPSTREAM-CONTRACTS.md)、[功能矩阵](ios/docs/FEATURE-PARITY.md)、[UI规范](ios/docs/UI-DESIGN.md)、[测试计划](ios/docs/TEST-PLAN.md)、[兼容性](ios/docs/COMPATIBILITY.md)、[开发日志](ios/docs/DEVELOPMENT-LOG.md)。
+
+
+## 当前移植基准变更（RC.2 不作为可用验收）
+用户真机反馈导入失败、界面不一致。后续唯一依据为 [CCSSNE/legado](https://github.com/CCSSNE/legado/tree/aa8819f383933923c4355801420e531aa80482f5)。以完整原版可观察功能、布局与交互为标准，详见 [移植契约](ios/docs/CCSSNE-PORT-CONTRACT.md)。

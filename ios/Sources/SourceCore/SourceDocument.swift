@@ -4,7 +4,16 @@ import SigmaCore
 
 public enum SourceKind: String, Codable, Sendable { case book, rss }
 public enum BookSourceType: Int, CaseIterable, Sendable { case text = 0, audio, image, file, video }
-public enum SourceImportError: Error, Equatable { case expectedObjectOrArray, invalidRecord(Int), tooLarge }
+public enum SourceImportError: Error, Equatable, LocalizedError {
+    case expectedObjectOrArray, invalidRecord(Int), tooLarge
+    public var errorDescription:String?{
+        switch self{
+        case .expectedObjectOrArray:return "不是书源 JSON 对象或数组"
+        case .invalidRecord(let i):return "第 \(i+1) 条书源缺少有效标识"
+        case .tooLarge:return "书源文件超过 32 MiB"
+        }
+    }
+}
 
 public struct SourceDocument: Identifiable, Equatable, Sendable {
     public let kind: SourceKind
@@ -26,7 +35,14 @@ public struct SourceDocument: Identifiable, Equatable, Sendable {
 public enum SourceCodec {
     public static func decode(_ data: Data) throws -> [SourceDocument] {
         guard data.count <= 32 * 1024 * 1024 else { throw SourceImportError.tooLarge }
-        let root = try JSONDecoder().decode(JSONValue.self, from: data)
+        let bytes:Data
+        if data.starts(with:[0xef,0xbb,0xbf]){bytes=Data(data.dropFirst(3))}
+        else if data.starts(with:[0xff,0xfe]) || data.starts(with:[0xfe,0xff]){
+            guard let text=String(data:data,encoding:.utf16) else{throw SourceImportError.expectedObjectOrArray}
+            bytes=Data(text.utf8)
+        }else{bytes=data}
+        guard bytes.count<=32*1024*1024 else{throw SourceImportError.tooLarge}
+        let root = try JSONDecoder().decode(JSONValue.self, from: bytes)
         let items: [JSONValue]
         switch root {
         case .object: items = [root]

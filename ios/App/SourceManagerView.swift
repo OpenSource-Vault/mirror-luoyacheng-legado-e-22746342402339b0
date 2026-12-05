@@ -40,6 +40,12 @@ struct SourceJSONFile:FileDocument {
     @State private var exportFile=SourceJSONFile()
     @State private var exporting=false
     @State private var importing=false
+    @State private var originalImport:OriginalImportTarget?
+    @State private var descending=false
+    @State private var domainGrouping=false
+    @State private var domainSort="manual"
+    @State private var discoveryFilter=0
+    @State private var loginFilter=false
     @State private var importMode:SourceImportMode = .keepExisting
     @State private var textImport=false
     @State private var networkImport=false
@@ -57,12 +63,22 @@ struct SourceJSONFile:FileDocument {
     private var checkHistory:SourceCheckHistory{SourceCheckHistory(data:historyData)}
     private var visible:[SourceDocument] {
         let history=checkHistory
-        return SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records).filter{source in
+        var rows=SourceQuery(kind:kind,keyword:keyword,group:group,enabled:enabled,sort:sort).apply(to:records).filter{source in
             guard !onlyScript || MainSourceEngine.isMain(source) else{return false}
+            guard !loginFilter || !(source.fields["loginUrl"]?.string ?? "").isEmpty else{return false}
+            if discoveryFilter != 0,source.discoveryEnabled != (discoveryFilter==1){return false}
             guard kind == .book,checkFilter != "全部" else{return true}
             guard let entry=history.result(source) else{return checkFilter=="未检测"}
             return SourceCheckHistory.label(entry)==checkFilter
         }
+        switch domainSort{
+        case "url":rows.sort{$0.url.localizedStandardCompare($1.url) == .orderedAscending}
+        case "time":rows.sort{($0.fields["lastUpdateTime"]?.int ?? 0)<($1.fields["lastUpdateTime"]?.int ?? 0)}
+        case "response":rows.sort{($0.fields["respondTime"]?.int ?? 0)<($1.fields["respondTime"]?.int ?? 0)}
+        case "enabled":rows.sort{($0.enabled ? 0:1)<($1.enabled ? 0:1)}
+        default:break
+        }
+        return descending ? Array(rows.reversed()):rows
     }
     private struct DisplayGroup:Identifiable {
         let id:String
@@ -71,8 +87,8 @@ struct SourceJSONFile:FileDocument {
     }
     private var displayGroups:[DisplayGroup] {
         let grouped=Dictionary(grouping:visible){source -> String in
-            if case .named(let name)=group{return "group:"+name}
-            return source.groups.first.map{"group:"+$0} ?? "ungrouped"
+            if domainGrouping{return "group:"+(URL(string:source.url)?.host ?? source.url)}
+            return "ungrouped"
         }
         return grouped.keys.sorted{a,b in
             if a=="ungrouped"{return false};if b=="ungrouped"{return true}
@@ -86,11 +102,9 @@ struct SourceJSONFile:FileDocument {
 
     private var sourceList:some View {
         List {
-            importSection
-            filterSection
             if selecting { batchSection }
-            groupedSections
-        }.listStyle(.insetGrouped)
+            if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
+        }.listStyle(.plain)
         .safeAreaInset(edge:.bottom){if selecting{selectionBar}}
     }
     @ViewBuilder private var importSection:some View {
@@ -197,28 +211,56 @@ struct SourceJSONFile:FileDocument {
 
     private var navigationContent:some View {
         sourceList
-        .searchable(text:$keyword,prompt:"名称、地址或分组")
-        .navigationTitle(title+"（\(kindRecords.count)）")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(kind == .book ? "书源":"订阅源")
         .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
         .toolbar {
-            ToolbarItem(placement:.topBarTrailing) {
-                Menu {
-                    Button("新建来源",systemImage:"plus"){structuredEditor=EditorTarget(original:nil)}
-                    Button("新建 JSON",systemImage:"doc.text"){editor=EditorTarget(original:nil)}
-                    Button("导入文件（保留已有）",systemImage:"square.and.arrow.down"){importMode = .keepExisting;importing=true}
-                    Button("导入文件（覆盖同地址）",systemImage:"arrow.triangle.2.circlepath"){importMode = .replaceExisting;importing=true}
-                    Button("粘贴 JSON",systemImage:"doc.on.clipboard"){textImport=true}
-                    if kind == .book{Button("导入 JS 书源",systemImage:"doc.text"){scriptImport=true}}
-                    Button("网络导入",systemImage:"globe"){networkImport=true}
-                    Button("二维码导入",systemImage:"qrcode"){qrImport=true}
-                    Button("分享口令",systemImage:"link"){passphraseImport=true}
-                    Button(selecting ? "退出选择" : "批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
-                    Button("导出当前结果",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
-                } label:{Image(systemName:"ellipsis.circle")}
-                .disabled(busy)
+            ToolbarItem(placement:.principal){
+                TextField(kind == .book ? "搜索书源":"搜索订阅源",text:$keyword).font(.subheadline).textFieldStyle(.plain).autocorrectionDisabled().frame(maxWidth:180)
             }
-        }
-        .disabled(busy)
+            ToolbarItem(placement:.topBarTrailing){
+                Menu{
+                    Toggle("倒序",isOn:$descending)
+                    Button("手动排序"){sort = .priority;domainSort="manual"}
+                    Button("智能排序"){sort = .priority;domainSort="manual"}
+                    Button("名称排序"){sort = .name;domainSort="manual"}
+                    Button("地址排序"){domainSort="url"}
+                    Button("更新时间排序"){domainSort="time"}
+                    Button("响应时间排序"){domainSort="response"}
+                    Button("是否启用"){domainSort="enabled"}
+                }label:{Image(systemName:"arrow.up.arrow.down")}
+            }
+            ToolbarItem(placement:.topBarTrailing){
+                Menu{
+                    Button("全部"){group = .all;enabled = .all;discoveryFilter=0;loginFilter=false}
+                    Button("分组管理"){selecting=true;groupText="";groupDialog=true}
+                    Button("已启用"){enabled = .enabled}
+                    Button("未启用"){enabled = .disabled}
+                    Button("需要登录"){loginFilter=true}
+                    Button("未分组"){group = .ungrouped}
+                    Button("启用发现"){discoveryFilter=1}
+                    Button("未启用发现"){discoveryFilter=2}
+                    ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self){name in Button(name){group = .named(name)}}
+                }label:{Image(systemName:"square.stack")}
+            }
+            ToolbarItem(placement:.topBarTrailing){
+                Menu{
+                    Button(kind == .book ? "新建书源":"新建订阅源"){structuredEditor=EditorTarget(original:nil)}
+                    Button("本地导入"){importing=true}
+                    Button("网络导入"){networkImport=true}
+                    Button("二维码导入"){qrImport=true}
+                    Toggle("按域名分组显示",isOn:$domainGrouping)
+                    NavigationLink("帮助"){CompatibilityView()}
+                    Divider()
+                    Button("粘贴导入"){textImport=true}
+                    Button("分享口令"){passphraseImport=true}
+                    if kind == .book{Button("导入 JS 书源"){scriptImport=true}}
+                    Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
+                    Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
+                }label:{Image(systemName:"ellipsis")}
+            }
+        }.disabled(busy)
+        .overlay{if busy{ProgressView("处理中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
     }
     private var editorPresentation:some View {
         navigationContent
@@ -237,13 +279,14 @@ struct SourceJSONFile:FileDocument {
     }
     private var filePresentation:some View {
         importPresentation
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
-            let mode=importMode
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]) { result in
+            if case .failure(let error)=result{if (error as NSError).code != NSUserCancelledError{status=error.localizedDescription};return}
             perform {
-                let outcome=try await repository.importManagedFile(result.get(),mode:mode)
-                applyImport(outcome)
+                let value=try await repository.previewSourceFile(result.get(),kind:kind)
+                originalImport=OriginalImportTarget(value:value)
             }
         }
+        .sheet(item:$originalImport){target in OriginalSourceImportView(preview:target.value,repository:repository){result in applyImport(result)}}
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:kind == .book ? "book-sources" : "rss-sources") { result in
             if case .failure=result { status="导出失败" }
         }
@@ -274,20 +317,30 @@ struct SourceJSONFile:FileDocument {
             Button("确定"){status=nil}
         } message:{Text(status ?? "")}
     }
-    @ViewBuilder private func sourceRow(_ source:SourceDocument)->some View {
-                    if selecting {
-                        Button {
-                            if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
-                        } label:{
-                            HStack { Image(systemName:selection.contains(source.id) ? "checkmark.circle.fill" : "circle");sourceLabel(source) }
-                        }.buttonStyle(.plain)
-                    } else {
-                        NavigationLink {
-                            SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)
-                        } label:{sourceLabel(source)}
-                        .swipeActions(edge:.leading,allowsFullSwipe:false){Button("编辑"){structuredEditor=EditorTarget(original:source)}.tint(.blue)}
-                        .swipeActions(edge:.trailing,allowsFullSwipe:false){Button(source.enabled ? "停用":"启用"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:!source.enabled))}}.tint(source.enabled ? .orange:.blue)}
-                    }
+    @ViewBuilder private func sourceRow(_ source:SourceDocument)->some View{
+        HStack(spacing:8){
+            Button{
+                selecting=true
+                if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
+            }label:{
+                Image(systemName:selection.contains(source.id) ? "checkmark.square.fill":"square").font(.system(size:20))
+            }.buttonStyle(.borderless).accessibilityLabel("选择 "+source.name)
+            Text(source.name).font(.system(size:16)).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+                .contentShape(Rectangle()).onTapGesture{selecting=true;if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}}
+            Toggle("",isOn:Binding(get:{source.enabled},set:{value in perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))}}))
+                .labelsHidden().fixedSize().accessibilityLabel("启用 "+source.name)
+            Button{structuredEditor=EditorTarget(original:source)}label:{Image(systemName:"pencil").frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
+            Menu{
+                NavigationLink("详情"){SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}
+                if kind == .book{Button(source.discoveryEnabled ? "禁用发现":"启用发现"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(discoveryEnabled:!source.discoveryEnabled))}}}
+                Button("编辑 JSON"){editor=EditorTarget(original:source)}
+                if let transport,source.kind == .book{NavigationLink("搜索"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)};NavigationLink("检测"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
+                Button("删除",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
+            }label:{
+                Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)
+                    .overlay(alignment:.topTrailing){if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Circle().fill(.green).frame(width:8,height:8)}}
+            }.accessibilityLabel("更多")
+        }.padding(.vertical,8).listRowInsets(EdgeInsets(top:4,leading:16,bottom:4,trailing:8))
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -318,6 +371,7 @@ struct SourceJSONFile:FileDocument {
         records=result.records
         status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。尚未验证可用性。"
     }
+    private struct OriginalImportTarget:Identifiable {let id=UUID();let value:OriginalSourceImport}
     private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }
 }
 

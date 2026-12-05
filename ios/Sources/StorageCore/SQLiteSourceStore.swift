@@ -821,6 +821,10 @@ public actor SourceRepository {
         let incoming=try readFile(url)
         return (try store.merge(incoming),incoming.count)
     }
+    public func previewSourceFile(_ url:URL,kind:SourceKind)throws->OriginalSourceImport {
+        let incoming=try readFile(url)
+        return try OriginalSourceImport(incoming:incoming,current:store.load(),kind:kind)
+    }
     public func importManagedFile(_ url:URL,mode:SourceImportMode)throws->ManagedImportResult {
         try store.importManaged(readFile(url),mode:mode)
     }

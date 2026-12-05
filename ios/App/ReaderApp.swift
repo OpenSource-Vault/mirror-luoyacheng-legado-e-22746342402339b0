@@ -19,7 +19,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     case shelf,discover,feeds,profile
     var id:String{rawValue}
     var title:String{switch self{case .shelf:return "书架";case .discover:return "发现";case .feeds:return "订阅";case .profile:return "我的"}}
-    var icon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .feeds:return "newspaper";case .profile:return "person.crop.circle"}}
+    var icon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .feeds:return "dot.radiowaves.left.and.right";case .profile:return "person"}}
 }
 @MainActor struct RootView:View{
     @State private var sources:[SourceDocument]=[]
@@ -40,6 +40,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var importing=false
     @State private var status:String?
     @State private var busy=false
+    @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
+    @State private var cleanup=CleanupPreferences()
+    @State private var showCleanup=false
     @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     init(){
@@ -75,21 +78,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var accentColor:Color{
         switch accent{case .blue:return .blue;case .teal:return .teal;case .purple:return .purple;case .rose:return .pink;case .neutral:return .primary}
     }
-    @ViewBuilder private var navigation:some View{
-        if width == .regular{
-            NavigationSplitView{
-                List(ReaderSection.allCases,selection:$sidebar){item in
-                    Label(item.title,systemImage:item.icon).tag(item)
-                }.navigationTitle("阅读").navigationSplitViewColumnWidth(min:200,ideal:240,max:300)
-            }detail:{
-                NavigationStack{destination(section)}.id(section)
-            }.navigationSplitViewStyle(.balanced)
-        }else{
-            TabView(selection:$section){
-                ForEach(ReaderSection.allCases){item in
-                    NavigationStack{destination(item)}
-                        .tabItem{Label(item.title,systemImage:item.icon)}.tag(item)
-                }
+    private var navigation:some View{
+        TabView(selection:$section){
+            ForEach(ReaderSection.allCases){item in
+                NavigationStack{destination(item)}
+                    .tabItem{Label(item.title,systemImage:item.icon)}.tag(item)
             }
         }
     }
@@ -104,21 +97,49 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var profile:some View{
         List{
             Section{
-                HStack(spacing:16){
-                    ReaderMetric(title:"书源",value:sources.filter{$0.kind == .book}.count,icon:"books.vertical")
-                    ReaderMetric(title:"订阅源",value:sources.filter{$0.kind == .rss}.count,icon:"newspaper")
-                    ReaderMetric(title:"已启用来源",value:sources.filter{$0.enabled}.count,icon:"checkmark.circle")
-                }.padding(.vertical,6)
+                NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","books.vertical")}
+                preference("TXT 目录规则","配置 TXT 目录规则","books.vertical").foregroundStyle(.secondary).accessibilityHint("原版功能尚未移植")
+                Button{cleanup=(try? JSONDecoder().decode(CleanupPreferences.self,from:cleanupData)) ?? CleanupPreferences();showCleanup=true}label:{preference("替换净化","配置替换净化规则","arrow.left.arrow.right")}.buttonStyle(.plain)
+                preference("字典规则","配置字典规则","character.book.closed").foregroundStyle(.secondary).accessibilityHint("原版规则管理尚未移植")
+                Menu{
+                    Button("跟随系统"){appearance = .system}
+                    Button("日间"){appearance = .light}
+                    Button("夜间"){appearance = .dark}
+                }label:{preference("主题模式","选择主题模式","paintbrush")}.buttonStyle(.plain)
+                NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","用浏览器写源或看书","globe")}
             }
-            resourceSection
-            readingSection
-            dataSection
-            toolsSection
-            Section("关于"){
-                LabeledContent("阅读",value:versionLabel)
-                NavigationLink{CompatibilityView()}label:{Label("兼容范围与使用提示",systemImage:"info.circle")}
+            Section("设置"){
+                NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","externaldrive")}
+                NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{preference("主题设置","与界面/颜色相关的一些设置","paintbrush")}
+                NavigationLink{List{
+                    NavigationLink("规则订阅"){RuleSubscriptionView(repository:repository){sources=$0}}
+                    NavigationLink("定时任务"){RuleTaskCenterView(data:$taskData)}
+                    NavigationLink("设置迁移"){ReaderSettingsTransferView()}
+                    NavigationLink("批量书源检测"){SourceCheckView(records:sources,transport:searchTransport)}
+                    NavigationLink("诊断日志"){DiagnosticsView()}
+                    NavigationLink("离线规则调试"){RuleDebugView()}
+                    NavigationLink("离线脚本调试"){ScriptDebugView()}
+                    Toggle("暂停全部自动任务",isOn:$tasksPaused)
+                }.listStyle(.plain).navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","gearshape")}
             }
-        }.listStyle(.insetGrouped).navigationTitle("我的")
+            Section("其它"){
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","bookmark")}
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","clock.arrow.circlepath")}
+                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","folder")}
+                NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","info.circle")}
+                Button{section = .shelf}label:{preference("退出","","rectangle.portrait.and.arrow.right")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
+            }
+        }.listStyle(.plain).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
+        .sheet(isPresented:$showCleanup){CleanupSettingsView(preferences:$cleanup)}
+        .onChange(of:cleanup){_,value in if let data=try? JSONEncoder().encode(value){cleanupData=data}}
+    }
+    private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
+        HStack(spacing:20){
+            Image(systemName:icon).font(.system(size:23)).foregroundStyle(.secondary).frame(width:26)
+            VStack(alignment:.leading,spacing:4){Text(title).font(.system(size:16)).foregroundStyle(.primary);if !summary.isEmpty{Text(summary).font(.system(size:14)).foregroundStyle(.secondary)}}
+            Spacer(minLength:0)
+        }.frame(minHeight:summary.isEmpty ? 44:56,alignment:.leading)
     }
     private var resourceSection:some View{
         Section("资源管理"){
