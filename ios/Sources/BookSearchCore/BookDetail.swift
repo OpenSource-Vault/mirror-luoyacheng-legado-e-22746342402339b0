@@ -83,20 +83,21 @@ public struct BookDetailPlan:Sendable {
     }
     public func parseInfo(_ response:SourceResponse)throws->LibraryRecord {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
-        var input=try text(response)
-        let engine=RuleEngine()
+        var input:JSONValue = .string(try text(response))
+        let engine=ScriptDOMArena()
         if let rule=info["init"]{
-            guard let selected=try engine.elements(rule,in:input).first,!selected.isEmpty,selected.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+            guard let selected=try engine.values(rule,in:input,baseURL:response.url).first,selected != .null,selected != .string("") else{throw SearchFailure.invalidResponse}
+            try engine.validateValue(selected,maxBytes:512*1024)
             input=selected
         }
         func field(_ key:String,_ fallback:String)throws->String {
             guard let rule=info[key] else {return fallback}
-            let value=try engine.strings(rule,in:input).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+            let value=try engine.readStrings(rule,in:input,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             return value.isEmpty ? fallback:String(value.prefix(4096))
         }
         func url(_ key:String,_ fallback:URL?)throws->URL? {
             guard let rule=info[key] else{return fallback}
-            guard let value=try engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true).first else {return fallback}
+            guard let value=try engine.readStrings(rule,in:input,baseURL:response.url,resolveURLs:true).first else {return fallback}
             guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
             return url
         }
@@ -114,10 +115,10 @@ public struct BookDetailPlan:Sendable {
     }
     public func parseInfoOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->LibraryRecord {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
-        var input=try text(response)
+        var input:JSONValue = .string(try text(response))
         let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
         if let rule=info["init"]{
-            guard let selected=try await engine.elements(rule,in:input,baseURL:response.url).first,!selected.isEmpty,selected.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}
+            guard let selected=try await engine.values(rule,in:input,baseURL:response.url).first,selected != .null,selected != .string(""),try JSONEncoder().encode(selected).count<=512*1024 else{throw SearchFailure.invalidResponse}
             input=selected
         }
         func field(_ key:String,_ fallback:String)async throws->String {
@@ -149,22 +150,22 @@ public struct BookDetailPlan:Sendable {
     }
     public func parseTOC(_ response:SourceResponse,book:LibraryRecord)throws->[ChapterRecord] {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
-        let input=try text(response),engine=RuleEngine()
+        let input=try text(response),engine=ScriptDOMArena()
         var list=toc["chapterList"]!,reverse=false
         if list.hasPrefix("-"){reverse=true;list.removeFirst()}else if list.hasPrefix("+"){list.removeFirst()}
-        var nodes=try engine.elements(list,in:input)
+        var nodes=try engine.values(list,in:.string(input),baseURL:response.url)
         guard nodes.count<=1000 else{throw SearchFailure.limit}
         if reverse{nodes.reverse()}
         var output:[ChapterRecord]=[]
         for item in nodes {
             try Task.checkCancellation()
-            guard item.utf8.count<=64*1024 else{throw SearchFailure.limit}
+            try engine.validateValue(item,maxBytes:64*1024)
             func field(_ key:String)throws->String {
                 guard let rule=toc[key] else{return ""}
-                return try engine.strings(rule,in:item).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+                return try engine.readStrings(rule,in:item,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             }
             let title=try field("chapterName")
-            guard !title.isEmpty,let address=try engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true).first,
+            guard !title.isEmpty,let address=try engine.readStrings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true).first,
                   address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url) else {continue}
             func flag(_ key:String)throws->JSONValue { .bool(["true","1"].contains(try field(key).lowercased())) }
             output.append(ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(address),"title":.string(String(title.prefix(1024))),
@@ -178,13 +179,13 @@ public struct BookDetailPlan:Sendable {
         let input=try text(response),engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
         var list=toc["chapterList"]!,reverse=false
         if list.hasPrefix("-"){reverse=true;list.removeFirst()}else if list.hasPrefix("+"){list.removeFirst()}
-        var nodes=try await engine.elements(list,in:input,baseURL:response.url,book:book.fields)
+        var nodes=try await engine.values(list,in:.string(input),baseURL:response.url,book:book.fields)
         guard nodes.count<=1000 else{throw SearchFailure.limit}
         if reverse{nodes.reverse()}
         var output:[ChapterRecord]=[]
         for item in nodes {
             try Task.checkCancellation()
-            guard item.utf8.count<=64*1024 else{throw SearchFailure.limit}
+            try await engine.validateValue(item,maxBytes:64*1024)
             func field(_ key:String)async throws->String {
                 guard let rule=toc[key] else{return ""}
                 return try await engine.strings(rule,in:item,baseURL:response.url,book:book.fields).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)

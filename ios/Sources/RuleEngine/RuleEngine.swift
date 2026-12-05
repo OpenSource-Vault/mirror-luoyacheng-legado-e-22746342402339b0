@@ -131,7 +131,7 @@ public struct RuleEngine: Sendable {
             try Task.checkCancellation()
             let stage=try OriginalLegacySelector.parse(part)
             if i==0 && !stage.children{
-                if stage.selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(stage.selector){
+                if (stage.selector.contains("[") || BoundedCSSAttributePath.needsAdvanced(stage.selector)),let xpath=try? BoundedCSSAttributePath.advancedPath(stage.selector){
                     if case .NodeSet(let selected)=document.xpath(xpath){nodes=stage.apply(Array(selected))}else{nodes=[]}
                 }else{nodes=stage.apply(Array(document.css(stage.selector)))}
             }
@@ -141,7 +141,7 @@ public struct RuleEngine: Sendable {
                         if case .NodeSet(let selected)=node.xpath("./*"){return stage.apply(Array(selected))}
                         return []
                     }
-                    if stage.selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(stage.selector,relative:true){
+                    if (stage.selector.contains("[") || BoundedCSSAttributePath.needsAdvanced(stage.selector)),let xpath=try? BoundedCSSAttributePath.advancedPath(stage.selector,relative:true){
                         if case .NodeSet(let selected)=node.xpath(xpath){return stage.apply(Array(selected))};return []
                     }
                     return stage.apply(Array(node.css(stage.selector)))
@@ -206,7 +206,7 @@ public struct RuleEngine: Sendable {
             if OriginalLegacySelector.needsLegacy(rule){return try legacyValues(rule,document:doc)}
             let (selector, field) = try CSSRule.parse(rule)
             let nodes = { 
-                if selector.contains("["),let xpath=try? BoundedCSSAttributePath.compile(selector){
+                if (selector.contains("[") || BoundedCSSAttributePath.needsAdvanced(selector)),let xpath=try? BoundedCSSAttributePath.advancedPath(selector){
                     if case .NodeSet(let selected)=doc.xpath(xpath){return Array(selected)}
                     return []
                 }

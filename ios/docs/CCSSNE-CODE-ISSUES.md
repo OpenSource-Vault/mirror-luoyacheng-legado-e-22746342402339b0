@@ -106,3 +106,11 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - C35：响应 headers 只读 Map 方法，数组 List get/size/isEmpty，Elements eachText/text/attr；未实现通用 Java 集合构造、变更、重载/字节数组完整语义。契约 JSON 增加固定方法清单（name-only，Android 未运行）。新增 3 项集成测试，待 CI；真实源 E2 差分未执行。E1 尚有平台/全出口审计阻塞，E2 仅隔离候选实现，不提前标阶段通过。
 
 补充候选静态复查：修复 DOM JSONValue Bool 取值使用模式匹配；新增 HTTPResponseTests.testRevocationCancelsRequestWaitingForHeaders，模拟未返回响应头时 revoke，要求3秒内拒绝、底层 URLProtocol.stopLoading 被调用。尚未执行，不能标记通过。
+
+## E2 跨规则候选 C36–C38
+
+- C36 OnlineRuleSession 新增 JSONValue 规则值通道，响应级 ScriptDOMArena 共享强文档引用；SearchPlan.parseOnline、BookDetailPlan.parseInfoOnline/parseTOCOnline 保留 HTML CSS/XPath 列表节点到字段与 JS，JSON/普通字符串仍走旧路径。QuickJS 在显式 preserveDOM 范围内返回随机节点标记，下一字段重绑定对象；普通 SourceScriptSession 默认仍在单次调用结束失效。新增 DetailExploreTests.testOnlineSearchAndTOCRetainParentAndSiblingContext 和 testOnlineScriptListResultKeepsDOMForFieldRules。静态同步 parse、RSS、漫画等尚未迁移；不宣称全引擎无重解析。
+- C37 受限 CSS 编译新增相邻/通用兄弟、first/last/only-child、正整数/odd/even nth-child、eq、单项 not、简单 has、有限 contains 和分组。全部编译为固定 XPath 语法；不开放任意 XPath 表达式。contains 仅 ASCII 大小写语义近似，复杂嵌套伪类、HTML5 和完整 Jsoup 差分仍缺。新增 ScriptIntegrationTests.testBoundedJsoupSiblingAndPseudoSelectors。
+- C38 静态选择器也计入响应阶段预算（10000 次暂定，20 秒），保留节点上限、输入与输出限制。待 CI；仅基础设施，无真实 E2E。
+
+C39 补充：同步搜索、详情、目录、RSS 自定义列表（含动态）、书评与回复列表使用同一 arena 的值接口；原生 XML/JSON 仍保留原有解析路径。静态 RuleEngine 高级 CSS 使用同一受限 XPath 编译。修正相邻兄弟条件；节点尺寸按真实片段校验而非 token 字节数；JSON.stringify 在用户 JS 内保持旧 HTML 表示，只在执行返回边界导出直接节点/数组句柄。新增 AdvancedRuleTests.testStaticBoundedSiblingAndPseudoFields。部分嵌套 JS 对象结果、完整 HTML5/CSS、所有规则阶段类型、通用集合和真实 Android 证据仍待完成；未执行 CI。E1 剩余旧网络接口审计和真机仍未关闭。

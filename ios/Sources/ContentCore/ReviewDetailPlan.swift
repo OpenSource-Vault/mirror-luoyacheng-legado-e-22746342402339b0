@@ -50,13 +50,13 @@ public struct ReviewDetailPlan:Sendable{
     }
     public func parse(_ response:SourceResponse)throws->[ReviewDetail]{
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
-        let text=try response.text(),engine=RuleEngine()
+        let text=try response.text(),engine=ScriptDOMArena()
         guard text.utf8.count<=512*1024 else{throw SearchFailure.limit}
-        let nodes=try engine.elements(rules["detailListRule"]!,in:text)
+        let nodes=try engine.values(rules["detailListRule"]!,in:.string(text),baseURL:response.url)
         guard nodes.count<=200 else{throw SearchFailure.limit}
-        func value(_ key:String,_ node:String,limit:Int)throws->String{
+        func value(_ key:String,_ node:JSONValue,limit:Int)throws->String{
             guard let rule=rules[key] else{return ""}
-            let raw=try engine.strings(rule,in:node).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+            let raw=try engine.readStrings(rule,in:node,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             guard raw.utf8.count<=limit else{throw SearchFailure.limit}
             return raw
         }
@@ -67,7 +67,7 @@ public struct ReviewDetailPlan:Sendable{
             guard !id.isEmpty,!content.isEmpty,seen.insert(id).inserted else{throw SearchFailure.invalidResponse}
             var replies:[ReviewReply]=[],replyIDs=Set<String>()
             if let rule=rules["replyListRule"]{
-                let rows=try engine.elements(rule,in:node)
+                let rows=try engine.values(rule,in:node,baseURL:response.url)
                 replyTotal+=rows.count;guard replyTotal<=500 else{throw SearchFailure.limit}
                 for row in rows{
                     let rid=try value("replyIdRule",row,limit:512),body=try value("replyContentRule",row,limit:8192)

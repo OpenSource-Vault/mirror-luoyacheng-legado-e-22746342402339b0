@@ -143,21 +143,21 @@ public struct SearchPlan:Sendable {
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let html=try response.text()
         guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
-        let engine=RuleEngine()
-        let nodes=try engine.elements(rules["bookList"]!,in:html)
+        let engine=ScriptDOMArena()
+        let nodes=try engine.values(rules["bookList"]!,in:.string(html),baseURL:response.url)
         guard nodes.count<=200 else { throw SearchFailure.limit }
         var results:[SearchHit]=[],seen=Set<String>()
         for item in nodes {
             try Task.checkCancellation()
-            guard item.utf8.count<=64*1024 else { throw SearchFailure.limit }
+            try engine.validateValue(item,maxBytes:64*1024)
             func field(_ name:String,limit:Int=2048)throws->String {
                 guard let rule=rules[name] else{return ""}
-                let value=try engine.strings(rule,in:item).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+                let value=try engine.readStrings(rule,in:item,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
                 return String(value.prefix(limit))
             }
             func address(_ name:String)throws->URL? {
                 guard let rule=rules[name],
-                      let value=try engine.strings(rule,in:item,baseURL:response.url,resolveURLs:true).first,
+                      let value=try engine.readStrings(rule,in:item,baseURL:response.url,resolveURLs:true).first,
                       value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else { return nil }
                 return url
             }
@@ -176,12 +176,12 @@ public struct SearchPlan:Sendable {
         let html=try response.text()
         guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
         let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
-        let nodes=try await engine.elements(rules["bookList"]!,in:html,baseURL:response.url,key:keyword,page:page)
+        let nodes=try await engine.values(rules["bookList"]!,in:.string(html),baseURL:response.url,key:keyword,page:page)
         guard nodes.count<=200 else { throw SearchFailure.limit }
         var results:[SearchHit]=[],seen=Set<String>()
         for item in nodes {
             try Task.checkCancellation()
-            guard item.utf8.count<=64*1024 else { throw SearchFailure.limit }
+            try await engine.validateValue(item,maxBytes:64*1024)
             func field(_ name:String,limit:Int=2048)async throws->String {
                 guard let rule=rules[name] else{return ""}
                 let value=try await engine.strings(rule,in:item,baseURL:response.url,key:keyword,page:page).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)

@@ -20,8 +20,9 @@ public struct SourceScriptContext: Sendable {
     public let rssArticle:[String:JSONValue]?
     public let fromBookInfo:Bool
     public let url:String?
-    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil) {
-        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url
+    public let preserveDOM:Bool
+    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil,preserveDOM:Bool=false) {
+        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url;self.preserveDOM=preserveDOM
     }
     public var bindings:[String:JSONValue] {
         // Expose a conservative set of metadata; never source login credentials,
@@ -36,7 +37,7 @@ public struct SourceScriptContext: Sendable {
                 "baseUrl":baseURL.map{.string($0.absoluteString)} ?? .null,"src":src,
                 "title":chapter?["title"] ?? .null,"nextChapterUrl":nextChapterURL.map{.string($0)} ?? .null,
                 "rssArticle":rssArticle.map{filtered($0,["title","link","origin","description"])} ?? .null,
-                "fromBookInfo":.bool(fromBookInfo),"url":url.map{.string($0)} ?? .null]
+                "fromBookInfo":.bool(fromBookInfo),"url":url.map{.string($0)} ?? .null,"__reader_preserve_dom":.bool(preserveDOM)]
     }
 }
 public struct ScriptVariables: Codable, Equatable, Sendable {
@@ -69,10 +70,10 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     private let context:SourceScriptContext
     private let downstream:(any ScriptUtilityProvider)?
     private let pure=JavaUtilityBridge()
-    private let dom=ScriptDOMArena()
+    private let dom:ScriptDOMArena
     private let now:@Sendable ()->Date
-    init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?,now:@escaping @Sendable ()->Date) {
-        self.variables=variables;self.context=context;self.downstream=downstream;self.now=now
+    init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?,now:@escaping @Sendable ()->Date,dom:ScriptDOMArena) {
+        self.variables=variables;self.context=context;self.downstream=downstream;self.now=now;self.dom=dom
     }
     var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete","__domParse","__domInvoke","__domSelectRule","__domReadRule"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
@@ -81,7 +82,14 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
         if ["__domParse","__domInvoke","__domSelectRule","__domReadRule"].contains(name){
             do{
-                let value=try dom.invoke(name,args:args,defaultHTML:(context.src == .null ? context.result:context.src).string,defaultBase:context.baseURL)
+                let input=context.src == .null ? context.result:context.src
+                let value:JSONValue
+                if name=="__domSelectRule",ScriptDOMArena.token(input) != nil,args.count==2,let rule=args[0].string,case .bool(let single)=args[1]{
+                    let nodes=try dom.values("@CSS:"+rule,in:input,baseURL:context.baseURL)
+                    value=single ? (nodes.first ?? .null):.array(nodes)
+                }else{
+                    value=try dom.invoke(name,args:args,defaultHTML:input.string,defaultBase:context.baseURL)
+                }
                 guard !control.isCancelled else{return ScriptEnvelope.fail("DOM_CANCELLED")}
                 return ScriptEnvelope.ok(value)
             }catch let error as RuleError{
@@ -158,14 +166,14 @@ public actor SourceScriptSession {
     private let now:@Sendable ()->Date
     public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
     public func snapshot()->ScriptVariables { variables }
-    public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
+    public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil,domArena:ScriptDOMArena?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
         active=true;defer{active=false}
         let persisted=try storage?.scriptState(sourceID:sourceID,expectedSource:expectedSource)
         let before:ScriptVariables
         if let persisted { before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload) }
         else { before=variables }
-        let bridge=VariableBridge(variables:before,context:context,downstream:additional,now:now)
+        let bridge=VariableBridge(variables:before,context:context,downstream:additional,now:now,dom:domArena ?? ScriptDOMArena())
         let trimmed=rule.trimmingCharacters(in:.whitespacesAndNewlines)
         let script:String
         if trimmed.lowercased().hasPrefix("@js:") { script=String(trimmed.dropFirst(4)) }

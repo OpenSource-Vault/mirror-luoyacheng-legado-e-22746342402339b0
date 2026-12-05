@@ -80,6 +80,12 @@ public enum BoundedOnlineSelector {
     }
     private static func validateCSS(_ selector:String)throws{
         guard !selector.isEmpty,selector.utf8.count<=256 else{throw RuleError.limitExceeded}
+        if selector.contains(":") || selector.contains("+") || selector.contains("~") || selector.contains(","){
+            let parts=try RuleSyntax.split(selector,tokens:[","]).parts
+            guard (1...8).contains(parts.count) else{throw RuleError.limitExceeded}
+            for part in parts{_ = try BoundedCSSAttributePath.compile(part.trimmingCharacters(in:.whitespacesAndNewlines),requireAttribute:false,advanced:true)}
+            return
+        }
         if selector.contains("[") || selector.contains("]"){
             _ = try BoundedCSSAttributePath.compile(selector)
             return

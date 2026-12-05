@@ -85,12 +85,12 @@ public struct ChapterReviewSummaryPlan:Sendable{
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let text=try response.text()
         guard text.utf8.count<=512*1024 else{throw SearchFailure.limit}
-        let engine=RuleEngine(),nodes=try engine.elements(list,in:text)
+        let engine=ScriptDOMArena(),nodes=try engine.values(list,in:.string(text),baseURL:response.url)
         guard nodes.count<=10000 else{throw SearchFailure.limit}
         var seen=Set<Int>(),result:[ReviewParagraphSummary]=[]
         for node in nodes{
             try Task.checkCancellation()
-            let indices=try engine.strings(indexRule,in:node),counts=try engine.strings(countRule,in:node)
+            let indices=try engine.readStrings(indexRule,in:node,baseURL:response.url),counts=try engine.readStrings(countRule,in:node,baseURL:response.url)
             guard indices.count==1,counts.count==1,let index=Int(indices[0].trimmingCharacters(in:.whitespacesAndNewlines)),
                   let count=Int(counts[0].trimmingCharacters(in:.whitespacesAndNewlines)),(0..<10000).contains(index),
                   (0...1000000).contains(count),seen.insert(index).inserted else{throw SearchFailure.invalidResponse}

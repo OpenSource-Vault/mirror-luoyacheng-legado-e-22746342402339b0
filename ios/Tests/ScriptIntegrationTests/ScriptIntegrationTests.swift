@@ -17,6 +17,12 @@ private actor Fixture:ScriptHTTPTransport {
 }
 final class ScriptIntegrationTests:XCTestCase {
     let base=URL(string:"https://example.test")!
+    func testBoundedJsoupSiblingAndPseudoSelectors()async throws{
+        let session=SourceScriptSession(sourceID:"dom")
+        let context=SourceScriptContext(result:.string("<ul><li class='skip'>A</li><li><b>Beta</b></li><li>gamma</li></ul>"))
+        let value=try await session.evaluate("var doc=Jsoup.parse(result);[doc.select('li:not(.skip)').size(),doc.select('li:has(b)').text(),doc.select('li:contains(BETA)').size(),doc.select('li:first-child + li').text(),doc.select('li:nth-child(3)').text(),doc.select('li:first-child ~ li').size()]",context:context)
+        XCTAssertEqual(value,.array([.integer(2),.string("Beta"),.integer(1),.string("Beta"),.string("gamma"),.integer(2)]))
+    }
     func testJsoupDocumentElementElementsChain()async throws{
         let session=SourceScriptSession(sourceID:"dom")
         let html="<main><div class='book' id='one'><a href='/book/1'>甲<b>乙</b></a><span>作者</span></div><div class='book'>第二本</div></main>"
@@ -39,7 +45,7 @@ final class ScriptIntegrationTests:XCTestCase {
         XCTAssertEqual(result,.array([.string("p"),.string("B"),.integer(2),.string("undefined")]))
         do{_=try await session.evaluate("saved.parent()",context:context);XCTFail("cross-evaluation handle")}catch{}
         do{_=try await session.evaluate("Jsoup.parse(result).remove()",context:context);XCTFail("unregistered method")}catch{}
-        do{_=try await session.evaluate("Jsoup.parse(result).select(':has(a)')",context:context);XCTFail("unsupported CSS")}catch{}
+        do{_=try await session.evaluate("Jsoup.parse(result).select(':unknown(a)')",context:context);XCTFail("unsupported CSS")}catch{}
     }
     func testReadOnlyResponseAndListMethods()async throws{
         let fixture=Fixture()

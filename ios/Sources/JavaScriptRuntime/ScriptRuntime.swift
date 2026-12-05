@@ -108,7 +108,7 @@ public actor ScriptRuntime {
         running=true
         defer { running=false }
         let bindingData=try JSONEncoder().encode(bindings)
-        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url"]
+        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url","__reader_preserve_dom"]
         guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
         if sharedScope{
@@ -225,10 +225,10 @@ public actor ScriptRuntime {
     (() => {
       const bindings=JSON.parse(globalThis.__reader_bindings);
       delete globalThis.__reader_bindings;
-      const names=['result','key','page','book','chapter','source','baseUrl','title','src','nextChapterUrl','rssArticle','fromBookInfo','url'];
+      const names=['result','key','page','book','chapter','source','baseUrl','title','src','nextChapterUrl','rssArticle','fromBookInfo','url','__reader_preserve_dom'];
       for (const name of names) {
         if (Object.prototype.hasOwnProperty.call(bindings,name))
-          Object.defineProperty(globalThis,name,{value:bindings[name],writable:true,configurable:true});
+          Object.defineProperty(globalThis,name,{value:(name==='result'||name==='src') && bindings.__reader_preserve_dom===true && typeof globalThis.__reader_dom_hydrate==='function' ? globalThis.__reader_dom_hydrate(bindings[name]):bindings[name],writable:true,configurable:true});
         else if (Object.prototype.hasOwnProperty.call(globalThis,name))
           delete globalThis[name];
       }
@@ -267,7 +267,8 @@ public actor ScriptRuntime {
       if (typeof result === "function" || typeof result === "symbol" ||
           typeof result === "bigint" || (result !== null && typeof result === "object" && typeof result.then === "function"))
         throw new TypeError("Unsupported script result");
-      const output = serialize(result);
+      const exported=globalThis.__reader_preserve_dom===true && typeof globalThis.__reader_dom_export==='function' ? globalThis.__reader_dom_export(result):result;
+      const output = serialize(exported);
       if (typeof output !== "string") throw new TypeError("Invalid result");
       return output;
     })()
@@ -327,6 +328,14 @@ public actor ScriptRuntime {
         return proxy;
     };
     if(hasDOM){
+        Object.defineProperty(globalThis,'__reader_dom_hydrate',{value:wrapDOM,writable:false,configurable:false});
+        const exportDOM=(value,depth=0)=>{
+            if(depth>32)throw new RangeError('DOM_RESULT_DEPTH');
+            if(value && typeof value==='object' && handles.has(value))return {__readerDOM:handles.get(value)};
+            if(Array.isArray(value))return value.map(x=>exportDOM(x,depth+1));
+            return value;
+        };
+        Object.defineProperty(globalThis,'__reader_dom_export',{value:exportDOM,writable:false,configurable:false});
         const Jsoup=Object.freeze({parse:(...args)=>wrapDOM(call('__domParse',args))});
         Object.defineProperty(globalThis,'org',{value:Object.freeze({jsoup:Object.freeze({Jsoup})}),writable:false,configurable:false});
         Object.defineProperty(globalThis,'Jsoup',{value:Jsoup,writable:false,configurable:false});
@@ -335,8 +344,9 @@ public actor ScriptRuntime {
         message:()=>r.message,headers:()=>mapView(r.headers),header:k=>r.headers[String(k).toLowerCase()] ?? null,
         isSuccessful:()=>r.code>=200&&r.code<300});
     for (const name of [...new Set([...names,...extra])].filter(x=>!x.startsWith('__dom'))) Object.defineProperty(tools, name, {value:(...args)=>{
-        if(hasDOM && (name==='getString'||name==='getStringList') && args[1] && handles.has(args[1])){
-            return wrapDOM(call('__domReadRule',[handles.get(args[1]),args[0],name==='getString',args[2]===true]));
+        if(hasDOM && (name==='getString'||name==='getStringList')){
+            const node=args[1] && handles.has(args[1]) ? args[1]:((args.length===1||args[1]===null||typeof args[1]==='boolean') && typeof src!=='undefined' && src && handles.has(src) ? src:null);
+            if(node)return wrapDOM(call('__domReadRule',[handles.get(node),args[0],name==='getString',args[2]===true]));
         }
         // Existing JSON and legacy selector results keep their original shape.
         // Simple explicit CSS node selection may return live DOM handles.

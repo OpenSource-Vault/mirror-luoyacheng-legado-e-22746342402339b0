@@ -22,6 +22,31 @@ final class DetailExploreTests:XCTestCase {
     func response(_ url:URL,_ body:String)->SourceResponse {
         SourceResponse(data:Data(body.utf8),url:url,status:200,contentType:"application/json",charset:nil)
     }
+    func testOnlineSearchAndTOCRetainParentAndSiblingContext()async throws{
+        let src=try source([
+            "ruleSearch":["bookList":"@CSS:div.book > a","name":"@js:result.parent().selectFirst('span').text()","bookUrl":"@js:result.attr('href')"],
+            "ruleBookInfo":["init":"@CSS:main > h1","name":"@js:result.parent().selectFirst('h1').text()","tocUrl":"@js:result.nextElementSibling().attr('href')"],
+            "ruleToc":["chapterList":"@CSS:li > a","chapterName":"@js:result.nextElementSibling().text()","chapterUrl":"@js:result.attr('href')"]
+        ])
+        let grant=try permission(src).grantingScript(true)
+        let search=try SearchPlan(source:src,keyword:"fixture",permission:grant)
+        let hits=try await search.parseOnline(response(search.request.url,"<div class='book'><a href='/book'>open</a><span>Book title</span></div>"))
+        let hit=try XCTUnwrap(hits.first)
+        XCTAssertEqual(hit.name,"Book title")
+        let plan=try BookDetailPlan(source:src,hit:hit,permission:grant)
+        let book=try await plan.parseInfoOnline(response(plan.request.url,"<main><h1>Detail</h1><a href='/toc'>TOC</a></main>"))
+        XCTAssertEqual(book.title,"Detail")
+        let request=try plan.tocRequest(book)
+        let chapters=try await plan.parseTOCOnline(response(request.url,"<ul><li><a href='/one'>link</a><span>Chapter one</span></li><li><a href='/two'>link</a><span>Chapter two</span></li></ul>"),book:book)
+        XCTAssertEqual(chapters.map(\.title),["Chapter one","Chapter two"])
+    }
+    func testOnlineScriptListResultKeepsDOMForFieldRules()async throws{
+        let src=try source(["ruleSearch":["bookList":"@js:Jsoup.parse(result).select('div.book > a')","name":"@js:result.parent().selectFirst('span').text()","bookUrl":"@js:result.attr('href')"]])
+        let grant=try permission(src).grantingScript(true)
+        let plan=try SearchPlan(source:src,keyword:"fixture",permission:grant)
+        let hits=try await plan.parseOnline(response(plan.request.url,"<div class='book'><a href='/book'>open</a><span>Book title</span></div>"))
+        XCTAssertEqual(hits.map(\.name),["Book title"])
+    }
     func testExploreStaticFormats()throws{
         let source=try source()
         let categories=try ExploreCategory.categories(source)

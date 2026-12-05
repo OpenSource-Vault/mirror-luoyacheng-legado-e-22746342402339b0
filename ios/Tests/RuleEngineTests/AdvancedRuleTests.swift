@@ -15,6 +15,14 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$['a]b']", in: json), ["ok"])
         XCTAssertThrowsError(try engine.strings("$.books[::0]", in: json))
     }
+    func testStaticBoundedSiblingAndPseudoFields()throws{
+        let engine=RuleEngine()
+        let html="<ul><li class='skip'>A</li><li><b>Beta</b></li><li>gamma</li></ul>"
+        XCTAssertEqual(try engine.strings("@CSS:li:first-child + li@text",in:html),["Beta"])
+        XCTAssertEqual(try engine.strings("@CSS:li:has(b)@text",in:html),["Beta"])
+        XCTAssertEqual(try engine.strings("@CSS:li:not(.skip)@text",in:html),["Beta","gamma"])
+        XCTAssertEqual(try engine.strings("@CSS:li:nth-child(3)@text",in:html),["gamma"])
+    }
     func testBoundedCSSAttributePredicates()throws{
         let html="<div data-kind='book'><a data-id='42' href='/42'>甲</a><a href='/43'>乙</a></div><div data-kind='other'><a href='/44'>丙</a></div>"
         let rule="@CSS:div[data-kind='book'] a[data-id]@href"

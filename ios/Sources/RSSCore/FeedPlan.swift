@@ -55,18 +55,18 @@ public struct FeedPlan:Sendable{
         guard !upper.contains("<!DOCTYPE"),!upper.contains("<!ENTITY") else{throw SearchFailure.unsupported}
         var entries:[RawEntry]=[],next:String?
         if let list=rules["ruleArticles"]{
-            let engine=RuleEngine()
+            let engine=ScriptDOMArena()
             let reversed=list.hasPrefix("-")
             let selector=(reversed || list.hasPrefix("+")) ? String(list.dropFirst()):list
-            let rawNodes=try engine.elements(selector,in:text)
+            let rawNodes=try engine.values(selector,in:.string(text),baseURL:response.url)
             let nodes=reversed ? Array(rawNodes.reversed()):rawNodes
             guard nodes.count<=200 else{throw SearchFailure.limit}
             for node in nodes{
                 try Task.checkCancellation()
-                guard node.utf8.count<=128*1024 else{throw SearchFailure.limit}
+                try engine.validateValue(node,maxBytes:128*1024)
                 func field(_ key:String)throws->String{
                     guard let rule=rules[key] else{return ""}
-                    return try engine.strings(rule,in:node).joined(separator:"\n")
+                    return try engine.readStrings(rule,in:node,baseURL:response.url).joined(separator:"\n")
                 }
                 entries.append(RawEntry(title:try field("ruleTitle"),body:try field("ruleDescription"),link:try field("ruleLink"),date:try field("rulePubDate"),image:try field("ruleImage")))
             }
@@ -121,13 +121,13 @@ public struct FeedPlan:Sendable{
         let session=OnlineRuleSession(source:source,permission:permission)
         let reverse=list.hasPrefix("-")
         let selected=(reverse || list.hasPrefix("+")) ? String(list.dropFirst()):list
-        let rawNodes=try await session.elements(selected,in:text,baseURL:response.url,page:page)
+        let rawNodes=try await session.values(selected,in:.string(text),baseURL:response.url,page:page)
         let nodes=reverse ? Array(rawNodes.reversed()):rawNodes
         guard nodes.count<=200 else{throw SearchFailure.limit}
         var entries:[RawEntry]=[]
         for node in nodes{
             try Task.checkCancellation()
-            guard node.utf8.count<=128*1024 else{throw SearchFailure.limit}
+            try await session.validateValue(node,maxBytes:128*1024)
             func field(_ key:String)async throws->String{
                 guard let rule=rules[key] else{return ""}
                 return try await session.strings(rule,in:node,baseURL:response.url,page:page).joined(separator:"\n")
