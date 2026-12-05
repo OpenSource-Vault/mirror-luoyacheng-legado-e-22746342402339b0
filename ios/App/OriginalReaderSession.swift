@@ -12,6 +12,7 @@ import ContentCore
     @State private var source:SourceDocument?
     @State private var index:Int
     @State private var resume:Bool
+    @State private var generation=UUID()
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     let repository:SourceRepository
@@ -21,7 +22,7 @@ import ContentCore
     }
     var body:some View{
         ChapterReaderView(book:book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume,onSwitched:{new,items,newSource in
-            book=new;chapters=items;source=newSource;index=new.chapterIndex;resume=true
-        }).id(book.id)
+            book=new;chapters=items;source=newSource;index=new.chapterIndex;resume=true;generation=UUID()
+        },onRechapter:{new,items in book=new;chapters=items;index=new.chapterIndex;resume=true;generation=UUID()}).id(generation)
     }
 }

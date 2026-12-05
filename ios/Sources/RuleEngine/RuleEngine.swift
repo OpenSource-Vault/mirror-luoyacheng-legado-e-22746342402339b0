@@ -122,6 +122,39 @@ public struct RuleEngine: Sendable {
         }
         return []
     }
+    private func legacyValues(_ rule:String,document:any Kanna.XMLDocument)throws->[String]{
+        let parts=try RuleSyntax.split(rule,tokens:["@"]).parts
+        guard parts.count>=2,parts.count<=8,let field=parts.last,!field.isEmpty else{throw RuleError.malformed("选择器链")}
+        var nodes=Array(document.css("body"))
+        if nodes.isEmpty{nodes=Array(document.css("*")).prefix(1).map{$0}}
+        for (i,part) in parts.dropLast().enumerated(){
+            try Task.checkCancellation()
+            let stage=try OriginalLegacySelector.parse(part)
+            if i==0 && !stage.children{nodes=stage.apply(Array(document.css(stage.selector)))}
+            else{
+                nodes=nodes.flatMap{node in
+                    if stage.children{
+                        if case .NodeSet(let selected)=node.xpath("./*"){return stage.apply(Array(selected))}
+                        return []
+                    }
+                    return stage.apply(Array(node.css(stage.selector)))
+                }
+            }
+            guard nodes.count<=10000 else{throw RuleError.limitExceeded}
+        }
+        var seen=Set<String>()
+        return nodes.compactMap{node in
+            switch field{
+            case "text":return node.text?.split(whereSeparator:\.isWhitespace).joined(separator:" ")
+            case "html":return node.innerHTML
+            case "outerHtml","all":return node.toHTML
+            case "ownText","textNodes":
+                if case .NodeSet(let children)=node.xpath("text()"){return children.compactMap{$0.text?.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}.joined(separator:field=="ownText" ? " ":"\n")}
+                return nil
+            default:guard let value=node[field],!value.isEmpty,seen.insert(value).inserted else{return nil};return value
+            }
+        }.filter{!$0.isEmpty}
+    }
     private func identify(_ text: String, mode: RuleMode, input: String) -> (RuleMode, String) {
         for (prefix, value) in [("@css:", RuleMode.css),("@xpath:", .xpath),("@json:", .jsonPath),("@regex:", .regex)] where text.lowercased().hasPrefix(prefix) {
             return (value, String(text.dropFirst(prefix.count)))
@@ -161,6 +194,7 @@ public struct RuleEngine: Sendable {
                 case .none: return []
                 }
             }
+            if OriginalLegacySelector.needsLegacy(rule){return try legacyValues(rule,document:doc)}
             let (selector, field) = try CSSRule.parse(rule)
             let nodes = doc.css(selector)
             return nodes.compactMap { node in

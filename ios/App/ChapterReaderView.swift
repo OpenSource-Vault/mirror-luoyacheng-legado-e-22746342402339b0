@@ -11,6 +11,7 @@ import TypographyCore
 import StorageCore
 import CryptoKit
 import CoreText
+import LocalBookCore
 
 @MainActor struct ChapterReaderView:View {
     let book:LibraryRecord
@@ -22,6 +23,8 @@ import CoreText
     let repository:SourceRepository
     var resume:Bool=false
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    var onRechapter:((LibraryRecord,[ChapterRecord])->Void)?=nil
+    @State private var rechapterSheet=false
     @State private var switchSheet=false
     @State private var switchSources:[SourceDocument]=[]
     @State private var editingContent=false
@@ -154,7 +157,9 @@ import CoreText
                 ToolbarItem(placement:.topBarTrailing){Button{refresh=true;confirming=true}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
                 ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)}
             }
+            if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark")}.disabled(onRechapter==nil || work != nil)}}
             ToolbarItem(placement:.topBarTrailing){Menu{
+            if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil);Button("设置编码"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
             Button("添加书签"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
             Button("编辑正文"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
             Menu("本书翻页动画"){ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button(value.title){preferences.layout.animation=value}}}
@@ -170,6 +175,7 @@ import CoreText
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
+        .sheet(isPresented:$rechapterSheet){if let currentBook{OriginalTXTRechapterView(book:currentBook,repository:repository){new,items in rechapterSheet=false;onRechapter?(new,items)}}}
         .sheet(isPresented:$switchSheet){if let currentBook{NavigationStack{BookSearchView(records:switchSources,repository:repository,transport:transport,switchFrom:currentBook,onSwitched:{new,items,nextSource in switchSheet=false;onSwitched?(new,items,nextSource)})}}}
         .sheet(isPresented:$editingContent){if let content{OriginalChapterEditView(title:currentBook?.chapterEdits[chapter?.url ?? ""]?.title ?? originalContent?.title ?? content.title,text:currentBook?.chapterEdits[chapter?.url ?? ""]?.text ?? originalContent?.text ?? content.text,hasEdit:currentBook?.chapterEdits[chapter?.url ?? ""] != nil){edit in saveChapterEdit(edit)}}}
         .sheet(isPresented:$lookupSheet){OriginalDictionaryLookupView(word:lookupWord)}
@@ -494,6 +500,14 @@ import CoreText
         rule.scope=book.title
         if rule.valid{cleanup.rules.append(rule);replaceEnabled=true}
         inlineSelection=false
+    }
+    private func prepareRechapter(){
+        guard work==nil,onRechapter != nil else{return}
+        autoReading=false;inlineSelection=false
+        Task{@MainActor in
+            if let saveTask{_ = await saveTask.value}
+            do{currentBook=try await repository.libraryBook(id:book.id);rechapterSheet=currentBook != nil}catch{message=error.localizedDescription}
+        }
     }
     private func prepareSwitch(){
         guard work==nil,onSwitched != nil else{return}

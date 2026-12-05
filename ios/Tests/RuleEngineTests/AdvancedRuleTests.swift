@@ -56,6 +56,16 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.regexGroups(#":(\w+):(\d+)"#, in: "a:12 b:34"), [["a:12","a","12"],["b:34","b","34"]])
         XCTAssertEqual(try engine.regexGroups(#":<b>.*?</b>&&<b>(.*?)</b>"#, in: "<b>x</b> noise <b>y</b>"), [["<b>x</b>","x"],["<b>y</b>","y"]])
     }
+    func testOriginalLegacyIndexGrammar()throws{
+        let html="<ul><li>A</li><li>B</li><li>C</li><li>D</li></ul>"
+        XCTAssertEqual(try engine.strings("tag.li.-1@text",in:html),["D"])
+        XCTAssertEqual(try engine.strings("tag.li!0:2@text",in:html),["B","D"])
+        XCTAssertEqual(try engine.strings("tag.li[-1:0]@text",in:html),["D","C","B","A"])
+        XCTAssertEqual(try engine.strings("tag.ul@children[0:3:2]@text",in:html),["A","C"])
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("tag.li[-1:0]@text",list:false))
+        XCTAssertEqual(try engine.elements("tag.li[!0,2]",in:html).count,2)
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("tag.li[0:3:0]@text",list:false))
+    }
     func testElementContext() throws {
         let html = "<ul><li><a href='/1'>A</a></li><li><a href='/2'>B</a></li></ul>"
         let fragments = try engine.elements("@CSS:li", in: html)

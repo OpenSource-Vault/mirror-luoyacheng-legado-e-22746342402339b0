@@ -88,6 +88,23 @@ final class TXTTests:XCTestCase{
         try reopened.removeBook(id:value.book.id)
         XCTAssertNil(try reopened.localChapterText(bookID:value.book.id,url:value.chapters[0].url))
     }
+    func testRechapterRetainsOriginalAndPosition()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let data=Data("第一章\n正文\n第二章\n结束".utf8)
+        let old=try TXTImporter.prepare(data:data,title:"书"),new=try TXTImporter.prepare(data:data,title:"书",mode:.fixed)
+        try store.addBookWithChapters(old.book,chapters:old.chapters,localBodies:old.bodies,originalTXT:data)
+        let target=old.chapters[1],body=old.bodies[target.url]!
+        let position=ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:2,contentDigest:BackupFormat.digest(Data(body.utf8)))
+        let updated=try store.updateReading(expected:old.book,position:position,bookmark:.add(ReadingBookmark(position:position)))
+        let result=try store.rechapterTXT(expected:updated,chapters:new.chapters,bodies:new.bodies,encoding:new.encoding.rawValue)
+        XCTAssertEqual(try store.originalTXT(bookID:old.book.id),data)
+        XCTAssertEqual(try store.chapters(bookID:old.book.id),new.chapters)
+        XCTAssertEqual(result.readingBookmarks.count,1)
+        XCTAssertEqual(result.characterOffset,old.bodies[old.chapters[0].url]!.utf16.count+2)
+        XCTAssertThrowsError(try store.rechapterTXT(expected:updated,chapters:old.chapters,bodies:old.bodies,encoding:old.encoding.rawValue))
+    }
     func testInvalidBodiesRollBack()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

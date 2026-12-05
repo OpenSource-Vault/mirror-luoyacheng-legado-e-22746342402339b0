@@ -377,6 +377,86 @@ extension SQLiteSourceStore {
             return data
         }}
     }
+    public func rechapterTXT(expected:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],encoding:String)throws->LibraryRecord{
+        guard expected.isLocalText,!chapters.isEmpty,chapters.count<=4096,
+              ["utf8","utf16LE","utf16BE","gb18030","big5"].contains(encoding),
+              chapters.enumerated().allSatisfy({$0.offset==$0.element.index && $0.element.bookURL==expected.id && validKey($0.element.url)}),
+              Set(chapters.map(\.url)).count==chapters.count,Set(bodies.keys)==Set(chapters.map(\.url)),
+              bodies.values.allSatisfy({!$0.isEmpty && $0.utf8.count<=128*1024}),bodies.values.reduce(0,{$0+$1.utf8.count})<=32*1024*1024,
+              expected.chapterEdits.isEmpty else{throw StorageError("无效目录，或存在正文修改；请先恢复原文")}
+        guard try originalTXT(bookID:expected.id) != nil else{throw StorageError("原始 TXT 不存在")}
+        return try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,expected.id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard current==expected else{throw ReadingStateError.conflict}
+            let old=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=? ORDER BY ordinal"){stmt in
+                try bindText(db,stmt,1,expected.id);return try readRecords(db,stmt,as:ChapterRecord.self)
+            }
+            var oldBodies:[String:String]=[:]
+            for chapter in old{
+                try Task.checkCancellation()
+                let body=try statement(db,"SELECT payload FROM local_chapter_text WHERE book_id=? AND url=?"){stmt in
+                    try bindText(db,stmt,1,expected.id);try bindText(db,stmt,2,chapter.url);return try readRecords(db,stmt,as:String.self).first
+                }
+                guard let body else{throw ReadingStateError.conflict};oldBodies[chapter.url]=body
+            }
+            let oldText=old.compactMap{oldBodies[$0.url]}.joined(),newText=chapters.compactMap{bodies[$0.url]}.joined()
+            let unchanged=oldText.utf16.elementsEqual(newText.utf16)
+            // Changed encoding may change every character. Do not silently relocate annotations.
+            guard unchanged || (expected.readingBookmarks.isEmpty && expected.readingAnnotations.isEmpty) else{throw StorageError("编码改变正文，无法安全迁移书签或摘录")}
+            var priorOffsets:[String:Int]=[:],offset=0
+            for chapter in old{priorOffsets[chapter.url]=offset;offset+=(oldBodies[chapter.url] ?? "").utf16.count}
+            var nextOffsets:[Int]=[];offset=0
+            for chapter in chapters{nextOffsets.append(offset);offset+=(bodies[chapter.url] ?? "").utf16.count}
+            func map(_ position:ReadingPosition,length:Int=0,quote:String?=nil)throws->ReadingPosition{
+                guard unchanged,let oldOffset=priorOffsets[position.chapterURL],let oldBody=oldBodies[position.chapterURL],
+                    position.offset<=oldBody.utf16.count,(position.contentDigest.map{$0==BackupFormat.digest(Data(oldBody.utf8))} ?? (length==0)) else{throw StorageError("正文位置无法验证；保留原目录")}
+                let absolute=min(max(0,offset-1),oldOffset+position.offset)
+                guard let index=nextOffsets.lastIndex(where:{$0<=absolute}),let body=bodies[chapters[index].url] else{throw ReadingStateError.conflict}
+                let ns=body as NSString,local=absolute-nextOffsets[index]
+                guard local<ns.length,length<=ns.length-local else{throw StorageError("摘录跨越新章节边界；保留原目录")}
+                if let quote,ns.substring(with:NSRange(location:local,length:length)) != quote{throw ReadingStateError.conflict}
+                return ReadingPosition(chapterURL:chapters[index].url,chapterIndex:chapters[index].index,chapterTitle:chapters[index].title,offset:ns.rangeOfComposedCharacterSequence(at:local).location,contentDigest:BackupFormat.digest(Data(body.utf8)))
+            }
+            let marks=try expected.readingBookmarks.map{item in ReadingBookmark(id:item.id,position:try map(item.position),note:item.note,created:item.created)}
+            let notes=try expected.readingAnnotations.map{item in ReadingAnnotation(id:item.id,position:try map(item.position,length:item.length,quote:item.quote),length:item.length,quote:item.quote,note:item.note,created:item.created)}
+            var fields=expected.fields
+            fields["readerTXTEncoding"] = .string(encoding);fields["totalChapterNum"] = .integer(Int64(chapters.count))
+            fields["readerBookmarks"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(marks))
+            fields["readerAnnotations"]=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode(notes))
+            let first=chapters[0]
+            var pos=ReadingPosition(chapterURL:first.url,chapterIndex:first.index,chapterTitle:first.title,offset:0,contentDigest:BackupFormat.digest(Data(bodies[first.url]!.utf8)))
+            if unchanged,let previous=expected.readingPosition{
+                // Reading progress may reflect a transformed display; do not guess a text offset.
+                pos=(try? map(previous)) ?? pos
+            }
+            let updated=try LibraryRecord(fields:fields).updatingReading(position:pos)
+            guard updated.validAnnotations else{throw ReadingStateError.invalid}
+            try statement(db,"DELETE FROM library_chapters WHERE book_id=?"){stmt in
+                try bindText(db,stmt,1,expected.id);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+            }
+            try statement(db,"INSERT INTO library_chapters(book_id,url,ordinal,payload) VALUES(?,?,?,?)"){stmt in
+                for chapter in chapters{
+                    try Task.checkCancellation();try bindText(db,stmt,1,expected.id);try bindText(db,stmt,2,chapter.url)
+                    guard sqlite3_bind_int64(stmt,3,Int64(chapter.index))==SQLITE_OK else{throw failure(db)}
+                    try bindRecord(db,stmt,4,chapter)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else{throw failure(db)}
+                }
+            }
+            try statement(db,"INSERT INTO local_chapter_text(book_id,url,payload) VALUES(?,?,?)"){stmt in
+                for chapter in chapters{
+                    try Task.checkCancellation();try bindText(db,stmt,1,expected.id);try bindText(db,stmt,2,chapter.url);try bindRecord(db,stmt,3,bodies[chapter.url]!)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else{throw failure(db)}
+                }
+            }
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,expected.id)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+            return updated
+        }}
+    }
     public func originalTXT(bookID:String)throws->Data?{
         try withDatabase{db in try statement(db,"SELECT payload FROM local_original_txt WHERE book_id=?"){stmt in
             try bindText(db,stmt,1,bookID)
@@ -910,6 +990,7 @@ public actor SourceRepository {
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB,originalTXT:originalTXT)}
     public func originalEPUB(bookID:String)throws->Data?{try store.originalEPUB(bookID:bookID)}
+    public func rechapterTXT(expected:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],encoding:String)throws->LibraryRecord{try store.rechapterTXT(expected:expected,chapters:chapters,bodies:bodies,encoding:encoding)}
     public func originalTXT(bookID:String)throws->Data?{try store.originalTXT(bookID:bookID)}
     public func localAsset(bookID:String,id:String)throws->Data?{try store.localAsset(bookID:bookID,id:id)}
     public func localChapterText(bookID:String,url:String)throws->String?{try store.localChapterText(bookID:bookID,url:url)}
