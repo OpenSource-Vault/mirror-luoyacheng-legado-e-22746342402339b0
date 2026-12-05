@@ -2,7 +2,7 @@
 
 Legado-E（阅读 Sigma）的 Swift 原生移植候选版，面向 iPhone 和 iPad。
 
-**当前源码版本：1.0.0 RC.1。** 候选发行开发线，不代表 Android 原版功能完全等价或已通过真机验证。是否已有可下载 IPA，以实际 Releases 和构建记录为准。
+**当前源码版本：1.0.0 RC.2（候选构建）。** 候选发行开发线，不代表 Android 原版功能完全等价或已通过真机验证。是否已有可下载 IPA，以实际 Releases 和构建记录为准。
 
 [候选发行](../../releases) · [CI 构建](../../actions/workflows/ios-ci.yml) · [使用指南](ios/docs/USER-GUIDE.md) · [已知限制](ios/docs/FEATURE-PARITY.md) · [发行门禁](ios/docs/RELEASE-GATES.md)
 
@@ -34,7 +34,7 @@ macOS 安装 Xcode 和 XcodeGen：
     ./scripts/generate-project.sh
     open Reader.xcodeproj
 
-RC.1 已完成预发行；阶段 A 起改为手动阶段 CI（Swift 测试、模拟器及可选 ARM64），不自动发行。新版本独立执行发行门禁。
+RC.1 已完成预发行；RC.2 在 F 自动化门禁通过后发布独立未签名候选包（不能直接安装）。正式稳定版仍需真机与完整兼容验收。详见 [F 状态](ios/docs/STAGE-F-STATUS.md) 和 [延期功能](ios/docs/DEFERRED-PARITY.md)。
 
 ## 开发与许可
 
@@ -46,4 +46,4 @@ RC.1 已完成预发行；阶段 A 起改为手动阶段 CI（Swift 测试、模
 
 ## 全功能移植 A–F
 
-目标以 LegadoTeam/legado 为完整功能权威，当前 A 阶段工程准备，下一步 B。详见 [开发规范](ios/docs/DEVELOPMENT-RULES.md)、[路线图](ios/docs/ROADMAP.md)、[上游基准](ios/docs/UPSTREAM-BASELINE.md)、[源码索引](ios/docs/UPSTREAM-INVENTORY.md)、[契约索引](ios/docs/UPSTREAM-CONTRACTS.md)、[功能矩阵](ios/docs/FEATURE-PARITY.md)、[UI规范](ios/docs/UI-DESIGN.md)、[测试计划](ios/docs/TEST-PLAN.md)、[兼容性](ios/docs/COMPATIBILITY.md)、[开发日志](ios/docs/DEVELOPMENT-LOG.md)。
+目标以 LegadoTeam/legado 为完整功能权威，当前 F 入口候选，尚未等效功能延期至 F 后。详见 [开发规范](ios/docs/DEVELOPMENT-RULES.md)、[路线图](ios/docs/ROADMAP.md)、[上游基准](ios/docs/UPSTREAM-BASELINE.md)、[源码索引](ios/docs/UPSTREAM-INVENTORY.md)、[契约索引](ios/docs/UPSTREAM-CONTRACTS.md)、[功能矩阵](ios/docs/FEATURE-PARITY.md)、[UI规范](ios/docs/UI-DESIGN.md)、[测试计划](ios/docs/TEST-PLAN.md)、[兼容性](ios/docs/COMPATIBILITY.md)、[开发日志](ios/docs/DEVELOPMENT-LOG.md)。

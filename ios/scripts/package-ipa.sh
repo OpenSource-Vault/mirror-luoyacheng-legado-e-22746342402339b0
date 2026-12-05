@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$1"
+channel="${2:-rc.1}"
+build="${3:-25}"
+[[ "$channel" =~ ^rc\.[1-9][0-9]*$ && "$build" =~ ^[1-9][0-9]*$ ]]
 out="$PWD/dist"
 [[ -d "$app" && -f "$app/Info.plist" ]]
 mkdir -p "$out"
@@ -15,9 +18,9 @@ mkdir -p "$stage/Payload"
 ditto "$app" "$stage/Payload/Reader.app"
 rm -rf "$stage/Payload/Reader.app/_CodeSignature"
 rm -f "$stage/Payload/Reader.app/embedded.mobileprovision"
-ipa="$out/Reader-iOS-1.0.0-rc.1-unsigned.ipa"
+ipa="$out/Reader-iOS-1.0.0-${channel}-unsigned.ipa"
 [[ ! -e "$ipa" ]]
 (cd "$stage" && zip -qry "$ipa" Payload)
 unzip -tq "$ipa"
-python3 scripts/verify-ipa.py "$ipa"
+python3 scripts/verify-ipa.py "$ipa" "$channel" "$build"
 (cd "$out" && shasum -a 256 "$(basename "$ipa")" > SHA256SUMS.txt)

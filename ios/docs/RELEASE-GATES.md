@@ -14,3 +14,6 @@ Swift 全量测试 → XcodeGen → unsigned simulator build → Release iphoneo
 ## A 阶段起
 
 上述 RC.1 门禁仅历史记录，已完成发行且冻结。新 ios-ci.yml 手动触发，普通 push/PR 不运行，权限只读，无 publish job，不产生 IPA。旧打包/校验脚本固定 RC.1，保留但新 workflow 不调用。后续明确版本交付时集中更新项目版本、打包/校验/发行脚本；绑定验证提交、SHA256、拒绝覆盖标签、显式发布，正式版需完整矩阵及真机验收。
+
+## F · RC.2 候选门禁（当前）
+用户授权延期原版功能至 F 后。CI #79：277/277 tests；模拟器失败、ARM64 跳过，已修复多变量 @State 声明。本批入口须同提交全量测试、XcodeGen、模拟器和 ARM64 成功，再做 IPA、SHA256、许可、证据、独立预发行。失败不打包不发行。未签名、未真机、不覆盖 RC.1，不宣称稳定或完整等效。详见 DEFERRED-PARITY 与 STAGE-F-STATUS。

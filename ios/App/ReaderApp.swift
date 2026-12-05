@@ -161,7 +161,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private var versionLabel:String{
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0.0"
-        let channel=Bundle.main.object(forInfoDictionaryKey:"ReaderReleaseChannel") as? String ?? "rc.1"
+        let channel=Bundle.main.object(forInfoDictionaryKey:"ReaderReleaseChannel") as? String ?? "rc.2"
         return version+"-"+channel
     }
     private func load()async{

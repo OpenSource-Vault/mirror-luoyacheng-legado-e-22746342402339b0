@@ -50,7 +50,9 @@ private struct ReaderSettingsArchive:Codable,Equatable{
     @State private var document:ReaderSettingsFile?
     @State private var pending:ReaderSettingsArchive?
     @State private var expected:ReaderSettingsArchive?
-    @State private var exporting=false,importing=false,confirm=false
+    @State private var exporting=false
+    @State private var importing=false
+    @State private var confirm=false
     @State private var message=""
     var body:some View{
         Form{

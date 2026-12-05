@@ -25,6 +25,8 @@ jobs:
     if: github.ref == 'refs/heads/legado-E-iOS'
     runs-on: macos-15
     timeout-minutes: 45
+    outputs:
+      stage: ${{ steps.options.outputs.stage }}
     defaults:
       run:
         working-directory: ios
@@ -67,6 +69,27 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
+      - name: F entry gate and package candidate
+        if: steps.options.outputs.stage == 'F'
+        env:
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release-audit.py
+          bash scripts/package-ipa.sh "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app" rc.2 26
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          git -C .. archive --format=zip --output="$PWD/dist/LICENSES.zip" HEAD LICENSE ios/docs/licenses ios/Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt
+          cp docs/RC2-RELEASE-NOTES.md dist/RELEASE-NOTES.md
+          python3 scripts/release-audit.py --evidence
+      - name: Upload verified F candidate
+        if: steps.options.outputs.stage == 'F'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-rc2-${{ github.sha }}
+          path: ios/dist/
+          if-no-files-found: error
+          retention-days: 30
       - name: Retain CI logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -75,3 +98,37 @@ jobs:
           path: ios/*.log
           if-no-files-found: ignore
           retention-days: 7
+  publish-candidate:
+    needs: build
+    if: needs.build.result == 'success' && needs.build.outputs.stage == 'F'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: reader-rc2-${{ github.sha }}
+          path: dist
+      - name: Verify evidence and publish distinct prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_SHA: ${{ github.sha }}
+          BUILD_RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, os
+          with open("BUILD-INFO.json") as f:
+              evidence = json.load(f)
+          assert evidence["commit"] == os.environ["BUILD_SHA"]
+          assert evidence["run"] == os.environ["BUILD_RUN"]
+          assert evidence["tests"] >= 277
+          assert evidence["simulator_build"] and evidence["arm64_build"]
+          assert evidence["device_installation"] == "not-tested"
+          PY
+          tag=ios-v1.0.0-rc.2
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$BUILD_SHA"
+          gh release create "$tag" --verify-tag --prerelease --title "阅读 iOS 1.0.0 RC.2（未签名候选版）" --notes-file RELEASE-NOTES.md Reader-iOS-1.0.0-rc.2-unsigned.ipa SHA256SUMS.txt BUILD-INFO.json LICENSES.zip
