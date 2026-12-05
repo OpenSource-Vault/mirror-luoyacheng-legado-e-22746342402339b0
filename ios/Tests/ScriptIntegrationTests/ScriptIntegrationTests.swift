@@ -76,6 +76,15 @@ final class ScriptIntegrationTests:XCTestCase {
         XCTAssertEqual(result,.string("hello"))
         do{_ = try await session.evaluate("java.getString('@js:1')",context:context);XCTFail("nested JS must be rejected")}catch{}
     }
+    func testOriginalNativeObjectPropertyContracts()async throws{
+        let session=SourceScriptSession(sourceID:"fixture")
+        let context=SourceScriptContext(baseURL:base)
+        let result=try await session.evaluate(#"[java.getString('name',{name:'甲'}),java.getString('count',{count:42}),java.getString('missing',{}),java.getStringList('names',{names:['甲','乙']}),java.getStringList('name',{name:'a\nb'}),java.getStringList(null),java.getString(null),java.getString('path',{path:'/book'},true)]"#,context:context)
+        XCTAssertEqual(result,.array([.string("甲"),.string("42"),.string(""),.array([.string("甲"),.string("乙")]),.array([.string("a"),.string("b")]),.null,.string(""),.string("https://example.test/book")]))
+        do{_ = try await session.evaluate("java.getString('name',{name:{x:1}})",context:context);XCTFail("nested object conversion not supported")}catch{}
+        let later=try await session.evaluate("java.getString('ok',{ok:true})",context:context)
+        XCTAssertEqual(later,.string("true"))
+    }
     func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
         for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {
             let url=try XCTUnwrap(URL(string:raw))

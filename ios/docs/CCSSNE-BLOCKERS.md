@@ -28,3 +28,5 @@
 B10 更新：47540530229 已完成但失败，第二十三批字符串分隔符错误已解决；真实失败项为 `AdvancedRuleTests.testBoundedCSSAttributePredicates`，返回 [] 而非 /42。第二十五批将允许的 CSS 属性选择统一为受限 XPath 编译与执行，验证/执行共享语法，保留原网络安全边界。新增属性存在、等值、子节点、legacy 索引及拒绝非法语法回归；必须等待同一提交 CI，不能将修复提交视为通过。
 
 B01/B02 契约盘点第一版：见 [CCSSNE-BRIDGE-CONTRACTS.md](CCSSNE-BRIDGE-CONTRACTS.md)。按固定上游三个 Kotlin 文件逐方法索引、三处显式 iOS 桥接同名匹配和现有测试入口；同名不是等效，未匹配不是确定缺失。待 B10 通过后按重载和真实双端输出逐项推进，不扩大网络授权。
+
+第二十六批：B10 编译阻塞已解除，47543098512 对应 50725bf 四项全通过；新增 NativeObject 简单字段读取与空值返回、Base64 空字节数组契约、脱敏离线书源报告导出及回归。新代码待本轮 CI。用户协助与可暂缓事项独立整理于 [CCSSNE-USER-HANDOFF.md](CCSSNE-USER-HANDOFF.md)，未完成的开发任务仍保留 B01—B09。

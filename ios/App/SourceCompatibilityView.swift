@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
+import UniformTypeIdentifiers
 import SourceCore
 import BookSearchCore
 
@@ -10,6 +11,8 @@ import BookSearchCore
     @State private var message=""
     @State private var onlyReview=true
     @State private var keyword=""
+    @State private var exporting=false
+    @State private var exportFile=SourceJSONFile()
     var body:some View{
         List{
             Section("离线静态检查"){
@@ -22,6 +25,7 @@ import BookSearchCore
                     LabeledContent("需进一步核验",value:"\(reports.filter(\.needsReview).count)")
                     LabeledContent("存在未支持规则",value:"\(reports.filter{!$0.rejectedRules.isEmpty}.count)")
                     Toggle("仅显示需核验",isOn:$onlyReview)
+                    Button("导出脱敏检查报告"){do{exportFile=SourceJSONFile(data:try SourceCompatibilityAudit.redactedReport(reports));exporting=true}catch{message=error.localizedDescription}}.disabled(work != nil)
                 }
             }
             ForEach(reports.filter{(!onlyReview || $0.needsReview) && (keyword.isEmpty || $0.name.localizedCaseInsensitiveContains(keyword))}){report in
@@ -34,6 +38,7 @@ import BookSearchCore
                 }
             }
         }.navigationTitle("书源兼容性检查").searchable(text:$keyword)
+            .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"source-compatibility-redacted"){result in if case .failure(let error)=result{message=error.localizedDescription}}
             .onDisappear{work?.cancel()}
     }
     private func scan(){

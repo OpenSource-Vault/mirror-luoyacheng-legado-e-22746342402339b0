@@ -1,2 +1,2 @@
 E
-B10 checkpoint: shared bounded CSS attribute selector validation/execution; full tests and builds only, no release.
+B01/B03 checkpoint: native object property contracts, Base64 nullable bytes, redacted static audit export; compile/tests only, no release.

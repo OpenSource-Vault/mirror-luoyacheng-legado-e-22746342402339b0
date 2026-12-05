@@ -164,7 +164,8 @@ xcodebuild -project Reader.xcodeproj \
 | 第二十一批 | [CI 47537343888](../../actions/runs/47537343888)：单元测试、工程生成、模拟器及 ARM64 编译全部通过 |
 | 第二十二、二十三批 | [CI 47538556738](../../actions/runs/47538556738)：样式测试原始字符串语法错误导致测试编译失败 |
 | 第二十四批 | [CI 47540530229](../../actions/runs/47540530229)：上一语法错误已修正；CSS 属性选择器回归 `testBoundedCSSAttributePredicates` 未通过，模拟器及设备编译未执行 |
-| 第二十五批 | 针对上述 CSS 属性选择失败提交统一受限 XPath 执行修复，等待集中 CI |
+| 第二十五批 | [CI 47543098512](../../actions/runs/47543098512)：全量测试、工程生成、模拟器及 ARM64 编译通过 |
+| 第二十六批 | 简单 NativeObject 字段、Base64 空值、脱敏预检报告；待集中 CI |
 | 真实书源 | 用户样本 464 条，已完成离线结构及规则统计；未完成全部来源的实际执行验收 |
 | 真机与界面对照 | 未完成 |
 | 正式稳定版 | 未发行 |
@@ -190,6 +191,8 @@ xcodebuild -project Reader.xcodeproj \
 | [原版移植契约](ios/docs/CCSSNE-PORT-CONTRACT.md) | 当前移植基准、分批实现、差异记录 |
 | [一致性验收清单](ios/docs/CCSSNE-PARITY-ACCEPTANCE.md) | 功能、页面、规则及真机验收门槛 |
 | [剩余问题与解除条件](ios/docs/CCSSNE-BLOCKERS.md) | 未完成原因、解决方案、所需条件与责任 |
+| [用户协助清单](ios/docs/CCSSNE-USER-HANDOFF.md) | 暂时搁置的设备验证、资料与授权事项 |
+| [桥接契约索引](ios/docs/CCSSNE-BRIDGE-CONTRACTS.md) | 原版方法与 iOS 入口对照 |
 | [项目架构](ios/docs/ARCHITECTURE.md) | Swift 模块与数据流 |
 | [开发规范](ios/docs/DEVELOPMENT-RULES.md) | 集中式模块化开发原则 |
 | [历史开发日志](ios/docs/DEVELOPMENT-LOG.md) | 早期开发及阶段记录 |

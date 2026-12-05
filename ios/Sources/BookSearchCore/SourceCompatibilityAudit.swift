@@ -16,6 +16,36 @@ public enum SourceCompatibilityAudit{
         public let rejectedRules:[String]
         public var needsReview:Bool{!findings.isEmpty || !rejectedRules.isEmpty}
     }
+    private struct ExportRow:Codable{
+        let ordinal:Int
+        let enabled:Bool
+        let ruleCount:Int
+        let findings:[String]
+        let rejectedFields:[String]
+    }
+    private struct ExportReport:Codable{
+        let schemaVersion:Int
+        let scope:String
+        let networkExecuted:Bool
+        let total:Int
+        let enabled:Int
+        let needsReview:Int
+        let rejected:Int
+        let rows:[ExportRow]
+    }
+    /// Local, shareable diagnostic. No source names, IDs, URLs, script text,
+    /// headers, credentials, or original definitions. Ordinals are scan order.
+    public static func redactedReport(_ reports:[Report])throws->Data{
+        guard reports.count<=10000 else{throw SearchFailure.limit}
+        let rows=reports.enumerated().map{index,report in
+            ExportRow(ordinal:index+1,enabled:report.enabled,ruleCount:report.ruleCount,findings:report.findings,rejectedFields:report.rejectedRules)
+        }
+        let report=ExportReport(schemaVersion:1,scope:"offline-static-preflight-only",networkExecuted:false,total:reports.count,enabled:reports.filter(\.enabled).count,needsReview:reports.filter(\.needsReview).count,rejected:reports.filter{!$0.rejectedRules.isEmpty}.count,rows:rows)
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.prettyPrinted]
+        let data=try encoder.encode(report)
+        guard data.count<=8*1024*1024 else{throw SearchFailure.limit}
+        return data
+    }
     public static func scan(_ sources:[SourceDocument])throws->[Report]{
         guard sources.count<=10000 else{throw SearchFailure.limit}
         return try sources.filter{$0.kind == .book}.map{source in

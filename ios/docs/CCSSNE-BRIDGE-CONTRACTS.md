@@ -200,3 +200,5 @@ iOS 实现对照：`50725bfc9d13c72e95e4e81538af4b2035f59933`。本清单是源�
 - B10 本轮 CI 正在进行，最终结果尚未获得。
 - 网络同源及脚本资源限制维持现状。HTTP、跨域、登录需要后续明确授权设计及安全回归，不能全局放开。
 - 当前无法在真实 iPhone 或 Android 对照实例执行契约；需可运行的 Android 基准环境、iOS 构建与实际安装。开发侧承担实现与自动化测试，不要求用户交付秘密凭证。
+
+第二十六批：对照 AnalyzeRule NativeObject 分支，接入简单自有字段、标量、字符串列表和空规则返回；对照 JsExtensions.base64DecodeToByteArray 接入 null/blank，新增合成契约测试。保留 JSONPath 显式输入扩展，复杂 NativeObject、HTML4 unescape、对象类型、全部重载及真实 Android 差分仍未等效。B10 47543098512 已通过；本批待验收。

@@ -43,7 +43,15 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "base64Decode":
             if args.count>1,let charset=args[1].string { return .string(try JavaUtilities.text(JavaUtilities.base64Bytes(str(0)),charset:charset)) }
             return .string(try JavaUtilities.text(JavaUtilities.base64Bytes(str(0),flags:int(1,0))))
-        case "base64DecodeToByteArray":return signed(try JavaUtilities.base64Bytes(str(0),flags:int(1,0)))
+        case "base64DecodeToByteArray":
+            guard (1...2).contains(args.count) else{throw JavaUtilityError.invalidInput}
+            let flags=try int(1,0)
+            guard (0...15).contains(flags) else{throw JavaUtilityError.unsupportedFlags}
+            if args[0] == .null{return .null}
+            let text=try str(0)
+            guard text.utf8.count<=JavaUtilities.maxInput else{throw JavaUtilityError.limitExceeded}
+            if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{return .null}
+            return signed(try JavaUtilities.base64Bytes(text,flags:flags))
         case "hexEncodeToString":return .string(JavaUtilities.hex(try JavaUtilities.bytes(str(0))))
         case "hexDecodeToString":return .string(try JavaUtilities.text(JavaUtilities.unhex(str(0))))
         case "hexDecodeToByteArray":return signed(try JavaUtilities.unhex(str(0)))
