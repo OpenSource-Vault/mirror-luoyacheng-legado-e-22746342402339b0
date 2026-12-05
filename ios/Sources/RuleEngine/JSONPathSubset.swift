@@ -6,10 +6,15 @@ enum JSONPathSubset {
     indirect enum Step {
         case key(String), index(Int), wildcard, recursive(String?), union([Step]), slice(Int?,Int?,Int), filter(String)
     }
+    static func decode(_ input:String)throws->JSONValue{try JSONDecoder().decode(JSONValue.self,from:Data(input.utf8))}
     static func evaluate(_ expression: String, input: String) throws -> [String] {
-        let root = try JSONDecoder().decode(JSONValue.self, from: Data(input.utf8))
         var budget=200000
-        let values = try select(parse(expression), from: [root],budget:&budget)
+        return try evaluate(expression,root:decode(input),budget:&budget)
+    }
+    static func evaluate(_ expression:String,root:JSONValue,budget:inout Int)throws->[String]{
+        let (path,function)=try terminalFunction(expression)
+        var values = try select(parse(path), from: [root],budget:&budget)
+        if let function{values=try applyFunction(function,values:values,budget:&budget)}
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let flattened = values.flatMap { value -> [JSONValue] in
@@ -25,6 +30,38 @@ enum JSONPathSubset {
             guard bytes<=4*1024*1024 else{throw RuleError.limitExceeded}
             return text
         }
+    }
+    private static func terminalFunction(_ expression:String)throws->(String,String?){
+        for name in ["length","size","keys","min","max","sum","avg"] where expression.hasSuffix("."+name+"()"){
+            let base=String(expression.dropLast(name.count+3));guard !base.isEmpty else{throw RuleError.malformed("JSONPath 函数")};return (base,name)
+        }
+        return (expression,nil)
+    }
+    private static func applyFunction(_ name:String,values:[JSONValue],budget:inout Int)throws->[JSONValue]{
+        guard !values.isEmpty else{return []}
+        if name=="length" || name=="size" || name=="keys"{
+            return try values.map{value in
+                budget-=1;guard budget>=0 else{throw RuleError.limitExceeded}
+                switch value{
+                case .array(let items):guard name != "keys" else{throw RuleError.unsupported("JSONPath keys")};return .integer(Int64(items.count))
+                case .object(let fields):return name=="keys" ? .array(fields.keys.sorted().map{.string($0)}):.integer(Int64(fields.count))
+                case .string(let text):guard name != "keys" else{throw RuleError.unsupported("JSONPath keys")};return .integer(Int64(text.utf16.count))
+                default:throw RuleError.unsupported("JSONPath length")
+                }
+            }
+        }
+        var numbers:[Decimal]=[]
+        for value in values{
+            let items:[JSONValue];if case .array(let array)=value{items=array}else{items=[value]}
+            for item in items{
+                budget-=1;guard budget>=0,numbers.count<10000 else{throw RuleError.limitExceeded}
+                switch item{case .integer(let n):numbers.append(Decimal(n));case .unsigned(let n):numbers.append(Decimal(n));case .decimal(let n):numbers.append(n);default:throw RuleError.unsupported("JSONPath numeric function")}
+            }
+        }
+        guard let first=numbers.first else{return []}
+        let result:Decimal
+        switch name{case "min":result=numbers.min() ?? first;case "max":result=numbers.max() ?? first;case "sum","avg":let total=numbers.reduce(Decimal(0),+);result=name=="avg" ? total/Decimal(numbers.count):total;default:throw RuleError.unsupported(name)}
+        guard !result.isNaN else{throw RuleError.limitExceeded};return [.decimal(result)]
     }
     private static func select(_ steps: [Step], from roots: [JSONValue],budget:inout Int) throws -> [JSONValue] {
         var values = roots
@@ -127,8 +164,9 @@ enum JSONPathSubset {
     // Validate every branch before fetching a page, even short-circuited branches.
     static func validateOnline(_ expression:String)throws{
         guard expression.utf8.count<=512 else{throw RuleError.limitExceeded}
-        let steps=try parse(expression)
-        guard !steps.isEmpty,steps.count<=12 else{throw RuleError.unsupported("JSONPath depth")}
+        let (path,function)=try terminalFunction(expression)
+        let steps=try parse(path)
+        guard (!steps.isEmpty || function != nil),steps.count<=12 else{throw RuleError.unsupported("JSONPath depth")}
         var recursive=0,filters=0
         for step in steps{
             switch step{

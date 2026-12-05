@@ -162,7 +162,7 @@ public struct RuleEngine: Sendable {
         if mode != .automatic { return (mode, text) }
         if text.hasPrefix(":") { return (.regex, String(text.dropFirst())) }
         if text.hasPrefix("//") || text.hasPrefix("./") { return (.xpath, text) }
-        if text.hasPrefix("$") { return (.jsonPath, text) }
+        if text.hasPrefix("$") || text.contains("{$") { return (.jsonPath, text) }
         return (.css, text)
     }
     private func evaluate(_ rule: String, in input: String, mode: RuleMode) throws -> [String] {
@@ -174,7 +174,9 @@ public struct RuleEngine: Sendable {
                 guard let range = Range(result.range, in: input) else { throw RuleError.malformed("regex range") }
                 return String(input[range])
             }
-        case .jsonPath: return try JSONPathSubset.evaluate(rule, input: input)
+        case .jsonPath:
+            if rule.contains("{$"){return [try OriginalJSONTemplate.evaluate(rule,input:input)]}
+            return try JSONPathSubset.evaluate(rule, input: input)
         case .css, .xpath:
             // Never load external XML resources or expand DTD entities.
             let doc: any Kanna.XMLDocument

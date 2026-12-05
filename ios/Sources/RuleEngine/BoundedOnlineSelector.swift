@@ -37,7 +37,7 @@ public enum BoundedOnlineSelector {
             guard (2...8).contains(branches.count),branches.allSatisfy({!$0.isEmpty}) else{throw RuleError.unsupported("online selector")}
             func modeOf(_ branch:String)->String{
                 let lower=branch.lowercased()
-                if branch.hasPrefix("$") || lower.hasPrefix("@json:"){return "json"}
+                if branch.hasPrefix("$") || branch.contains("{$") || lower.hasPrefix("@json:"){return "json"}
                 if branch.hasPrefix(":") || lower.hasPrefix("@regex:"){return "regex"}
                 if branch.hasPrefix("//") || branch.hasPrefix("./") || lower.hasPrefix("@xpath:"){return "xpath"}
                 return "css"
@@ -52,6 +52,9 @@ public enum BoundedOnlineSelector {
         }
         let lower=value.lowercased()
         if lower.hasPrefix("@json:"){value=String(value.dropFirst(6))}
+        if value.contains("{$"){
+            guard !list else{throw RuleError.unsupported("JSON 内嵌列表")};_ = try OriginalJSONTemplate.parts(value);return
+        }
         if value.hasPrefix("$"){
             try RuleEngine.validateOnlineJSONPath(value)
             return

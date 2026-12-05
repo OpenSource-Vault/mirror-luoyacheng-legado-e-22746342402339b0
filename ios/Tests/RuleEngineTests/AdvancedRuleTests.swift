@@ -15,6 +15,22 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("$['a]b']", in: json), ["ok"])
         XCTAssertThrowsError(try engine.strings("$.books[::0]", in: json))
     }
+    func testOriginalJSONTemplatesAndFunctions()throws{
+        let raw = #"{"id":42,"data":{"name":"阅读","a}b":"ok"},"numbers":[2,5,8]}"#
+        XCTAssertEqual(try engine.strings("https://example.test/book/{$.id}?name={$.data.name}",in:raw),["https://example.test/book/42?name=阅读"])
+        XCTAssertEqual(try engine.strings("@json:{$.data['a}b']}",in:raw),["ok"])
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("https://example.test/{$.id}",list:false))
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("{$.id}",list:true))
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("{$.data.name",list:false))
+        XCTAssertEqual(try engine.strings("$.numbers.length()",in:raw),["3"])
+        XCTAssertEqual(try engine.strings("$.numbers.sum()",in:raw),["15"])
+        XCTAssertEqual(try engine.strings("$.numbers.avg()",in:raw),["5"])
+        XCTAssertEqual(try engine.strings("$.numbers.min()",in:raw),["2"])
+        XCTAssertEqual(try engine.strings("$.numbers.max()",in:raw),["8"])
+        XCTAssertEqual(try engine.strings("$.data.keys()",in:raw),["a}b","name"])
+        XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath("$.numbers.sum()"))
+        XCTAssertThrowsError(try RuleEngine.validateOnlineJSONPath("$.numbers.eval()"))
+    }
     func testFilters() throws {
         XCTAssertEqual(try engine.strings("$.books[?(@.price>=5 && @.name!='C')].name", in: json), ["B"])
         XCTAssertEqual(try engine.strings("$.books[?(@.price==2 || @.price==8)].name", in: json), ["A","C"])
