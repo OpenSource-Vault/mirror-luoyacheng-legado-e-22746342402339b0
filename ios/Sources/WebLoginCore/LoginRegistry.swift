@@ -4,12 +4,17 @@ import NetworkCore
 
 /// Retain a single origin-bound HTTP client per source login session.
 /// Persistent storage is opt-in. Session cookies remain in memory.
+private struct EpochCredential:Codable{
+    let generation:UInt64
+    let payload:Data
+}
 public actor LoginRegistry {
     private let vault:any CookieVault
     private var clients:[String:SourceHTTPClient]=[:]
     private var busy:Set<String>=[]
     private var manual:[String:LoginCredential]=[:]
     private var loadedCredentials=Set<String>()
+    private var manualGeneration:[String:UInt64]=[:]
     private var cookieGeneration:[String:UInt64]=[:]
     private var invalidationTasks:[String:Task<Void,Never>]=[:]
     private var cleanupFailed=Set<String>()
@@ -22,6 +27,26 @@ public actor LoginRegistry {
         return try policy.withAuthorization(lease)
     }
     private func credentialID(_ policy:LoginPolicy)->String{"manual-credential:"+policy.vaultID}
+    private func generation(_ policy:LoginPolicy)throws->UInt64{
+        let value=try authorizationStore.credentialGeneration(sourceKey:policy.sourceID)
+        if let lease=policy.authorization{
+            guard lease.isIssued(by:authorizationStore),lease.generationAtIssue==value,policy.isAuthorized else{throw WebLoginError.denied}
+        }
+        return value
+    }
+    private func persisted(_ key:String,generation:UInt64)throws->Data?{
+        guard let data=try vault.load(sourceID:key) else{return nil}
+        // Old untagged credentials cannot be proven to belong to this epoch.
+        // Fail closed; the user may explicitly log in again.
+        guard data.count<=512*1024,let value=try? PropertyListDecoder().decode(EpochCredential.self,from:data),value.generation==generation else{
+            try vault.remove(sourceID:key);return nil
+        }
+        return value.payload
+    }
+    private func persist(_ payload:Data,key:String,generation:UInt64)throws{
+        let encoder=PropertyListEncoder();encoder.outputFormat = .binary
+        try vault.save(encoder.encode(EpochCredential(generation:generation,payload:payload)),sourceID:key)
+    }
     private func observeInvalidation(_ policy:LoginPolicy,lease:SourceAuthorizationLease){
         let id=policy.vaultID,generation=lease.generationAtIssue
         invalidationTasks[id]?.cancel()
@@ -40,7 +65,7 @@ public actor LoginRegistry {
         guard cookieGeneration[id]==generation else{return}
         let old=clients.removeValue(forKey:id)
         cookieGeneration.removeValue(forKey:id)
-        manual.removeValue(forKey:id);loadedCredentials.insert(id)
+        manual.removeValue(forKey:id);manualGeneration.removeValue(forKey:id);loadedCredentials.remove(id)
         invalidationTasks.removeValue(forKey:id)
         do{
             try vault.remove(sourceID:id)
@@ -51,9 +76,11 @@ public actor LoginRegistry {
     }
     private func credential(_ policy:LoginPolicy)throws->LoginCredential?{
         let id=policy.vaultID
-        if !loadedCredentials.contains(id){
-            if let data=try vault.load(sourceID:credentialID(policy)){manual[id]=try LoginCredential.decode(data)}
-            loadedCredentials.insert(id)
+        let epoch=try generation(policy)
+        if !loadedCredentials.contains(id) || manualGeneration[id] != epoch{
+            manual.removeValue(forKey:id)
+            if let data=try persisted(credentialID(policy),generation:epoch){manual[id]=try LoginCredential.decode(data)}
+            loadedCredentials.insert(id);manualGeneration[id]=epoch
         }
         return manual[id]
     }
@@ -66,9 +93,10 @@ public actor LoginRegistry {
         let id=policy.vaultID
         guard !busy.contains(id) else{throw WebLoginError.notReady}
         let item=try LoginCredential(kind:kind,value:value)
-        if persist{try vault.save(JSONEncoder().encode(item),sourceID:credentialID(policy))}
+        let epoch=try generation(policy)
+        if persist{try self.persist(JSONEncoder().encode(item),key:credentialID(policy),generation:epoch)}
         else{try vault.remove(sourceID:credentialID(policy))}
-        manual[id]=item;loadedCredentials.insert(id)
+        manual[id]=item;loadedCredentials.insert(id);manualGeneration[id]=epoch
     }
     public func clearManualCredential(for policy:LoginPolicy)throws{
         let id=policy.vaultID
@@ -91,12 +119,11 @@ public actor LoginRegistry {
             // No previous-generation cookie or credential may be injected into
             // a new epoch. Clear lazily before first use, including after a
             // direct source-wide revoke without a registry.clear call.
-            if cookieGeneration[id] != generation && (cookieGeneration[id] != nil || generation>0){
-                if let old=clients[id]{try await old.invalidateAndClearCookies()}
-                try vault.remove(sourceID:id)
-                try vault.remove(sourceID:credentialID(policy))
-                manual.removeValue(forKey:id);loadedCredentials.insert(id)
-                clients.removeValue(forKey:id)
+            if let previous=cookieGeneration[id],previous != generation{
+                if let old=clients.removeValue(forKey:id){try await old.invalidateAndClearCookies()}
+                // Persistent records are separately epoch-tagged; never erase
+                // a newly entered credential belonging to the new generation.
+                manual.removeValue(forKey:id);manualGeneration.removeValue(forKey:id);loadedCredentials.remove(id)
             }
             guard policy.isAuthorized else{throw WebLoginError.denied}
             if cookieGeneration[id] != generation || invalidationTasks[id]==nil{
@@ -104,9 +131,15 @@ public actor LoginRegistry {
                 observeInvalidation(policy,lease:lease)
             }
         }
-        if let client=clients[id] { return client }
+        let epoch=try generation(policy)
+        if let client=clients[id] {
+            if cookieGeneration[id]==epoch{return client}
+            try await client.invalidateAndClearCookies()
+            clients.removeValue(forKey:id)
+        }
+        cookieGeneration[id]=epoch
         let client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:2,maxBytes:512*1024,protocolClasses:protocolClasses,loginOrigin:policy.origin)
-        if let data=try vault.load(sourceID:id) {
+        if let data=try persisted(id,generation:epoch) {
             guard data.count<=256*1024 else { throw WebLoginError.cookieQuota }
             try await client.replaceLoginCookies(policy.validatedCookies(CookieSnapshot.decode(data)))
         }
@@ -151,7 +184,7 @@ public actor LoginRegistry {
         try await client.replaceLoginCookies(filtered)
         do {
             guard policy.isAuthorized else{throw WebLoginError.denied}
-            if persist { try vault.save(data,sourceID:id) }
+            if persist { try self.persist(data,key:id,generation:try generation(policy)) }
             else { try vault.remove(sourceID:id) }
         } catch {
             try? await client.replaceLoginCookies(old)

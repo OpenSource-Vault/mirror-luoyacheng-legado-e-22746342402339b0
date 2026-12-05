@@ -3,6 +3,20 @@ import Foundation
 import SourceCore
 
 final class RuleTaskScheduleTests:XCTestCase{
+    func testScheduledNetworkConsentExpiryRevocationAndLegacyDenial()throws{
+        let now=Date(timeIntervalSince1970:10000)
+        var task=ScheduledRuleTask(subscription:RuleSubscriptionRecord(name:"a",url:"https://example.test/r",type:0),enabled:true)
+        XCTAssertFalse(task.permitsNetwork(at:now))
+        task.authorizeNetwork(at:now)
+        let previous=task.networkAuthorizationID
+        XCTAssertTrue(task.permitsNetwork(at:now))
+        XCTAssertFalse(task.permitsNetwork(at:now.addingTimeInterval(31*24*3600)))
+        task=try RuleTaskSchedule.decode(RuleTaskSchedule.encode([task]))[0]
+        XCTAssertEqual(task.networkAuthorizationID,previous)
+        task.revokeNetwork();XCTAssertFalse(task.permitsNetwork(at:now))
+        task.authorizeNetwork(at:now)
+        XCTAssertNotEqual(previous,task.networkAuthorizationID)
+    }
     func testDueClaimRestartAndCompletion()throws{
         let record=RuleSubscriptionRecord(name:"fixture",url:"https://example.test/rules",type:0)
         let start=Date(timeIntervalSince1970:10000)

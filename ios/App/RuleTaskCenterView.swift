@@ -33,8 +33,11 @@ import NetworkCore
                 if tasks.isEmpty{Text("暂无任务").foregroundStyle(.secondary)}
                 ForEach(tasks){task in
                     VStack(alignment:.leading,spacing:6){
-                        HStack{Text(task.name).font(.headline);Spacer();Toggle("启用",isOn:Binding(get:{task.enabled},set:{value in if value{enabling=task.id}else{change(task.id){$0.enabled=false}}})).labelsHidden()}
+                        HStack{Text(task.name).font(.headline);Spacer();Toggle("启用",isOn:Binding(get:{task.enabled},set:{value in if value{enabling=task.id}else{change(task.id){$0.revokeNetwork()}}})).labelsHidden()}
                         Text(task.url).font(.caption).lineLimit(1)
+                        if task.enabled && !task.permitsNetwork(at:Date()){
+                            Button("重新确认联网授权"){enabling=task.id}.font(.caption)
+                        }
                         Picker("间隔",selection:Binding(get:{task.intervalHours},set:{hours in change(task.id){$0.intervalHours=hours}})){
                             ForEach([1,6,24,168],id:\.self){Text("\($0) 小时").tag($0)}
                         }
@@ -60,8 +63,8 @@ import NetworkCore
         }.navigationTitle("定时任务")
         .alert("编辑 Cron",isPresented:Binding(get:{cronEdit != nil},set:{if !$0{cronEdit=nil}})){TextField("0 8 * * *",text:$cronDraft);Button("保存"){if let id=cronEdit{let raw=cronDraft.trimmingCharacters(in:.whitespacesAndNewlines);if raw.isEmpty || (try? ReaderCronSchedule(raw)) != nil{change(id){$0.cron=raw.isEmpty ? nil:raw}}else{message="Cron 格式无效"}};cronEdit=nil};Button("取消",role:.cancel){cronEdit=nil}}message:{Text("留空恢复间隔模式。")}
         .confirmationDialog("允许此订阅按设定间隔在前台联网？",isPresented:Binding(get:{enabling != nil},set:{if !$0{enabling=nil}}),titleVisibility:.visible){
-            Button("启用"){if let id=enabling{change(id){$0.enabled=true};enabling=nil}}
-        }message:{Text("只追加缺失来源或替换规则；不会静默覆盖现有规则。")}
+            Button("启用"){if let id=enabling{change(id){$0.authorizeNetwork(at:Date())};enabling=nil}}
+        }message:{Text("联网授权有效期30天，到期需重新确认。只追加缺失来源或替换规则；不会静默覆盖现有规则。")}
     }
     private func edit(_ action:(inout [ScheduledRuleTask])->Void){
         do{var values=try RuleTaskSchedule.decode(data);action(&values);data=try RuleTaskSchedule.encode(values);message=""}

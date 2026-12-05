@@ -1,2 +1,2 @@
 E
-E1 validation: correct registry fixture, migrate RSS and explicit host downloads, revoke disabled/deleted sources. Infrastructure only; no E2E; no release.
+Combined validation candidate: E1 credential epochs, cancellation, scheduled consent; E2 bounded Jsoup DOM handles and collection reads. No real E2E or release.

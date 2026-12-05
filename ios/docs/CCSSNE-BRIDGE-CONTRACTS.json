@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
-  "baseIOSCommit": "10cc8b9e547a7e892c2a591da00573c225d7001e",
+  "baseIOSCommit": "386834989265dc595a4f8d53cf1b290f7418d999",
   "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
   "entries": [
     {
@@ -20,12 +20,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -49,12 +49,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -298,12 +298,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -415,12 +415,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -652,12 +652,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -892,12 +892,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -1336,12 +1336,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -1381,12 +1381,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -1680,12 +1680,12 @@
       "androidExecution": "not-run",
       "iosExecution": "not-run",
       "authorizationVerification": {
-        "status": "pending-ios-ci",
+        "status": "ios-ci-passed-subset",
         "priorEvidence": {
-          "run": 47557342990,
-          "commit": "10cc8b9e547a7e892c2a591da00573c225d7001e"
+          "commit": "386834989265dc595a4f8d53cf1b290f7418d999",
+          "run": 47561360152
         },
-        "scope": "E1 source generation and independent operation scopes; legacy nil lease and immediate cookie cleanup remain",
+        "scope": "strict book and authenticated transport, quota and revocation fixtures; remaining platform and persistent migration gaps; new candidate pending",
         "tests": [
           "SourceAuthorizationTests.testParallelOperationScopesExpireIndependentlyAndRevokeTogether",
           "SourceAuthorizationTests.testOriginChangeInvalidatesOldScopes",
@@ -2304,6 +2304,744 @@
       "authorization": "unreviewed",
       "androidExecution": "not-run",
       "iosExecution": "not-run"
+    },
+    {
+      "owner": "org.jsoup.Jsoup",
+      "method": "parse",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "select",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "selectFirst",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "body",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "head",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "title",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "text",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "html",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Document",
+      "method": "outerHtml",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "select",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "selectFirst",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "text",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "html",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "outerHtml",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "attr",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "hasAttr",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "absUrl",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "children",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "parent",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "nextElementSibling",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "previousElementSibling",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "ownText",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "id",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "className",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "tagName",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.nodes.Element",
+      "method": "toString",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "get",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "size",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "isEmpty",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "first",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "last",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "text",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "eachText",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "org.jsoup.select.Elements",
+      "method": "attr",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.List",
+      "method": "get",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.List",
+      "method": "size",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.List",
+      "method": "isEmpty",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.Map",
+      "method": "get",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.Map",
+      "method": "size",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.Map",
+      "method": "containsKey",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
+    },
+    {
+      "owner": "java.util.Map",
+      "method": "keySet",
+      "upstreamDeclarations": [],
+      "iosEntry": "ScriptDOMArena / ScriptRuntime read-only wrappers",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "none; local parse only",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptIntegrationTests.testJsoupDocumentElementElementsChain / testNestedCSSDOMHandlesAndUnsupportedMethod / testReadOnlyResponseAndListMethods"
+      },
+      "gaps": [
+        "Upstream Jsoup/JVM overload inventory and Android differential not yet executed",
+        "Bounded CSS subset, Kanna parser and serialization differences; only registered read-only methods"
+      ]
     }
   ]
 }

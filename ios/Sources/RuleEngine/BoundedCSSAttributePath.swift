@@ -6,10 +6,10 @@ import Foundation
 /// XPath expressions. Kanna's CSS translation does not reliably evaluate all
 /// accepted attribute combinations, so use libxml's XPath evaluator directly.
 enum BoundedCSSAttributePath {
-    static func compile(_ selector:String, relative:Bool=false)throws->String {
+    static func compile(_ selector:String, relative:Bool=false,requireAttribute:Bool=true,includeSelf:Bool=false)throws->String {
         guard !selector.isEmpty,selector.utf8.count<=256 else{throw RuleError.limitExceeded}
         var rest=selector[...],steps=0,attributes=0,predicates=0
-        var result=relative ? ".//":"//"
+        var result=relative ? (includeSelf ? "descendant-or-self::":".//"):"//"
         func consume(_ pattern:String)->String? {
             guard let range=rest.range(of:pattern,options:[.regularExpression,.anchored]) else{return nil}
             let value=String(rest[range]);rest=rest[range.upperBound...];return value
@@ -59,7 +59,7 @@ enum BoundedCSSAttributePath {
             }else if separated{result+="//"}
             else{throw RuleError.unsupported("online CSS attribute selector")}
         }
-        guard steps>0,attributes>0 else{throw RuleError.unsupported("online CSS attribute selector")}
+        guard steps>0,(!requireAttribute || attributes>0) else{throw RuleError.unsupported("online CSS attribute selector")}
         return result
     }
 }

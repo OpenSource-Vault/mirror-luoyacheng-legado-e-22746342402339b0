@@ -94,3 +94,15 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - C28 用户直接确认的朗读、网络导入、订阅读取、远程文件、书架 JSON 下载使用各自短时本地授权与 performAuthorized；这些非书源操作不共享书源代际，规则任务自动执行仍未迁移，禁止宣称全部出口无旁路。
 - C29 来源管理页禁用/删除前撤销源级代际，详情新增撤销操作，RSS 禁用/删除同样撤销。现有持久 Cookie 的文字提示需要与清理语义继续核对；源编辑/导入覆盖的自动撤销与持久凭据代际未关闭。
 - 候选待 CI #102（编号以实际运行结果为准）。E1 未关闭，E2 未开始，真实源 E2E 未执行。仅基础设施，无 E2E。
+
+## E1 收尾候选：C30–C32
+
+#102（3868349）全部通过并提升至开发分支。C30 授权 HTTP 使用结构化任务竞争，源代际事件主动取消等待响应头/正文，100ms 复查到期及额外确认状态，退出释放额度；仍需慢响应真实取消回归和重定向逐跳验证。C31 Keychain 持久源代际，Cookie/手动凭据写入 EpochCredential；旧无代际数据拒绝恢复，用户需重新登录；跨进程恢复测试不代表 Keychain 写入失败时的强原子性。C32 定时规则任务采用明确30日用户授权、独立授权ID、执行期120秒短租约、暂停/删除/换授权后复查；旧启用任务需重新确认。E1 真实设备与全出口审计仍未完成，不声明闭环。仅基础设施，无 E2E。
+
+## E2 候选（C33–C35）：Jsoup 读取链与节点句柄
+
+- C33：QuickJS 新增固定 org.jsoup.Jsoup.parse / Jsoup.parse 入口，不加载 JVM/Packages。ScriptDOMArena 按单次执行持有强引用的 Kanna 文档及原始 XMLElement，返回随机句柄；父子/兄弟关系、select/selectFirst、attr/absUrl、text/ownText/html 等沿原节点求值。只读、有限选择器、文档/输入/句柄/调用次数上限；过期句柄显式错误。Kanna 与 Jsoup 的 HTML5 修复、空白、序列化及高级伪类未等效。
+- C34：显式简单 @CSS getElement(s) 返回可用节点对象；getString/getStringList 使用节点作为输入时不再先序列化。旧 legacy/JSON/XPath 选择器与主 SearchPlan/BookDetailPlan/ChapterContentPlan 跨阶段仍可能字符串化；不能标整个 DOM 引擎完成。
+- C35：响应 headers 只读 Map 方法，数组 List get/size/isEmpty，Elements eachText/text/attr；未实现通用 Java 集合构造、变更、重载/字节数组完整语义。契约 JSON 增加固定方法清单（name-only，Android 未运行）。新增 3 项集成测试，待 CI；真实源 E2 差分未执行。E1 尚有平台/全出口审计阻塞，E2 仅隔离候选实现，不提前标阶段通过。
+
+补充候选静态复查：修复 DOM JSONValue Bool 取值使用模式匹配；新增 HTTPResponseTests.testRevocationCancelsRequestWaitingForHeaders，模拟未返回响应头时 revoke，要求3秒内拒绝、底层 URLProtocol.stopLoading 被调用。尚未执行，不能标记通过。

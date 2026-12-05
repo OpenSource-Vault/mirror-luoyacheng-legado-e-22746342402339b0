@@ -89,6 +89,13 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         records[key]=value
         return value
     }
+    /// Local credential storage needs the epoch even before a network grant.
+    /// This method does not grant any network capability.
+    public func credentialGeneration(sourceKey:String)throws->UInt64{
+        lock.lock();defer{lock.unlock()}
+        guard valid(sourceKey) else{throw SourceAuthorizationError.invalid}
+        return try read(sourceKey)?.generation ?? 0
+    }
     private func next(_ value:UInt64)throws->UInt64{
         guard value<UInt64.max else{throw SourceAuthorizationError.invalid}
         return value+1

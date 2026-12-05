@@ -129,13 +129,42 @@ public actor SourceHTTPClient {
     }
     /// Required-lease entry for all migrated book-source network calls.
     public func performAuthorized(_ input:SourceRequest,authorization:SourceAuthorizationLease,capability:SourceAuthorizationCapability = .page,acceptHTTPError:Bool=false,responseLimit:Int?=nil,additionalCheck:(@Sendable ()->Bool)?=nil)async throws->SourceResponse{
-        try await performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:{
+        let check:@Sendable ()->Bool={
             authorization.allows(input,capability:capability) && (additionalCheck?() ?? true)
-        },reserve:{
-            do{return try authorization.reserveRequest(input,capability:capability)}
-            catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
-            catch{throw NetworkError.authorizationDenied}
-        })
+        }
+        guard check() else{throw NetworkError.authorizationDenied}
+        let events=authorization.generationInvalidations()
+        do{
+            let result=try await withThrowingTaskGroup(of:SourceResponse.self){group in
+                group.addTask{
+                    try await self.performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:check,reserve:{
+                        do{return try authorization.reserveRequest(input,capability:capability)}
+                        catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+                        catch{throw NetworkError.authorizationDenied}
+                    })
+                }
+                // Source-wide invalidation cancels the structured URLSession
+                // task, including the wait for response headers.
+                group.addTask{
+                    for await _ in events{throw NetworkError.authorizationDenied}
+                    throw CancellationError()
+                }
+                // Clock changes, expiry and external host-confirmation state
+                // are not epoch events. Poll only while the request is active.
+                group.addTask{
+                    while check(){try await Task.sleep(nanoseconds:100_000_000)}
+                    throw NetworkError.authorizationDenied
+                }
+                defer{group.cancelAll()}
+                guard let response=try await group.next() else{throw NetworkError.invalidResponse}
+                return response
+            }
+            guard check() else{throw NetworkError.authorizationDenied}
+            return result
+        }catch{
+            if !check(){throw NetworkError.authorizationDenied}
+            throw error
+        }
     }
     // Legacy host API: explicitly separate from the mandatory book-source path.
     // Direct user-confirmed non-source downloads and existing fixtures still use it.

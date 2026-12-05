@@ -16,6 +16,21 @@ private final class ErrorFixture:URLProtocol,@unchecked Sendable {
     }
     override func stopLoading(){}
 }
+private final class DelayedHeaderFixture:URLProtocol,@unchecked Sendable{
+    private static let lock=NSLock()
+    private static var started=false
+    private static var stopped=false
+    static func reset(){lock.lock();started=false;stopped=false;lock.unlock()}
+    static func state()->(Bool,Bool){lock.lock();defer{lock.unlock()};return(started,stopped)}
+    override class func canInit(with request:URLRequest)->Bool{true}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        Self.lock.lock();Self.started=true;Self.lock.unlock()
+        // Intentionally do not deliver headers. Cancellation must stop this
+        // request instead of waiting for the server/resource timeout.
+    }
+    override func stopLoading(){Self.lock.lock();Self.stopped=true;Self.lock.unlock()}
+}
 private final class CheckpointProbe:@unchecked Sendable{
     private let lock=NSLock()
     private var count=0
@@ -24,6 +39,33 @@ private final class CheckpointProbe:@unchecked Sendable{
     func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testRevocationCancelsRequestWaitingForHeaders()async throws{
+        DelayedHeaderFixture.reset()
+        let store=SourceAuthorizationStore()
+        let url=URL(string:"https://example.test/slow")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let lease=try store.grant(sourceKey:"slow",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[DelayedHeaderFixture.self])
+        let completed=expectation(description:"revoked request returns")
+        let task=Task{
+            defer{completed.fulfill()}
+            do{_=try await client.performAuthorized(SourceRequest(url:url),authorization:lease);XCTFail("revoked body")}
+            catch NetworkError.authorizationDenied{}
+            catch{XCTFail("wrong error: "+String(describing:error))}
+        }
+        defer{task.cancel()}
+        for _ in 0..<200{
+            if DelayedHeaderFixture.state().0{break}
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        XCTAssertTrue(DelayedHeaderFixture.state().0)
+        try store.revoke(sourceKey:"slow")
+        await fulfillment(of:[completed],timeout:3)
+        for _ in 0..<100{
+            if DelayedHeaderFixture.state().1{break}
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        XCTAssertTrue(DelayedHeaderFixture.state().1)
+    }
     func testAuthorizedHTTPClientsShareQuotaAndRejectRevokedLease()async throws{
         let store=SourceAuthorizationStore(maxRequests:2,maxConcurrent:1)
         let url=URL(string:"https://example.test/missing")!,origin=try XCTUnwrap(HTTPSOrigin(url))

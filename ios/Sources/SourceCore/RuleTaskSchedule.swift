@@ -15,6 +15,18 @@ public struct ScheduledRuleTask:Codable,Equatable,Sendable,Identifiable{
     public var lastAttempt:Date?
     public var lastSuccess:Date?
     public var result:String?
+    // Explicit user opt-in for scheduled networking; absent on legacy tasks.
+    public var networkAuthorizedUntil:Date?
+    public var networkAuthorizationID:UUID?
+    public mutating func authorizeNetwork(at now:Date){
+        enabled=true;networkAuthorizedUntil=now.addingTimeInterval(30*24*3600);networkAuthorizationID=UUID()
+    }
+    public mutating func revokeNetwork(){
+        enabled=false;networkAuthorizedUntil=nil;networkAuthorizationID=nil
+    }
+    public func permitsNetwork(at now:Date)->Bool{
+        enabled && networkAuthorizationID != nil && (networkAuthorizedUntil.map{$0>now} ?? false)
+    }
     public init(id:UUID=UUID(),subscription:RuleSubscriptionRecord,intervalHours:Int=24,enabled:Bool=false){
         self.id=id;subscriptionID=subscription.id;name=subscription.name;url=subscription.url;type=subscription.type
         self.intervalHours=intervalHours;self.enabled=enabled
@@ -24,7 +36,7 @@ public struct ScheduledRuleTask:Codable,Equatable,Sendable,Identifiable{
         (cron.map{(try? ReaderCronSchedule($0)) != nil} ?? true) &&
         RuleSubscriptionRecord(id:subscriptionID,name:name,url:url,type:type).valid &&
         (lastAttempt?.timeIntervalSince1970.isFinite ?? true) &&
-        (lastSuccess?.timeIntervalSince1970.isFinite ?? true) && (result?.utf8.count ?? 0)<=256
+        (lastSuccess?.timeIntervalSince1970.isFinite ?? true) && (networkAuthorizedUntil?.timeIntervalSince1970.isFinite ?? true) && (result?.utf8.count ?? 0)<=256
     }
     public func due(at now:Date)->Bool{
         guard enabled,valid else{return false}

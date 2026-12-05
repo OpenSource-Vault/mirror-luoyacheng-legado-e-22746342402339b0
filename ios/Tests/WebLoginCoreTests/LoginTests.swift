@@ -103,6 +103,28 @@ final class LoginTests:XCTestCase {
         try await registry.clear(original)
         XCTAssertNil(try vault.load(sourceID:original.vaultID))
     }
+    func testPersistedCredentialsRejectOldEpochAcrossRegistryRecreation()async throws{
+        let vault=MemoryVault(),epochs=MemoryVault(),p=try policy()
+        let store=SourceAuthorizationStore(persistence:epochs),registry=LoginRegistry(vault:vault,authorizationStore:store)
+        let first=try registry.authorize(p)
+        try await registry.save([try cookie("old")],for:first,persist:true)
+        try await registry.saveManualCredential(kind:.bearer,value:"old-token",for:first,persist:true)
+        // Simulate a process dying before its async invalidation listener runs:
+        // use a separate store to write the durable revocation record.
+        let writer=SourceAuthorizationStore(persistence:epochs)
+        try writer.revoke(sourceKey:p.sourceID)
+        let reopenedStore=SourceAuthorizationStore(persistence:epochs)
+        let reopened=LoginRegistry(vault:vault,authorizationStore:reopenedStore)
+        let next=try reopened.authorize(p)
+        let cookies=try await reopened.cookies(for:next)
+        let manual=try await reopened.hasManualCredential(for:next)
+        XCTAssertTrue(cookies.isEmpty);XCTAssertFalse(manual)
+        try await reopened.save([try cookie("new")],for:next,persist:true)
+        let third=LoginRegistry(vault:vault,authorizationStore:SourceAuthorizationStore(persistence:epochs))
+        let newLease=try third.authorize(p)
+        let saved=try await third.cookies(for:newLease)
+        XCTAssertEqual(saved.map(\.name),["new"])
+    }
     func testOriginBoundary() throws {
         let policy=try policy()
         XCTAssertTrue(policy.permits(URL(string:"https://books.example.test:443/path"),hasTargetFrame:true))

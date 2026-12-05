@@ -18,7 +18,7 @@ import ContentCore
     private var backgroundEnabled:Bool{defaults.bool(forKey:"reader.ruleTasks.background.v1")}
     func schedule(){
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:Self.identifier)
-        guard backgroundEnabled,!paused,let tasks,let due=RuleTaskSchedule.nextDue(tasks,at:Date()) else{return}
+        guard backgroundEnabled,!paused,let tasks,let due=RuleTaskSchedule.nextDue(tasks.filter{$0.permitsNetwork(at:Date())},at:Date()) else{return}
         let request=BGAppRefreshTaskRequest(identifier:Self.identifier)
         request.earliestBeginDate=max(due,Date().addingTimeInterval(15*60))
         do{try BGTaskScheduler.shared.submit(request);defaults.set("已向 iOS 提交后台刷新请求",forKey:"reader.ruleTasks.backgroundStatus.v1")}
@@ -33,7 +33,7 @@ import ContentCore
         guard !running,!paused,(!background || backgroundEnabled),let tasks else{return false}
         running=true;defer{running=false}
         var changed=false
-        for item in RuleTaskSchedule.due(tasks,at:Date(),limit:background ? 1:3){
+        for item in RuleTaskSchedule.due(tasks.filter{$0.permitsNetwork(at:Date())},at:Date(),limit:background ? 1:3){
             if Task.isCancelled || paused || (background && !backgroundEnabled){break}
             if await execute(item.id,background:background){changed=true}
         }
@@ -46,8 +46,22 @@ import ContentCore
     private func persist(_ tasks:[ScheduledRuleTask])throws{
         defaults.set(try RuleTaskSchedule.encode(tasks),forKey:"reader.ruleTasks.v1")
     }
+    private nonisolated static func stillAuthorized(_ claimed:ScheduledRuleTask,background:Bool)->Bool{
+        let defaults=UserDefaults.standard
+        guard !defaults.bool(forKey:"reader.ruleTasks.paused.v1"),
+              !background || defaults.bool(forKey:"reader.ruleTasks.background.v1"),
+              let tasks=try? RuleTaskSchedule.decode(defaults.data(forKey:"reader.ruleTasks.v1") ?? Data()),
+              let current=tasks.first(where:{$0.id==claimed.id}),
+              current.permitsNetwork(at:Date()),
+              current.networkAuthorizationID==claimed.networkAuthorizationID,
+              current.lastAttempt==claimed.lastAttempt,
+              current.url==claimed.url,current.subscriptionID==claimed.subscriptionID,current.type==claimed.type,
+              let catalog=try? RuleSubscriptionCatalog.decode(defaults.data(forKey:"reader.rulesub.catalog.v1") ?? Data()) else{return false}
+        return catalog.contains{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}
+    }
     private func execute(_ id:UUID,background:Bool)async->Bool{
         guard !paused,(!background || backgroundEnabled),var values=tasks,
+              values.first(where:{$0.id==id})?.permitsNetwork(at:Date())==true,
               let claimed=RuleTaskSchedule.claim(id,in:&values,at:Date()) else{return false}
         do{try persist(values)}catch{return false}
         var result="执行失败",success=false
@@ -55,10 +69,13 @@ import ContentCore
             guard catalogContains(claimed),let url=URL(string:claimed.url),let origin=HTTPSOrigin(url) else{throw SourceEditError.invalid}
             try Task.checkCancellation()
             let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
-            let response=try await client.perform(SourceRequest(url:url))
+            guard let until=claimed.networkAuthorizedUntil,Self.stillAuthorized(claimed,background:background) else{throw NetworkError.authorizationDenied}
+            let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+            let lease=try grants.grant(sourceKey:"rule-task:"+id.uuidString,origin:origin,expiresAt:min(until,Date().addingTimeInterval(120)))
+            let response=try await client.performAuthorized(SourceRequest(url:url),authorization:lease,additionalCheck:{Self.stillAuthorized(claimed,background:background)})
             guard origin.allows(response.url) else{throw NetworkError.invalidURL}
             try Task.checkCancellation()
-            guard !paused,(!background || backgroundEnabled),catalogContains(claimed),
+            guard Self.stillAuthorized(claimed,background:background),!paused,(!background || backgroundEnabled),catalogContains(claimed),
                   let current=tasks?.first(where:{$0.id==id}),current.enabled,current.lastAttempt==claimed.lastAttempt else{throw CancellationError()}
             if claimed.type==3{
                 guard response.data.count<=256*1024,let raw=String(data:response.data,encoding:.utf8) else{throw CleanupError.limit}

@@ -17,6 +17,37 @@ private actor Fixture:ScriptHTTPTransport {
 }
 final class ScriptIntegrationTests:XCTestCase {
     let base=URL(string:"https://example.test")!
+    func testJsoupDocumentElementElementsChain()async throws{
+        let session=SourceScriptSession(sourceID:"dom")
+        let html="<main><div class='book' id='one'><a href='/book/1'>甲<b>乙</b></a><span>作者</span></div><div class='book'>第二本</div></main>"
+        let context=SourceScriptContext(result:.string(html),baseURL:base)
+        let code="""
+        var doc=org.jsoup.Jsoup.parse(result,baseUrl);
+        var items=doc.select('div.book');
+        var first=items.get(0), link=first.selectFirst('a');
+        [items.size(),items.eachText(),first.id(),link.text(),link.ownText(),link.attr('href'),link.absUrl('href'),
+          link.parent().id(),link.nextElementSibling().text(),first.children().size(),first.nextElementSibling().text(),
+          doc.select("div[id='one'] > a").size(),java.getString('a@href',first,true)]
+        """
+        let result=try await session.evaluate(code,context:context)
+        XCTAssertEqual(result,.array([.integer(2),.array([.string("甲乙作者"),.string("第二本")]),.string("one"),.string("甲乙"),.string("甲"),.string("/book/1"),.string("https://example.test/book/1"),.string("one"),.string("作者"),.integer(2),.string("第二本"),.integer(1),.string("https://example.test/book/1")]))
+    }
+    func testNestedCSSDOMHandlesAndUnsupportedMethod()async throws{
+        let session=SourceScriptSession(sourceID:"dom",sharedScope:true)
+        let context=SourceScriptContext(result:.string("<div id='p'><a href='/a'>A</a><a href='/b'>B</a></div>"))
+        let result=try await session.evaluate("globalThis.saved=java.getElement('@CSS:a'); [saved.parent().id(),saved.nextElementSibling().text(),java.getElements('@CSS:a').size(),typeof Packages]",context:context)
+        XCTAssertEqual(result,.array([.string("p"),.string("B"),.integer(2),.string("undefined")]))
+        do{_=try await session.evaluate("saved.parent()",context:context);XCTFail("cross-evaluation handle")}catch{}
+        do{_=try await session.evaluate("Jsoup.parse(result).remove()",context:context);XCTFail("unregistered method")}catch{}
+        do{_=try await session.evaluate("Jsoup.parse(result).select(':has(a)')",context:context);XCTFail("unsupported CSS")}catch{}
+    }
+    func testReadOnlyResponseAndListMethods()async throws{
+        let fixture=Fixture()
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
+        let session=SourceScriptSession(sourceID:"test")
+        let value=try await session.evaluate("var r=java.connect('/a'); var h=r.headers(); var bytes=java.strToBytes('ab');[h.get('content-type'),h.size(),h.containsKey('set-cookie'),bytes.size(),bytes.get(0)]",context:SourceScriptContext(baseURL:base),additional:network)
+        XCTAssertEqual(value,.array([.string("text/plain"),.integer(1),.bool(false),.integer(2),.integer(97)]))
+    }
     func testAjaxTestAllAuthorized()async throws{
         let fixture=Fixture()
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)

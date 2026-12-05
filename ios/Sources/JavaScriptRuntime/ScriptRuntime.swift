@@ -283,13 +283,72 @@ public actor ScriptRuntime {
     const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','getZipByteArrayContent','getZipStringContent','log','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
     const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
+    const hasDOM = extra.includes('__domParse');
+    const handles = new WeakMap();
+    const mapView = raw => {
+        const value=Object.assign(Object.create(null),raw);
+        const keys=Object.keys(value);
+        // Preserve ordinary property/JSON access. Java read-only methods are
+        // non-enumerable, and cannot override a response header of that name.
+        const methods={get:k=>Object.prototype.hasOwnProperty.call(raw,String(k))?raw[String(k)]:null,
+            size:()=>keys.length,containsKey:k=>Object.prototype.hasOwnProperty.call(raw,String(k)),
+            keySet:()=>listView(keys.slice())};
+        for(const k of Object.keys(methods)) if(!Object.prototype.hasOwnProperty.call(value,k))
+            Object.defineProperty(value,k,{value:methods[k]});
+        return Object.freeze(value);
+    };
+    const listView = a => {
+        Object.defineProperties(a,{
+            get:{value:i=>{if(!Number.isSafeInteger(i)||i<0||i>=a.length)throw new RangeError('LIST_INDEX');return a[i];}},
+            size:{value:()=>a.length},
+            isEmpty:{value:()=>a.length===0},
+            first:{value:()=>a[0]??null},
+            last:{value:()=>a[a.length-1]??null},
+            eachText:{value:()=>listView(a.map(x=>typeof x?.text==='function'?x.text():String(x)))},
+            text:{value:()=>a.map(x=>typeof x?.text==='function'?x.text():String(x)).filter(Boolean).join(' ')},
+            attr:{value:k=>{for(const x of a){if(typeof x?.hasAttr==='function'&&x.hasAttr(k))return x.attr(k);}return '';}}
+        });
+        return a;
+    };
+    const wrapDOM = value => {
+        if(Array.isArray(value))return listView(value.map(wrapDOM));
+        if(value===null||typeof value!=='object'||typeof value.__readerDOM!=='string')return value;
+        const token=value.__readerDOM;
+        const target=Object.create(null);
+        const methods=['select','selectFirst','text','ownText','html','outerHtml','attr','absUrl','hasAttr','children','parent','nextElementSibling','previousElementSibling','tagName','id','className','body','head','title','toString'];
+        for(const name of methods)Object.defineProperty(target,name,{value:(...args)=>wrapDOM(call('__domInvoke',[token,name,...args]))});
+        Object.defineProperty(target,'toJSON',{value:()=>target.outerHtml()});
+        Object.defineProperty(target,Symbol.toPrimitive,{value:()=>target.outerHtml()});
+        const proxy=new Proxy(Object.freeze(target),{get:(obj,name)=>{
+            if(name==='then'||typeof name==='symbol'||Object.prototype.hasOwnProperty.call(obj,name))return obj[name];
+            throw new Error('DOM_UNSUPPORTED:'+String(name));
+        }});
+        handles.set(proxy,token);
+        return proxy;
+    };
+    if(hasDOM){
+        const Jsoup=Object.freeze({parse:(...args)=>wrapDOM(call('__domParse',args))});
+        Object.defineProperty(globalThis,'org',{value:Object.freeze({jsoup:Object.freeze({Jsoup})}),writable:false,configurable:false});
+        Object.defineProperty(globalThis,'Jsoup',{value:Jsoup,writable:false,configurable:false});
+    }
     const wrap = r => Object.freeze({body:()=>r.body,code:()=>r.code,statusCode:()=>r.code,url:()=>r.url,
-        message:()=>r.message,headers:()=>r.headers,header:k=>r.headers[String(k).toLowerCase()] ?? null,
+        message:()=>r.message,headers:()=>mapView(r.headers),header:k=>r.headers[String(k).toLowerCase()] ?? null,
         isSuccessful:()=>r.code>=200&&r.code<300});
-    for (const name of [...new Set([...names,...extra])]) Object.defineProperty(tools, name, {value:(...args)=>{
+    for (const name of [...new Set([...names,...extra])].filter(x=>!x.startsWith('__dom'))) Object.defineProperty(tools, name, {value:(...args)=>{
+        if(hasDOM && (name==='getString'||name==='getStringList') && args[1] && handles.has(args[1])){
+            return wrapDOM(call('__domReadRule',[handles.get(args[1]),args[0],name==='getString',args[2]===true]));
+        }
+        // Existing JSON and legacy selector results keep their original shape.
+        // Simple explicit CSS node selection may return live DOM handles.
+        if(hasDOM && (name==='getElement'||name==='getElements') && args.length===1 &&
+            typeof args[0]==='string' && /^@css:/i.test(args[0]) &&
+            !args[0].slice(5).includes('@') && !args[0].includes('&&') && !args[0].includes('||') && !args[0].includes('%%')){
+            return wrapDOM(call('__domSelectRule',[args[0].slice(5),name==='getElement']));
+        }
         const value=call(name,args);
-        if (name==='ajaxAll' || name==='ajaxTestAll') return value.map(wrap);
+        if (name==='ajaxAll' || name==='ajaxTestAll') return listView(value.map(wrap));
         if (['connect','head','post'].includes(name) || (name==='get' && args.length>=2)) return wrap(value);
+        if(Array.isArray(value))return listView(value);
         return value;
     },enumerable:true});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});

@@ -63,7 +63,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     init(){
-        let grants=SourceAuthorizationStore()
+        let grants=SourceAuthorizationStore.keychain()
         let registry=LoginRegistry(vault:KeychainCookieVault(),authorizationStore:grants)
         _loginRegistry=State(initialValue:registry)
         _searchTransport=State(initialValue:AnonymousSearchTransport(loginRegistry:registry,authorizationStore:grants))

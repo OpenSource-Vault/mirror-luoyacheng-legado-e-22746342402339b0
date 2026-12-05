@@ -69,15 +69,26 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     private let context:SourceScriptContext
     private let downstream:(any ScriptUtilityProvider)?
     private let pure=JavaUtilityBridge()
+    private let dom=ScriptDOMArena()
     private let now:@Sendable ()->Date
     init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?,now:@escaping @Sendable ()->Date) {
         self.variables=variables;self.context=context;self.downstream=downstream;self.now=now
     }
-    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete"]+(downstream?.additionalMethods ?? []) }
+    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete","__domParse","__domInvoke","__domSelectRule","__domReadRule"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
+        if ["__domParse","__domInvoke","__domSelectRule","__domReadRule"].contains(name){
+            do{
+                let value=try dom.invoke(name,args:args,defaultHTML:(context.src == .null ? context.result:context.src).string,defaultBase:context.baseURL)
+                guard !control.isCancelled else{return ScriptEnvelope.fail("DOM_CANCELLED")}
+                return ScriptEnvelope.ok(value)
+            }catch let error as RuleError{
+                if case .unsupported(let method)=error{return ScriptEnvelope.fail("DOM_UNSUPPORTED:"+String(method.prefix(128)))}
+                return ScriptEnvelope.fail("DOM_LIMIT_OR_INVALID")
+            }catch{return ScriptEnvelope.fail("DOM_INVALID")}
+        }
         if ["cacheGet","cachePut","cacheDelete"].contains(name){
             lock.lock();defer{lock.unlock()}
             do{
