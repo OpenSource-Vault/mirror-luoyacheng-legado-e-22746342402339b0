@@ -96,3 +96,6 @@ B/C 收尾：旧版脚本登录动作及临时表单桥接；保留授权、同�
 确认228项及双架构通过；集中实现受限 loginCheckJs 与批量即时回存、失败保留及存储付费/卷名校验，待CI。
 
 参考 GPL-3.0 Aminark/legado-ios 固定提交 47175e18 的独立 WebKit 会话和测试思路，自主实现离线 DOM 正文管线；记录差异，集中CI。
+
+
+CI 47491659035（c09f082）：232 项测试，230 通过、2 失败；失败于 OfflineDOMRenderer 的 WebKit 内容拦截器正则不支持 alternation（WKErrorDomain Code=6），后续构建跳过。将协议拦截拆成单独锚定规则（http/https/file/ftp/ws/wss），保留 CSP、非持久会话及导航拒绝；补输入边界和取消回归。新提交待统一 CI，未确认 WebKit 真机、真实源差分或完整 B/C；D 仍锁定。

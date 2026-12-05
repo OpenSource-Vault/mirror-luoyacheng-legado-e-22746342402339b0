@@ -34,7 +34,12 @@ import WebKit
         self.script=script
         // Block every external URL at the WebKit request layer; CSP also
         // denies fetch, XHR, workers, form submission, frames and media.
-        let rules=#"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^(file|ftp|ws|wss)://"},"action":{"type":"block"}}]"#
+        // WebKit supports a restricted regex grammar (no alternation).
+        // Compile one anchored scheme per rule; keep the deny policy intact.
+        let rules = try String(decoding: JSONSerialization.data(withJSONObject:
+            ["http","https","file","ftp","ws","wss"].map { scheme in
+                ["trigger":["url-filter":"^"+scheme+":"],"action":["type":"block"]]
+            }), as: UTF8.self)
         let list:WKContentRuleList=try await withCheckedThrowingContinuation{continuation in
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier:ruleID,encodedContentRuleList:rules){list,error in
                 if let list{continuation.resume(returning:list)}

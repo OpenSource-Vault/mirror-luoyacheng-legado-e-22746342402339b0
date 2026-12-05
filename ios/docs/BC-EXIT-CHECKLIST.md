@@ -35,3 +35,6 @@
 
 - 最新已验证基线 320d6c6（230 tests + 双架构）。
 - 新增 WebView 离线 DOM 子集候选；原版网络 WebView 请求选项、sourceRegex、真机仍未闭环。
+
+
+CI 47491659035（c09f082）：232 项测试，230 通过、2 失败；失败于 OfflineDOMRenderer 的 WebKit 内容拦截器正则不支持 alternation（WKErrorDomain Code=6），后续构建跳过。将协议拦截拆成单独锚定规则（http/https/file/ftp/ws/wss），保留 CSP、非持久会话及导航拒绝；补输入边界和取消回归。新提交待统一 CI，未确认 WebKit 真机、真实源差分或完整 B/C；D 仍锁定。

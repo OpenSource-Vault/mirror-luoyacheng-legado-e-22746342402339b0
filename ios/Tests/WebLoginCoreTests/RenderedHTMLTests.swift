@@ -17,6 +17,21 @@ final class RenderedHTMLTests:XCTestCase {
         XCTAssertTrue(result.contains(">inline-rule</div>"))
         XCTAssertFalse(result.contains(">before</div>"))
     }
+    @MainActor func testOfflineDOMRejectsInvalidInput() async throws {
+        for (html,script) in [("",""),("<p>text</p>","\0"),(String(repeating:"a",count:512*1024+1),""),("<p>text</p>",String(repeating:"a",count:32*1024+1))] {
+            do {
+                _=try await OfflineDOMRenderer.render(html:html,script:script)
+                XCTFail("Invalid offline DOM input accepted")
+            } catch { }
+        }
+    }
+    @MainActor func testOfflineDOMCancellation() async throws {
+        let task=Task { try await OfflineDOMRenderer.render(html:"<p>text</p>",script:"") }
+        task.cancel()
+        do { _=try await task.value; XCTFail("Cancelled renderer completed") }
+        catch is CancellationError { }
+        catch { XCTFail("Expected cancellation, got \(error)") }
+    }
     @MainActor func testLocalDynamicDOM() async throws {
         let config=WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
