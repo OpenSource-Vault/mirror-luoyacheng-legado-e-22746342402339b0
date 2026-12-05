@@ -243,6 +243,17 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(try StaticPageRequest.validate(request,source:src,permission:granted).method,.head)
         XCTAssertThrowsError(try StaticPageRequest.validate(SourceRequest(url:URL(string:"https://other.test/book")!,method:.head),source:src,permission:granted))
     }
+    func testResponseScopedSharedScriptFields()async throws{
+        let src=try source(),permission=try permission(src).grantingScript(true)
+        let session=OnlineRuleSession(source:src,permission:permission)
+        let a=try await session.strings("@js:globalThis.readerCounter=1; result",in:"first")
+        XCTAssertEqual(a,["first"])
+        let b=try await session.strings("@js:++readerCounter + ':' + result",in:"second")
+        XCTAssertEqual(b,["2:second"])
+        let fresh=OnlineRuleSession(source:src,permission:permission)
+        let c=try await fresh.strings("@js:typeof readerCounter",in:"")
+        XCTAssertEqual(c,["undefined"])
+    }
     func testInlineLibraryAndPermission()async throws{
         let raw=#"{"bookSourceUrl":"https://books.example.test","jsLib":"function decorate(x){return x+'!';}","searchUrl":"@js:'/search?q='+encodeURIComponent(decorate(key))","ruleSearch":{"bookList":"$.books[*]","name":"@js:decorate(JSON.parse(result).name)","bookUrl":"$.url"}}"#
         let source=try XCTUnwrap(SourceCodec.decode(Data(raw.utf8)).first)

@@ -17,6 +17,21 @@ final class ScriptTests:XCTestCase {
         let value=try await runtime.evaluate("typeof secret")
         XCTAssertEqual(value,.string("undefined"))
     }
+    func testResponseScopedLibraryAndGlobals()async throws{
+        let runtime=ScriptRuntime(sharedScope:true)
+        let library="let calls=0; function next(){return ++calls}"
+        let first=try await runtime.evaluate("globalThis.memo={value:7}; next()",library:library)
+        XCTAssertEqual(first,.integer(1))
+        let second=try await runtime.evaluate("[next(),memo.value,result]",bindings:["result":.string("new")],library:library)
+        XCTAssertEqual(second,.array([.integer(2),.integer(7),.string("new")]))
+        let third=try await runtime.evaluate("typeof result",library:library)
+        XCTAssertEqual(third,.string("undefined"))
+        do{_ = try await runtime.evaluate("memo.value=99; throw Error('reset')",library:library);XCTFail("expected failure")}catch{}
+        let reset=try await runtime.evaluate("[next(),typeof memo]",library:library)
+        XCTAssertEqual(reset,.array([.integer(1),.string("undefined")]))
+        let other=try await ScriptRuntime(sharedScope:true).evaluate("typeof memo")
+        XCTAssertEqual(other,.string("undefined"))
+    }
     func testInterruptAndRecovery() async throws {
         let runtime=ScriptRuntime()
         do {

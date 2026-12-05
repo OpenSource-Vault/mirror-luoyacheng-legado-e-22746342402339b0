@@ -105,12 +105,12 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
 /// Changes are published only when the script finishes successfully.
 public actor SourceScriptSession {
     public let sourceID:String
-    private let runtime=ScriptRuntime()
+    private let runtime:ScriptRuntime
     private var variables:ScriptVariables
     private var active=false
     private let storage:SQLiteSourceStore?
     private let expectedSource:SourceDocument?
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource }
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,sharedScope:Bool=false) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.runtime=ScriptRuntime(sharedScope:sharedScope) }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
