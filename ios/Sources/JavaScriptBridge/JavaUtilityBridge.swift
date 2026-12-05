@@ -14,7 +14,16 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
                   call.count==2,let name=call[0].string,case .array(let args)=call[1],args.count<=3 else { throw JavaUtilityError.invalidInput }
             response=["ok":.bool(true),"value":try dispatch(name,args)]
         } catch {
-            response=["ok":.bool(false),"error":.string("Invalid or unsupported java utility call")]
+            let code:String
+            switch error{
+            case JavaUtilityError.invalidInput:code="UTILITY_INVALID"
+            case JavaUtilityError.unsupportedEncoding:code="UTILITY_CHARSET_UNSUPPORTED"
+            case JavaUtilityError.unsupportedFlags:code="UTILITY_FLAGS_UNSUPPORTED"
+            case JavaUtilityError.limitExceeded:code="UTILITY_LIMIT"
+            case JavaUtilityError.unknownMethod:code="UTILITY_UNSUPPORTED"
+            default:code="UTILITY_INVALID"
+            }
+            response=["ok":.bool(false),"error":.string(code)]
         }
         guard let data=try? JSONEncoder().encode(response),data.count <= 512*1024 else { return #"{"ok":false,"error":"Utility output limit"}"# }
         return String(decoding:data,as:UTF8.self)

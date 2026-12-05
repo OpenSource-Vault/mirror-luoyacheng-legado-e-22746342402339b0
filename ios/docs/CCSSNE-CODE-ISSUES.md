@@ -20,3 +20,9 @@
 | C14 | B03–B09：真实源、UI、Web、RSS、字体、媒体、备份仍有实现与验收差距 | 参见 CCSSNE-BLOCKERS.md 与 CCSSNE-USER-HANDOFF.md，非本批完成 |
 
 新代码未获本批构建结果；不标记 parity-tested，不发行 IPA。上游对照 AnalyzeRule.kt 163–329、740–770 与 AnalyzeUrl.kt 140–264。
+
+## 第三十批补充
+
+- C01–C07：CI #96 通过 iOS 合成回归；Android 实测未执行，不提升为 parity-tested。
+- C08：本地 OpenJDK 21.0.12.1 参考探针证明 ASCII、ISO-8859-1 不可映射字符替换为 '?'（每个 Unicode 标量）；ASCII 非法高字节解码为 U+FFFD。补齐对应桥接与脱敏 UTILITY_* 错误，新增 JSON fixture。GBK 可映射字符、Hutool Base64/Hex 容错与 Android 对照仍待实测，不宣称完整。fixture 明确分开 JDK、源码/规范预期和 Android 未验证。
+- C11：新增 SourceAuthorizationStore/Lease，有期限、按源和精确 HTTPS origin、代际撤销、独立 Keychain 服务（可选）。SearchPermission、OnlineRuleSession 脚本桥与 AnonymousSearchTransport 增加可选租约检查。旧调用不自动迁移；尚未接入 App 全局授权管理、全部 WebView/Cookie/媒体/RSS 出口。撤销阻止后续检查点，不保证撤回已发请求；持久撤销写入失败须由宿主处理。HTTP/跨域仍不新增例外。

@@ -31,10 +31,13 @@ public enum CookieSnapshot {
 #if canImport(Security)
 /// Explicit per-source opt-in. No credentials are exported with source JSON.
 public struct KeychainCookieVault: CookieVault {
-    public init() {}
+    private let service:String
+    public init() {service="org.opensourcevault.legado.reader.cookies"}
+    // Separate authorization records from credentials/cookie namespaces.
+    init(service:String){self.service=service}
     private func query(_ id: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "org.opensourcevault.legado.reader.cookies",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: id,
          kSecUseDataProtectionKeychain as String: true]
     }

@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
+  "androidExecution": "not-run",
+  "reference": "JDK 21.0.12.1 charset probe; Base64/Hex cases are existing iOS/source-derived expectations, not Android golden captures",
+  "cases": [
+    {
+      "method": "strToBytes",
+      "args": [
+        "A中é😀",
+        "US-ASCII"
+      ],
+      "expected": [
+        65,
+        63,
+        63,
+        63
+      ],
+      "evidence": "jdk21"
+    },
+    {
+      "method": "strToBytes",
+      "args": [
+        "A中é😀",
+        "ISO-8859-1"
+      ],
+      "expected": [
+        65,
+        63,
+        -23,
+        63
+      ],
+      "evidence": "jdk21"
+    },
+    {
+      "method": "strToBytes",
+      "args": [
+        "A中é😀",
+        "UTF-8"
+      ],
+      "expected": [
+        65,
+        -28,
+        -72,
+        -83,
+        -61,
+        -87,
+        -16,
+        -97,
+        -104,
+        -128
+      ],
+      "evidence": "jdk21"
+    },
+    {
+      "method": "strToBytes",
+      "args": [
+        "A中é😀",
+        "UTF-16"
+      ],
+      "expected": [
+        -2,
+        -1,
+        0,
+        65,
+        78,
+        45,
+        0,
+        -23,
+        -40,
+        61,
+        -34,
+        0
+      ],
+      "evidence": "jdk21"
+    },
+    {
+      "method": "bytesToStr",
+      "args": [
+        [
+          65,
+          -1
+        ],
+        "US-ASCII"
+      ],
+      "expected": "A�",
+      "evidence": "jdk21"
+    },
+    {
+      "method": "bytesToStr",
+      "args": [
+        [
+          65,
+          -1
+        ],
+        "ISO-8859-1"
+      ],
+      "expected": "Aÿ",
+      "evidence": "jdk21"
+    },
+    {
+      "method": "bytesToStr",
+      "args": [
+        [
+          65,
+          -1
+        ],
+        "UTF-8"
+      ],
+      "expected": "A�",
+      "evidence": "jdk21"
+    },
+    {
+      "method": "base64DecodeToByteArray",
+      "args": [
+        null
+      ],
+      "expected": null,
+      "evidence": "upstream-source"
+    },
+    {
+      "method": "base64DecodeToByteArray",
+      "args": [
+        "   "
+      ],
+      "expected": null,
+      "evidence": "upstream-source"
+    },
+    {
+      "method": "base64DecodeToByteArray",
+      "args": [
+        "YQ"
+      ],
+      "expected": [
+        97
+      ],
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "base64DecodeToByteArray",
+      "args": [
+        "_w",
+        8
+      ],
+      "expected": [
+        -1
+      ],
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "base64Encode",
+      "args": [
+        "a",
+        3
+      ],
+      "expected": "YQ",
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "base64Decode",
+      "args": [
+        "6Q==",
+        "ISO-8859-1"
+      ],
+      "expected": "é",
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "hexDecodeToByteArray",
+      "args": [
+        "FF00"
+      ],
+      "expected": [
+        -1,
+        0
+      ],
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "hexEncodeToString",
+      "args": [
+        "abc"
+      ],
+      "expected": "616263",
+      "evidence": "existing-ios"
+    },
+    {
+      "method": "hexDecodeToString",
+      "args": [
+        "abc"
+      ],
+      "errorCode": "UTILITY_INVALID",
+      "evidence": "ios-strict-policy"
+    },
+    {
+      "method": "base64Decode",
+      "args": [
+        "a",
+        0
+      ],
+      "errorCode": "UTILITY_INVALID",
+      "evidence": "ios-strict-policy"
+    },
+    {
+      "method": "strToBytes",
+      "args": [
+        "x",
+        "invalid-charset-name"
+      ],
+      "errorCode": "UTILITY_CHARSET_UNSUPPORTED",
+      "evidence": "ios-strict-policy"
+    }
+  ]
+}

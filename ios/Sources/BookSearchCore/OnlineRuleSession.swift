@@ -85,7 +85,7 @@ public actor OnlineRuleSession {
         }
         if permission.allowScriptNetwork,network==nil{
             guard let transport,!permission.allowLogin else{throw SearchFailure.permission}
-            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[sourceURL],allowPOST:permission.allowPOST,maxRequests:6),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:baseURL ?? sourceURL)
+            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[sourceURL],allowPOST:permission.allowPOST,maxRequests:6,authorization:permission.authorization),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:baseURL ?? sourceURL)
         }
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
         func serialized(_ value:JSONValue)throws->String{

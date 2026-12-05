@@ -17,11 +17,14 @@ public struct ScriptNetworkPolicy: Sendable {
     private let origins:Set<HTTPSOrigin>
     public let allowPOST:Bool
     public let maxRequests:Int
-    public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6) {
+    private let authorization:SourceAuthorizationLease?
+    public init(approvedOrigins:[URL]=[],allowPOST:Bool=false,maxRequests:Int=6,authorization:SourceAuthorizationLease?=nil) {
         origins=Set(approvedOrigins.compactMap{HTTPSOrigin($0)})
-        self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests))
+        self.allowPOST=allowPOST;self.maxRequests=min(12,max(0,maxRequests));self.authorization=authorization
     }
+    public var active:Bool {authorization?.isActive(capability:.script) ?? true}
     public func allows(_ request:SourceRequest)->Bool {
+        guard authorization?.allows(request,capability:.script) ?? true else{return false}
         guard let origin=HTTPSOrigin(request.url),origins.contains(origin) else { return false }
         return request.method != .post || allowPOST
     }
@@ -62,7 +65,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
     }
     private func checkGrant()throws{
         lock.lock();defer{lock.unlock()}
-        guard !revoked else{throw ScriptNetworkError.denied}
+        guard !revoked,policy.active else{throw ScriptNetworkError.denied}
     }
     public init(policy:ScriptNetworkPolicy,transport:any ScriptHTTPTransport,baseURL:URL?=nil) {
         self.policy=policy;self.transport=transport;self.baseURL=baseURL;remaining=policy.maxRequests

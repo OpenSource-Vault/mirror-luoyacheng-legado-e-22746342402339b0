@@ -1,2 +1,2 @@
 E
-Batch 29 checkpoint: HTML4 getString overloads, source header consistency, redacted network status and instance revocation. Tests/build only, no release.
+Batch 30 checkpoint: encoding fixtures, stable utility errors, scoped revocable authorization leases, search/script checkpoints. No release.

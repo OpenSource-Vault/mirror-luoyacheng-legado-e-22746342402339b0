@@ -47,7 +47,9 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
                   policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}
             if LoginResponseCheck.script(source) != nil,!permission.allowScript{throw SearchFailure.permission}
             let response=try await loginRegistry.performAuthenticated(request,for:policy,responseLimit:limit)
+            guard permission.allows(request) else{throw SearchFailure.permission}
             try await LoginResponseCheck.verify(response,source:source,permission:permission)
+            guard permission.allows(request) else{throw SearchFailure.permission}
             return response
         }
         let id=source.id
@@ -61,7 +63,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:24*1024*1024,loginOrigin:permission.origin)
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
-        return try await client.perform(request,responseLimit:limit)
+        guard permission.allows(request) else{throw SearchFailure.permission}
+        let response=try await client.perform(request,responseLimit:limit)
+        guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
+        return response
     }
 }
 public struct SearchOutcome:Sendable {

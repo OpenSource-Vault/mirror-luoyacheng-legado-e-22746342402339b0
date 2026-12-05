@@ -41,7 +41,13 @@ public enum JavaUtilities {
     /// Java String.getBytes("UTF-16") emits a big-endian BOM, unlike
     /// Foundation's native-endian default. Keep strict helpers for file parsing.
     public static func javaBytes(_ value:String,charset:String="UTF-8")throws->Data{
-        if try encoding(charset) == .utf16{
+        let enc=try encoding(charset)
+        if enc == .ascii || enc == .isoLatin1{
+            try bound(value)
+            let max:UInt32=enc == .ascii ? 127:255
+            return Data(value.unicodeScalars.map{ $0.value<=max ? UInt8($0.value):63 })
+        }
+        if enc == .utf16{
             try bound(value)
             if value.isEmpty{return Data()}
             let raw=try bytes(value,charset:"UTF-16BE")
@@ -55,6 +61,15 @@ public enum JavaUtilities {
     public static func javaText(_ data:Data,charset:String="UTF-8")throws->String{
         guard data.count<=maxInput else{throw JavaUtilityError.limitExceeded}
         let enc=try encoding(charset)
+        if enc == .ascii || enc == .isoLatin1{
+            var result=""
+            for byte in data{
+                let value:UInt32=enc == .ascii && byte>127 ? 0xFFFD:UInt32(byte)
+                if let scalar=UnicodeScalar(value){result.unicodeScalars.append(scalar)}
+            }
+            try bound(result)
+            return result
+        }
         if enc == .utf8{
             let result=String(decoding:data,as:UTF8.self)
             try bound(result)
@@ -157,7 +172,7 @@ public enum JavaUtilities {
                 // Java UTF-16 emits a big-endian BOM for each encoded run.
                 data = Data([0xFE, 0xFF]) + (try bytes(pending, charset: "UTF-16BE"))
             } else {
-                data = try bytes(pending, charset: charset)
+                data = try javaBytes(pending, charset: charset)
             }
             result += data.map { String(format:"%%%02X",$0) }.joined()
             pending = ""
