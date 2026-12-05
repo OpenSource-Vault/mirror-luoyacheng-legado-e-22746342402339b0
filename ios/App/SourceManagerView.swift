@@ -28,7 +28,7 @@ struct SourceJSONFile:FileDocument {
     @State private var group:SourceGroupFilter = .all
     private func selectGroup(_ value:SourceGroupFilter = .all,enabled state:SourceEnabledFilter = .all,discovery:Int=0,login:Bool=false){group=value;enabled=state;discoveryFilter=discovery;loginFilter=login;checkFilter="全部"}
     @State private var enabled:SourceEnabledFilter = .all
-    @State private var sort:SourceSort = .original
+    @State private var sort:SourceSort = .priority
     @State private var selection=Set<String>()
     @State private var selecting=false
     @State private var busy=false
@@ -36,6 +36,12 @@ struct SourceJSONFile:FileDocument {
     @State private var editor:EditorTarget?
     @State private var deleteConfirmation=false
     @State private var groupDialog=false
+    @State private var groupAdd=true
+    @State private var manageGroups=false
+    @State private var manifest:[String]=[]
+    @State private var manifestImport=false
+    @State private var shareURL:URL?
+    @State private var sharing=false
     @State private var groupText=""
     @State private var exportConfirmation=false
     @State private var exportFile=SourceJSONFile()
@@ -74,9 +80,10 @@ struct SourceJSONFile:FileDocument {
         }
         switch domainSort{
         case "url":rows.sort{$0.url.localizedStandardCompare($1.url) == .orderedAscending}
-        case "time":rows.sort{($0.fields["lastUpdateTime"]?.int ?? 0)<($1.fields["lastUpdateTime"]?.int ?? 0)}
+        case "weight":rows.sort{($0.fields["weight"]?.int ?? 0)<($1.fields["weight"]?.int ?? 0)}
+        case "time":rows.sort{($0.fields["lastUpdateTime"]?.int ?? 0)>($1.fields["lastUpdateTime"]?.int ?? 0)}
         case "response":rows.sort{($0.fields["respondTime"]?.int ?? 0)<($1.fields["respondTime"]?.int ?? 0)}
-        case "enabled":rows.sort{($0.enabled ? 0:1)<($1.enabled ? 0:1)}
+        case "enabled":return rows.sorted{a,b in if a.enabled != b.enabled{return descending ? !a.enabled:a.enabled};return a.name.localizedStandardCompare(b.name) == .orderedAscending}
         default:break
         }
         return descending ? Array(rows.reversed()):rows
@@ -103,10 +110,10 @@ struct SourceJSONFile:FileDocument {
 
     private var sourceList:some View {
         List {
-            if selecting { batchSection }
+            if selecting && kind == .rss { batchSection }
             if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
         }.listStyle(.plain)
-        .safeAreaInset(edge:.bottom){if selecting{selectionBar}}
+        .safeAreaInset(edge:.bottom){if selecting || kind == .book{selectionBar}}
     }
     @ViewBuilder private var importSection:some View {
             Section {
@@ -174,7 +181,7 @@ struct SourceJSONFile:FileDocument {
                             Button("启用发现"){patch(SourceMetadataPatch(discoveryEnabled:true))}
                             Button("停用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
                         }
-                        Button("设置分组"){groupText="";groupDialog=true}
+                        Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
                         Button("导出"){exportConfirmation=true}
                         Button("删除",role:.destructive){deleteConfirmation=true}
                     }.disabled(selection.isEmpty || busy)
@@ -182,11 +189,30 @@ struct SourceJSONFile:FileDocument {
     }
     private var selectionBar:some View{
         HStack(spacing:8){
-            Button("全选"){selection.formUnion(visible.map(\.id))}.accessibilityLabel("全选当前筛选结果")
-            Button("反选"){selection.formSymmetricDifference(Set(visible.map(\.id)))}
-            Button("清空"){selection.removeAll()}
+            Button(Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选"){
+                let ids=Set(visible.map(\.id));selecting=true
+                if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
+            }
+            Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
             Spacer(minLength:4)
             Button("删除",role:.destructive){deleteConfirmation=true}.disabled(selection.isEmpty)
+            if kind == .book{Menu{
+                Button("启用选中"){patch(SourceMetadataPatch(enabled:true))}
+                Button("禁用选中"){patch(SourceMetadataPatch(enabled:false))}
+                Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
+                Button("移除分组"){groupAdd=false;groupText="";groupDialog=true}
+                Button("启用发现"){patch(SourceMetadataPatch(discoveryEnabled:true))}
+                Button("禁用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
+                Button("选中置顶"){moveSelection(top:true)}
+                Button("选中置底"){moveSelection(top:false)}
+                Button("导出选中"){exportConfirmation=true}
+                Button("分享选中书源"){shareSelected()}
+                if let transport{NavigationLink("检测选中书源"){SourceCheckView(records:visible.filter{selection.contains($0.id)},transport:transport)}}
+                Button("选择选中区间"){
+                    let ids=visible.map(\.id),indices=ids.indices.filter{selection.contains(ids[$0])}
+                    if let first=indices.first,let last=indices.last{selection.formUnion(ids[first...last])}
+                }
+            }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)}
         }.buttonStyle(.borderless).font(.subheadline)
             .padding(.horizontal,16).frame(minHeight:52)
             .background(.regularMaterial).disabled(busy)
@@ -223,7 +249,7 @@ struct SourceJSONFile:FileDocument {
                 Menu{
                     Toggle("倒序",isOn:$descending)
                     Button("手动排序"){sort = .priority;domainSort="manual"}
-                    Button("智能排序"){sort = .priority;domainSort="manual"}
+                    Button("智能排序"){sort = .priority;domainSort="weight"}
                     Button("名称排序"){sort = .name;domainSort="manual"}
                     Button("地址排序"){domainSort="url"}
                     Button("更新时间排序"){domainSort="time"}
@@ -234,7 +260,7 @@ struct SourceJSONFile:FileDocument {
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
                     Button("全部"){selectGroup()}
-                    Button("分组管理"){selecting=true;groupText="";groupDialog=true}
+                    Button("分组管理"){manageGroups=true}
                     Button("已启用"){selectGroup(enabled:.enabled)}
                     Button("未启用"){selectGroup(enabled:.disabled)}
                     Button("需要登录"){selectGroup(login:true)}
@@ -252,12 +278,13 @@ struct SourceJSONFile:FileDocument {
                     Button("二维码导入"){qrImport=true}
                     Toggle("按域名分组显示",isOn:$domainGrouping)
                     NavigationLink("帮助"){CompatibilityView()}
-                    Divider()
-                    Button("粘贴导入"){textImport=true}
-                    Button("分享口令"){passphraseImport=true}
-                    if kind == .book{Button("导入 JS 书源"){scriptImport=true}}
-                    Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
-                    Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
+                    if kind == .rss{
+                        Divider()
+                        Button("粘贴导入"){textImport=true}
+                        Button("分享口令"){passphraseImport=true}
+                        Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
+                        Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
+                    }
                 }label:{Image(systemName:"ellipsis")}
             }
         }.disabled(busy)
@@ -274,17 +301,25 @@ struct SourceJSONFile:FileDocument {
         editorPresentation
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
-        .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
         .sheet(isPresented:$passphraseImport){SourcePassphraseView(repository:repository,kind:kind){result in applyImport(result)}}
+        .sheet(isPresented:$manifestImport){NetworkSourceImportView(repository:repository,originalKind:kind,initialManifest:manifest){result in applyImport(result)}}
+        .sheet(isPresented:$manageGroups){OriginalSourceGroupManager(kind:kind,records:$records,repository:repository)}
+        .sheet(isPresented:$sharing,onDismiss:{if let shareURL{try? FileManager.default.removeItem(at:shareURL.deletingLastPathComponent())};shareURL=nil}){if let shareURL{NavigationStack{ShareLink(item:shareURL).padding().navigationTitle("分享选中书源")}}}
     }
     private var filePresentation:some View {
         importPresentation
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]) { result in
             if case .failure(let error)=result{if (error as NSError).code != NSUserCancelledError{status=error.localizedDescription};return}
             perform {
-                let value=try await repository.previewSourceFile(result.get(),kind:kind)
-                originalImport=OriginalImportTarget(value:value)
+                let data=try await repository.readImportData(result.get())
+                if let urls=try OriginalSourceManifest.urls(in:data){manifest=urls;manifestImport=true}
+                else{
+                    let incoming=try SourceCodec.decode(data)
+                    let value=try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind)
+                    originalImport=OriginalImportTarget(value:value)
+                }
             }
         }
         .sheet(item:$originalImport){target in OriginalSourceImportView(preview:target.value,repository:repository){result in applyImport(result)}}
@@ -300,11 +335,11 @@ struct SourceJSONFile:FileDocument {
                 perform { records=try await repository.delete(ids:ids);selection.removeAll() }
             }
         } message:{Text(kind == .rss ? "删除订阅源将同时永久删除该源已保存的文章、已读记录与收藏，保留 Keychain 登录会话。":"删除定义及脚本变量，不删除书架书籍或 Keychain 登录会话。需要清除登录时，请先在来源详情中退出本地会话。")}
-        .alert("设置分组",isPresented:$groupDialog) {
+        .alert(groupAdd ? "添加分组":"移除分组",isPresented:$groupDialog) {
             TextField("多个分组用逗号隔开",text:$groupText)
-            Button("保存"){patch(SourceMetadataPatch(groups:groupText))}
+            Button("确定"){let ids=selection,value=groupText,change:SourceGroupChange=groupAdd ? .add:.remove;perform{records=try await repository.changeGroups(ids:ids,groups:value,change:change)}}
             Button("取消",role:.cancel){}
-        } message:{Text("替换所选来源的全部分组，留空表示未分组。")}
+        } message:{Text("多个分组用逗号隔开。")}
         .confirmationDialog("导出完整原始 JSON？",isPresented:$exportConfirmation,titleVisibility:.visible) {
             Button("导出") {
                 let ids=targets
@@ -355,6 +390,21 @@ struct SourceJSONFile:FileDocument {
             }
             Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             if let entry=checkHistory.result(source){Text(SourceCheckHistory.label(entry)+" · "+entry.date.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary)}
+        }
+    }
+    private func moveSelection(top:Bool){
+        let ids=selection
+        perform{records=try await repository.moveSources(ids:ids,toTop:top);sort = .priority;domainSort="manual";descending=false}
+    }
+    private func shareSelected(){
+        let ids=selection
+        perform{
+            let data=try await repository.export(ids:ids)
+            let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let url=folder.appendingPathComponent("shareBookSource.json")
+            do{try data.write(to:url,options:.atomic)}catch{try? FileManager.default.removeItem(at:folder);throw error}
+            shareURL=url;sharing=true
         }
     }
     private func patch(_ value:SourceMetadataPatch) {
@@ -502,5 +552,47 @@ struct SourceJSONFile:FileDocument {
                 }.disabled(busy || text.isEmpty)}
             }.alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(busy)
+    }
+}
+
+@MainActor private struct OriginalSourceGroupManager:View{
+    let kind:SourceKind
+    @Binding var records:[SourceDocument]
+    let repository:SourceRepository
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected:String?
+    @State private var rename=false
+    @State private var remove=false
+    @State private var name=""
+    @State private var busy=false
+    @State private var error:String?
+    var body:some View{
+        NavigationStack{
+            List(SourceQuery.groups(in:records,kind:kind),id:\.self){group in
+                HStack{
+                    Text(group);Spacer()
+                    Text("\(records.filter{$0.kind==kind && $0.groups.contains(group)}.count)").foregroundStyle(.secondary)
+                    Menu{
+                        Button("重命名"){selected=group;name=group;rename=true}
+                        Button("删除",role:.destructive){selected=group;remove=true}
+                    }label:{Image(systemName:"ellipsis")}
+                }
+            }.listStyle(.plain).navigationTitle("分组管理").navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
+                .alert("重命名分组",isPresented:$rename){TextField("分组名称",text:$name);Button("确定"){if !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{apply(.rename(name))}};Button("取消",role:.cancel){}}
+                .confirmationDialog("删除分组？",isPresented:$remove,titleVisibility:.visible){Button("删除",role:.destructive){apply(.remove)};Button("取消",role:.cancel){}}message:{Text("仅移除分组，不删除书源。")}
+                .alert("操作失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+                .disabled(busy)
+        }.interactiveDismissDisabled(busy)
+    }
+    private func apply(_ change:SourceGroupChange){
+        guard let selected else{return}
+        let ids=Set(records.filter{$0.kind==kind && $0.groups.contains(selected)}.map(\.id))
+        busy=true
+        Task{@MainActor in
+            defer{busy=false}
+            do{records=try await repository.changeGroups(ids:ids,groups:selected,change:change)}
+            catch{self.error=error.localizedDescription}
+        }
     }
 }

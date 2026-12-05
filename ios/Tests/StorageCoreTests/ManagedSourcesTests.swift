@@ -48,6 +48,24 @@ final class ManagedSourcesTests:XCTestCase {
         let again=try await reopened.previewSourceFile(url,kind:.book)
         XCTAssertTrue(again.initiallySelected.isEmpty)
     }
+    func testOriginalGroupAndOrderingActions()throws{
+        try withStore{store in
+            let docs=try decode(#"[{"bookSourceUrl":"a","bookSourceGroup":"x,y","customOrder":1},{"bookSourceUrl":"b","bookSourceGroup":"x","customOrder":2},{"bookSourceUrl":"c","customOrder":3}]"#)
+            _=try store.merge(docs)
+            let added=try store.changeSourceGroups(ids:[docs[0].id],groups:"z,x",change:.add)
+            XCTAssertEqual(added[0].groups,["x","y","z"])
+            let renamed=try store.changeSourceGroups(ids:[docs[0].id,docs[1].id],groups:"x",change:.rename("w"))
+            XCTAssertEqual(renamed[0].groups,["w","y","z"])
+            XCTAssertEqual(renamed[1].groups,["w"])
+            let removed=try store.changeSourceGroups(ids:[docs[0].id],groups:"y",change:.remove)
+            XCTAssertEqual(removed[0].groups,["w","z"])
+            let top=try store.moveSources(ids:[docs[2].id],toTop:true)
+            XCTAssertEqual(SourceQuery(kind:.book,sort:.priority).apply(to:top).map(\.url),["c","a","b"])
+            let bottom=try store.moveSources(ids:[docs[2].id],toTop:false)
+            XCTAssertEqual(SourceQuery(kind:.book,sort:.priority).apply(to:bottom).map(\.url),["a","b","c"])
+            XCTAssertEqual(try store.load(),bottom)
+        }
+    }
     func testImportConflictModes()throws{
         try withStore{store in
             let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)

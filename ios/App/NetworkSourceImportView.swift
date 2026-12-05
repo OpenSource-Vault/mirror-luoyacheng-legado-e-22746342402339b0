@@ -11,6 +11,7 @@ import NetworkCore
     var initialAddress:String=""
     var passphrase:SourceSharePassphrase.Value?=nil
     var originalKind:SourceKind?=nil
+    var initialManifest:[String]=[]
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var address=""
@@ -27,9 +28,9 @@ import NetworkCore
         NavigationStack{
             Form{
                 Section("在线书源 JSON 地址"){
-                    TextField("https://",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextEditor(text:$address).frame(minHeight:80).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .disabled(work != nil || saving || passphrase != nil)
-                        .onChange(of:address){_,_ in preview=[];originalPreview=nil;pendingManifest=[];pendingManifest=[]}
+                        .onChange(of:address){_,_ in preview=[];originalPreview=nil;pendingManifest=[]}
                     Button("获取并预览"){load()}.disabled(work != nil || saving || address.isEmpty)
                     if work != nil{Button("取消请求",role:.cancel){work?.cancel()}}
                     if let passphrase{Text("口令类型："+passphrase.kind.title+"；只导入匹配类型的 JSON。").font(.caption)}
@@ -55,17 +56,19 @@ import NetworkCore
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
                 .alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving).onDisappear{work?.cancel()}
-            .task{if address.isEmpty{address=initialAddress}}
+            .task{if address.isEmpty{address=initialAddress};if !initialManifest.isEmpty,pendingManifest.isEmpty,originalPreview==nil{pendingManifest=initialManifest;confirmManifest=true}}
     }
     private func load(){
         let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)
         if let passphrase,passphrase.isExpired() || passphrase.url != raw || passphrase.kind.sourceKind==nil{error="口令已过期、地址改变或类型暂不支持";return}
-        guard raw.utf8.count<=8192,(try? importRequest(raw)) != nil else{error="请输入有效 HTTPS 地址";return}
+        guard !raw.isEmpty,raw.utf8.count<=32*1024*1024 else{error="请输入书源 JSON 或有效 HTTPS 地址";return}
         preview=[];originalPreview=nil
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let data=try await download(raw)
+                let data:Data
+                if raw.hasPrefix("{") || raw.hasPrefix("["){data=Data(raw.utf8)}
+                else{data=try await download(raw)}
                 if passphrase == nil,let urls=try OriginalSourceManifest.urls(in:data){
                     for url in urls{_ = try importRequest(url)}
                     pendingManifest=urls;confirmManifest=true;return
@@ -78,7 +81,7 @@ import NetworkCore
                     originalPreview=try OriginalSourceImport(incoming:filtered,current:try await repository.load(),kind:kind)
                     showOriginalPreview=true
                 }else{preview=filtered}
-            }catch is CancellationError{}catch{self.error="无法读取有效书源 JSON；请检查地址、权限和格式。"}
+            }catch is CancellationError{}catch{self.error="导入失败：\(error.localizedDescription)"}
         }
     }
     private func importRequest(_ raw:String)throws->SourceRequest{

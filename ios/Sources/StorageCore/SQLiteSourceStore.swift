@@ -102,6 +102,43 @@ public struct SQLiteSourceStore: Sendable {
             }
         }
     }
+    public func changeSourceGroups(ids:Set<String>,groups:String,change:SourceGroupChange)throws->[SourceDocument]{
+        guard !ids.isEmpty else{throw SourceEditError.emptySelection}
+        return try withDatabase{db in
+            try migrate(db)
+            return try transaction(db){
+                let records=try read(db)
+                guard ids.isSubset(of:Set(records.map(\.id))) else{throw SourceEditError.missing}
+                let next=try records.map{ids.contains($0.id) ? try $0.changingGroups(groups,change:change):$0}
+                try upsert(db,next.enumerated().filter{ids.contains($0.element.id)}.map{($0.offset,$0.element)})
+                return next
+            }
+        }
+    }
+    public func moveSources(ids:Set<String>,toTop:Bool)throws->[SourceDocument]{
+        guard !ids.isEmpty else{throw SourceEditError.emptySelection}
+        return try withDatabase{db in
+            try migrate(db)
+            return try transaction(db){
+                let records=try read(db)
+                guard ids.isSubset(of:Set(records.map(\.id))),let kind=records.first(where:{ids.contains($0.id)})?.kind,
+                      records.filter({ids.contains($0.id)}).allSatisfy({$0.kind==kind}) else{throw SourceEditError.missing}
+                let ordered=SourceQuery(kind:kind,sort:.priority).apply(to:records)
+                let chosen=ordered.filter{ids.contains($0.id)}
+                let others=ordered.filter{!ids.contains($0.id)}
+                // Original topSource subtracts index from minOrder; normalize safely
+                // without risking overflow from imported customOrder values.
+                let sequence=toTop ? Array(chosen.reversed())+others:others+chosen
+                let rank=Dictionary(uniqueKeysWithValues:sequence.enumerated().map{($0.element.id,$0.offset)})
+                let next=try records.map{record in
+                    if let order=rank[record.id]{return try record.updating(SourceMetadataPatch(priority:order))}
+                    return record
+                }
+                try upsert(db,next.enumerated().filter{$0.element.kind==kind}.map{($0.offset,$0.element)})
+                return next
+            }
+        }
+    }
     public func saveSource(_ document:SourceDocument,expected:SourceDocument?)throws->[SourceDocument] {
         try withDatabase { db in
             try migrate(db)
@@ -842,6 +879,8 @@ public actor SourceRepository {
         try store.importManaged(SourceCodec.decode(Data(raw.utf8)),mode:mode)
     }
     public func patch(ids:Set<String>,patch:SourceMetadataPatch)throws->[SourceDocument] { try store.patchSources(ids:ids,patch:patch) }
+    public func changeGroups(ids:Set<String>,groups:String,change:SourceGroupChange)throws->[SourceDocument]{try store.changeSourceGroups(ids:ids,groups:groups,change:change)}
+    public func moveSources(ids:Set<String>,toTop:Bool)throws->[SourceDocument]{try store.moveSources(ids:ids,toTop:toTop)}
     public func save(_ source:SourceDocument,expected:SourceDocument?)throws->[SourceDocument] { try store.saveSource(source,expected:expected) }
     public func delete(ids:Set<String>)throws->[SourceDocument] { try store.deleteSources(ids:ids) }
     public func export(ids:Set<String>)throws->Data {
@@ -852,7 +891,7 @@ public actor SourceRepository {
         guard data.count<=32*1024*1024 else { throw SourceImportError.tooLarge }
         return data
     }
-    private func readFile(_ url:URL)throws->[SourceDocument] {
+    public func readImportData(_ url:URL)throws->Data {
         #if canImport(Darwin)
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -866,10 +905,10 @@ public actor SourceRepository {
             data.append(part)
             guard data.count <= limit else { throw SourceImportError.tooLarge }
         }
-        let incoming = try SourceCodec.decode(data)
         try Task.checkCancellation()
-        return incoming
+        return data
     }
+    private func readFile(_ url:URL)throws->[SourceDocument]{try SourceCodec.decode(readImportData(url))}
 }
 
 

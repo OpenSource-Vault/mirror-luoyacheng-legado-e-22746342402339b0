@@ -19,6 +19,7 @@ public enum SourceImportMode:Sendable { case keepExisting, replaceExisting }
 public enum SourceGroupFilter:Hashable,Sendable { case all,ungrouped,named(String) }
 public enum SourceEnabledFilter:String,CaseIterable,Sendable { case all,enabled,disabled }
 public enum SourceSort:String,CaseIterable,Sendable { case original,name,priority }
+public enum SourceGroupChange:Sendable { case add,remove,rename(String) }
 
 extension SourceDocument {
     private var groupKey:String { kind == .book ? "bookSourceGroup" : "sourceGroup" }
@@ -50,6 +51,17 @@ extension SourceDocument {
         if let discovery=patch.discoveryEnabled,kind == .book { next["enabledExplore"] = .bool(discovery) }
         if let priority=patch.priority { next["customOrder"] = .integer(Int64(priority)) }
         return SourceDocument(kind:kind,fields:next)
+    }
+    public func changingGroups(_ raw:String,change:SourceGroupChange)throws->SourceDocument{
+        let requested=Self.splitGroups(raw)
+        guard !requested.isEmpty else{throw SourceEditError.invalid}
+        let next:[String]
+        switch change{
+        case .add:next=groups+requested
+        case .remove:next=groups.filter{!requested.contains($0)}
+        case .rename(let value):next=groups.flatMap{requested.contains($0) ? Self.splitGroups(value):[$0]}
+        }
+        return try updating(SourceMetadataPatch(groups:next.joined(separator:",")))
     }
     public func editableJSON()throws->String {
         let encoder=JSONEncoder()
