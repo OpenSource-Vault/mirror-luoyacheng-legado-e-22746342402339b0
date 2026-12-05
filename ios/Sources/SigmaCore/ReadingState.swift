@@ -156,6 +156,18 @@ extension LibraryRecord{
 /// Reanchor only exact, unique quotations in an explicitly selected chapter.
 /// Keep the original archived note intact; a title match alone is insufficient.
 public enum AnnotationMigration{
+    /// A bookmark without a quote can only preserve its exact offset when the
+    /// entire current rendered chapter has the same digest and the same title.
+    public static func bookmark(_ item:ArchivedReadingNote,text:String,chapter:ChapterRecord,digest:String)->ReadingBookmark?{
+        guard item.quote.isEmpty,item.position.contentDigest==digest,!digest.isEmpty,
+              item.position.chapterTitle==chapter.title,text.utf8.count<=512*1024 else{return nil}
+        let ns=text as NSString,offset=item.position.offset
+        guard offset>=0,offset<=ns.length else{return nil}
+        if offset<ns.length,ns.rangeOfComposedCharacterSequence(at:offset).location != offset{return nil}
+        let position=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:offset,contentDigest:digest)
+        guard position.valid,item.note.utf8.count<=2048 else{return nil}
+        return ReadingBookmark(position:position,note:item.note)
+    }
     public static func candidate(_ item:ArchivedReadingNote,text:String,chapter:ChapterRecord,digest:String)throws->ReadingAnnotation?{
         guard !item.quote.isEmpty,item.quote.utf8.count<=4096,text.utf8.count<=512*1024 else{return nil}
         let ns=text as NSString

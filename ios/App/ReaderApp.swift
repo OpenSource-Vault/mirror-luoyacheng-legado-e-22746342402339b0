@@ -144,6 +144,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private func load()async{
         busy=true;defer{busy=false}
+        ReaderFontLibrary.shared.restore()
         do{sources=try await repository.load();await DiagnosticsJournal.shared.record(.startupOK)}
         catch{status="读取数据库失败";await DiagnosticsJournal.shared.record(.startupFailed)}
     }

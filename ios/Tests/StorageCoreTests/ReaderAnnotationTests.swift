@@ -18,6 +18,18 @@ final class ReaderAnnotationTests:XCTestCase{
         XCTAssertNil(try AnnotationMigration.candidate(item,text:"正文正文",chapter:chapter,digest:digest))
         XCTAssertNil(try AnnotationMigration.candidate(item,text:"无匹配",chapter:chapter,digest:digest))
     }
+    func testExactBookmarkMigration()throws{
+        let digest=String(repeating:"a",count:64)
+        let old=ReadingBookmark(position:ReadingPosition(chapterURL:"old",chapterIndex:0,chapterTitle:"一",offset:2,contentDigest:digest),note:"备注")
+        let raw=try JSONDecoder().decode(JSONValue.self,from:JSONEncoder().encode([old]))
+        let book=LibraryRecord(fields:["bookUrl":.string("new"),"readerArchivedBookmarks":.array([.object(["origin":.string("old"),"bookmarks":raw])])])
+        let item=try XCTUnwrap(book.archivedReadingNotes.first)
+        let chapter=ChapterRecord(fields:["bookUrl":.string("new"),"url":.string("new-chapter"),"index":.integer(1),"title":.string("一")])
+        let match=try XCTUnwrap(AnnotationMigration.bookmark(item,text:"😀文字",chapter:chapter,digest:digest))
+        XCTAssertEqual(match.position.offset,2)
+        XCTAssertEqual(match.note,"备注")
+        XCTAssertNil(AnnotationMigration.bookmark(item,text:"😀文字",chapter:chapter,digest:String(repeating:"b",count:64)))
+    }
     func testAnnotationPersistenceAndValidation()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

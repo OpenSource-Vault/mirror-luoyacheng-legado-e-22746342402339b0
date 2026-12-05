@@ -75,7 +75,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             var timeout=10_000
             // Android ajax(url, callTimeout), connect(url, headers, callTimeout),
             // get(url, headers, timeout). Never extend the host's existing cap.
-            let timeoutIndex=name=="ajax" ? 1:((name=="connect" || name=="get") ? 2:nil)
+            let timeoutIndex:Int?=name=="ajax" ? 1:((name=="connect" || name=="get" || name=="head") ? 2:(name=="post" ? 3:nil))
             if let index=timeoutIndex,normalized.count==index+1{
                 let raw=normalized.removeLast()
                 if raw != .null{
