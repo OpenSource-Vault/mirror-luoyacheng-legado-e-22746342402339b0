@@ -85,6 +85,18 @@ final class ScriptIntegrationTests:XCTestCase {
         let later=try await session.evaluate("java.getString('ok',{ok:true})",context:context)
         XCTAssertEqual(later,.string("true"))
     }
+    func testNativeObjectBlankURLAndVariableFallback()async throws{
+        let session=SourceScriptSession(sourceID:"fixture")
+        let book:[String:JSONValue]=["bookUrl":.string("book"),"name":.string("name")]
+        let chapter:[String:JSONValue]=["url":.string("chapter"),"title":.string("title")]
+        let bookContext=SourceScriptContext(book:book,baseURL:base)
+        _=try await session.evaluate("source.put('x','source');java.put('x','book')",context:bookContext)
+        let chapterContext=SourceScriptContext(book:book,chapter:chapter,baseURL:base)
+        let value=try await session.evaluate("java.put('x','');[java.get('x'),java.getString('path',{path:''},true),java.getString('missing',{},true)]",context:chapterContext)
+        XCTAssertEqual(value,.array([.string("book"),.string(base.absoluteString),.string(base.absoluteString)]))
+        let other=try await session.evaluate("java.get('x')",context:SourceScriptContext(book:["bookUrl":.string("other")]))
+        XCTAssertEqual(other,.string("source"))
+    }
     func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
         for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {
             let url=try XCTUnwrap(URL(string:raw))

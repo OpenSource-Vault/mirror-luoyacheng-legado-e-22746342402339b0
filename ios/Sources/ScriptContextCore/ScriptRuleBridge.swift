@@ -63,6 +63,10 @@ enum ScriptRuleBridge{
             }
             guard !control.isCancelled,values.count<=5000,value.utf8.count<=512*1024 else{throw RuleError.limitExceeded}
             if resolve{
+                // Original getString returns baseUrl for a blank resolved value.
+                if name=="getString",value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                    return .string(context.baseURL?.absoluteString ?? "")
+                }
                 var seen=Set<String>()
                 values=values.compactMap{raw in
                     guard !raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,let url=URL(string:raw,relativeTo:context.baseURL)?.absoluteURL,

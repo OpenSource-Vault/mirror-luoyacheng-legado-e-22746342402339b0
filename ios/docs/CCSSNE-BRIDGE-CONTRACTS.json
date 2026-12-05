@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
-  "baseIOSCommit": "cbd167fd39200be1585192d422712bfce400d971",
+  "baseIOSCommit": "41eeb1651949d658624f614b83f0b6ec011f8a30",
   "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
   "entries": [
     {
@@ -71,10 +71,29 @@
       ],
       "iosEntry": "工具桥接",
       "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "overloads": [
+        {
+          "signature": "base64Decode(str: String?): String"
+        },
+        {
+          "signature": "base64Decode(str: String?, charset: String): String"
+        },
+        {
+          "signature": "base64Decode(str: String, flags: Int): String"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent",
+        "Nullable Hutool string overload still unresolved; strict decoder differs on malformed input"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -90,11 +109,26 @@
         }
       ],
       "iosEntry": "工具桥接",
-      "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "status": "signature-ok",
+      "overloads": [
+        {
+          "signature": "base64DecodeToByteArray(str: String?): ByteArray?"
+        },
+        {
+          "signature": "base64DecodeToByteArray(str: String?, flags: Int): ByteArray?"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testOriginalBlankBase64ByteArrayContract",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -110,11 +144,26 @@
         }
       ],
       "iosEntry": "工具桥接",
-      "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "status": "signature-ok",
+      "overloads": [
+        {
+          "signature": "base64Encode(str: String): String?"
+        },
+        {
+          "signature": "base64Encode(str: String, flags: Int): String?"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -130,11 +179,26 @@
         }
       ],
       "iosEntry": "工具桥接",
-      "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "status": "signature-ok",
+      "overloads": [
+        {
+          "signature": "bytesToStr(bytes: ByteArray): String"
+        },
+        {
+          "signature": "bytesToStr(bytes: ByteArray, charset: String): String"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -239,7 +303,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "ScriptTests.testOriginalFormEncodingOverloads",
         "inputs": [
@@ -257,6 +321,11 @@
           "%E9"
         ],
         "note": "Source-derived expectations; Android execution pending."
+      },
+      "iosEvidence": {
+        "commit": "41eeb1651949d658624f614b83f0b6ec011f8a30",
+        "run": 47549430875,
+        "test": "ScriptTests.testOriginalFormEncodingOverloads"
       }
     },
     {
@@ -510,10 +579,23 @@
       ],
       "iosEntry": "工具桥接",
       "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "overloads": [
+        {
+          "signature": "hexDecodeToByteArray(hex: String): ByteArray?"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent",
+        "Hutool malformed/odd-length and null behavior still to verify"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -526,10 +608,23 @@
       ],
       "iosEntry": "工具桥接",
       "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "overloads": [
+        {
+          "signature": "hexDecodeToString(hex: String): String?"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent",
+        "Hutool malformed/odd-length and null behavior still to verify"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -542,10 +637,23 @@
       ],
       "iosEntry": "工具桥接",
       "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "overloads": [
+        {
+          "signature": "hexEncodeToString(utf8: String): String?"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent",
+        "Hutool malformed/odd-length and null behavior still to verify"
+      ]
     },
     {
       "owner": "JsExtensions.kt",
@@ -837,11 +945,26 @@
         }
       ],
       "iosEntry": "工具桥接",
-      "status": "name-only",
-      "overloads": [],
-      "authorization": "unreviewed",
+      "status": "signature-ok",
+      "overloads": [
+        {
+          "signature": "strToBytes(str: String): ByteArray"
+        },
+        {
+          "signature": "strToBytes(str: String, charset: String): ByteArray"
+        }
+      ],
+      "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testEncodingOverloadVectors",
+        "negativeTest": "ScriptTests.testEncodingOverloadRejections"
+      },
+      "gaps": [
+        "Android differential execution pending",
+        "Resource limits retained; unsupported charset/error coercions not fully equivalent"
+      ]
     },
     {
       "owner": "JsExtensions.kt",

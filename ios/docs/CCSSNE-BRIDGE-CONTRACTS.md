@@ -204,3 +204,5 @@ iOS 实现对照：`50725bfc9d13c72e95e4e81538af4b2035f59933`。本清单是源�
 第二十六批：对照 AnalyzeRule NativeObject 分支，接入简单自有字段、标量、字符串列表和空规则返回；对照 JsExtensions.base64DecodeToByteArray 接入 null/blank，新增合成契约测试。保留 JSONPath 显式输入扩展，复杂 NativeObject、HTML4 unescape、对象类型、全部重载及真实 Android 差分仍未等效。B10 47543098512 已通过；本批待验收。
 
 第二十七批：新增机读入口清单 `CCSSNE-BRIDGE-CONTRACTS.json`（116 个所属类/方法组合、109 个去重方法名）；未逐重载核实者明确标记待核实。修正 encodeURI 的安全字符/连续字符段编码、UTF-16 字节序与 BOM、未知字符集返回空串；添加合成测试。网络桥接增加脱敏错误类别，不扩大授权。Android 实机差分及本批 CI 尚未完成。
+
+第二十八批：JSON 为状态单一事实源；本 Markdown 的历史入口表不再用于更新验收状态。CI #94（41eeb16）通过，encodeURI 合成测试记录已更新。新增 UTF-16 BOM 与 UTF-8 replacement 桥接、参数数量校验、NativeObject 空 URL 回退、变量隔离测试及 CI 机读契约报告；Hutool nullable/malformed 行为、Android 差分、完整授权模型仍待完成。新测试尚未验证。

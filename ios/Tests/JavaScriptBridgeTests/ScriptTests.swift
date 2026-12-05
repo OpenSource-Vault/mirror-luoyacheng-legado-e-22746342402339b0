@@ -45,6 +45,20 @@ final class ScriptTests:XCTestCase {
         let result=try await ScriptRuntime().evaluate(#"[java.encodeURI('a 中+'),java.encodeURI('a中 文','UTF-16BE'),java.encodeURI('a中 文','UTF-16'),java.encodeURI('a中 文','UTF-16LE'),java.encodeURI('abc','invalid-charset-name'),java.encodeURI('é','ISO-8859-1')]"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(result,.array([.string("a+%E4%B8%AD%2B"),.string("a%4E%2D+%65%87"),.string("a%FE%FF%4E%2D+%FE%FF%65%87"),.string("a%2D%4E+%87%65"),.string(""),.string("%E9")]))
     }
+    func testEncodingOverloadVectors()async throws{
+        let value=try await ScriptRuntime().evaluate(#"[java.strToBytes('A','UTF-16'),java.strToBytes('','UTF-16'),java.bytesToStr([0,65],'UTF-16'),java.bytesToStr([-1,-2,65,0],'UTF-16'),java.bytesToStr([-1]),java.base64Decode('/w==',0),java.base64Decode('6Q==','ISO-8859-1'),java.base64Encode('a',3),java.base64Encode('a',4),java.hexDecodeToByteArray('FF00'),java.hexDecodeToString(''),java.hexEncodeToString('')]"#,utilities:JavaUtilityBridge())
+        XCTAssertEqual(value,.array([.array([.integer(-2),.integer(-1),.integer(0),.integer(65)]),.array([]),.string("A"),.string("A"),.string("�"),.string("�"),.string("é"),.string("YQ"),.string("YQ==\r\n"),.array([.integer(-1),.integer(0)]),.string(""),.string("")]))
+    }
+    func testEncodingOverloadRejections()throws{
+        let bridge=JavaUtilityBridge()
+        for call in [#"["base64Encode",["a",2,0]]"#,#"["base64Decode",["YQ==",0,0]]"#,#"["hexEncodeToString",["a","extra"]]"#,#"["strToBytes",[null]]"#,#"["bytesToStr",[[256]]]"#]{
+            let result=try JSONDecoder().decode(JSONValue.self,from:Data(bridge.invoke(call).utf8))
+            guard case .object(let fields)=result else{XCTFail("invalid envelope");continue}
+            XCTAssertEqual(fields["ok"],.bool(false))
+        }
+        XCTAssertThrowsError(try JavaUtilities.javaBytes(String(repeating:"x",count:JavaUtilities.maxInput+1)))
+        XCTAssertThrowsError(try JavaUtilities.javaText(Data(repeating:65,count:JavaUtilities.maxInput+1)))
+    }
     func testZipTextCharset()throws{
         XCTAssertEqual(try JavaUtilities.zipText(Data([0xEF,0xBB,0xBF,65])),"A")
         XCTAssertEqual(try JavaUtilities.zipText(Data([0xFF,0xFE,65,0])),"A")

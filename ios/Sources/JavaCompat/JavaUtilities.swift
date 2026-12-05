@@ -38,6 +38,36 @@ public enum JavaUtilities {
         try bound(value)
         return value
     }
+    /// Java String.getBytes("UTF-16") emits a big-endian BOM, unlike
+    /// Foundation's native-endian default. Keep strict helpers for file parsing.
+    public static func javaBytes(_ value:String,charset:String="UTF-8")throws->Data{
+        if try encoding(charset) == .utf16{
+            try bound(value)
+            if value.isEmpty{return Data()}
+            let raw=try bytes(value,charset:"UTF-16BE")
+            guard raw.count<=maxInput-2 else{throw JavaUtilityError.limitExceeded}
+            return Data([0xFE,0xFF])+raw
+        }
+        return try bytes(value,charset:charset)
+    }
+    /// Java String(byte[]) replaces malformed UTF-8. Other encodings remain
+    /// strict until their replacement behavior is explicitly covered.
+    public static func javaText(_ data:Data,charset:String="UTF-8")throws->String{
+        guard data.count<=maxInput else{throw JavaUtilityError.limitExceeded}
+        let enc=try encoding(charset)
+        if enc == .utf8{
+            let result=String(decoding:data,as:UTF8.self)
+            try bound(result)
+            return result
+        }
+        if enc == .utf16{
+            if data.isEmpty{return ""}
+            if data.starts(with:[0xFE,0xFF]){return try text(Data(data.dropFirst(2)),charset:"UTF-16BE")}
+            if data.starts(with:[0xFF,0xFE]){return try text(Data(data.dropFirst(2)),charset:"UTF-16LE")}
+            return try text(data,charset:"UTF-16BE")
+        }
+        return try text(data,charset:charset)
+    }
     // Android Base64 flags: NO_PADDING=1, NO_WRAP=2, CRLF=4, URL_SAFE=8.
     public static func base64Encode(_ text: String, flags: Int = 2) throws -> String {
         guard (0...15).contains(flags) else { throw JavaUtilityError.unsupportedFlags }

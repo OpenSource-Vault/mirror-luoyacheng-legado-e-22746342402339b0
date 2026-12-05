@@ -52,6 +52,11 @@ jobs:
             exit 1
           fi
           printf 'stage=%s\ndevice=%s\n' "$STAGE" "$DEVICE" >> "$GITHUB_OUTPUT"
+      - name: Bridge contract inventory
+        run: |
+          set -o pipefail
+          python3 scripts/bridge-contract-report.py | tee bridge-contracts.log
+          cat bridge-contracts.log >> "$GITHUB_STEP_SUMMARY"
       - name: Swift unit tests
         run: |
           set -o pipefail

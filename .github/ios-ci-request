@@ -1,2 +1,2 @@
 E
-Validate batch 27 dc79c9b: Java form encoding, redacted network errors, machine-readable bridge inventory. Tests and builds only; no release.
+Batch 28 checkpoint: charset and encoding overloads, variable and blank URL fixtures, machine-readable bridge coverage report. No release.
