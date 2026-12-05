@@ -15,11 +15,12 @@ public struct OfflineProgress:Sendable{
 public actor OfflineDownloader{
     private let repository:SourceRepository
     private let loader:ChapterLoader
+    private let batchLoader:BatchChapterLoader
     private var active=Set<String>()
     public init(repository:SourceRepository,transport:any BookPageTransport,cache:ChapterCache){
-        self.repository=repository;loader=ChapterLoader(transport:transport,cache:cache)
+        self.repository=repository;loader=ChapterLoader(transport:transport,cache:cache);batchLoader=BatchChapterLoader(transport:transport)
     }
-    public func run(job:OfflineJob,book:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,
+    public func run(job:OfflineJob,book:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,allowBatchScript:Bool=false,
                     onProgress:@escaping @Sendable(OfflineProgress)async->Void)async throws{
         guard book.id==job.bookID,book.origin==job.origin,source.url==job.origin,
               !book.isLocalBook,source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
@@ -29,9 +30,37 @@ public actor OfflineDownloader{
         let permission=SearchPermission(sourceID:source.id,origin:origin)
         let selected=chapters.filter{job.urls.contains($0.url)}
         guard selected.count==job.urls.count else{throw ReadingStateError.conflict}
-        let stored=try await repository.offlineURLs(bookID:job.bookID)
+        var stored=try await repository.offlineURLs(bookID:job.bookID)
         var done=job.urls.filter{stored.contains($0)}.count,failed=0
         await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+        if allowBatchScript,let size=BatchChapterLoader.size(for:source){
+            let pending=selected.filter{!stored.contains($0.url)}
+            for start in stride(from:0,to:pending.count,by:size){
+                try Task.checkCancellation()
+                guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+                let batch=Array(pending[start..<min(start+size,pending.count)])
+                let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true)
+                do{
+                    let result=try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant)
+                    for chapter in batch{
+                        try Task.checkCancellation()
+                        guard let value=result[chapter.url] else{continue}
+                        try await repository.saveOffline(OfflineChapter(title:value.title,text:value.text),chapter:chapter,job:job)
+                        stored.insert(chapter.url);done+=1
+                        await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+                    }
+                }catch is CancellationError{throw CancellationError()}
+                catch is ReadingStateError{throw ReadingStateError.conflict}
+                catch{
+                    try Task.checkCancellation()
+                    failed+=1
+                    await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
+                    return
+                }
+            }
+        }
+        // Unreturned chapters fall back to the existing static single-chapter path.
+        // Never retry an exceptional batch automatically.
         // Serial requests, using the same source rate gate and explicit permission.
         for chapter in selected where !stored.contains(chapter.url){
             try Task.checkCancellation()

@@ -20,6 +20,34 @@ private actor Fixture:BookPageTransport{
     func history()->[String]{paths}
 }
 final class OfflineTests:XCTestCase{
+    func testBatchCallbackAndMissingFallback()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","contentBatch":"@js:java.cacheContent(result[0], '正文广告'); true","maxBatchSize":2,"replaceRegex":"##广告##"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapters=["one","three"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let fixture=Fixture(),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        try await OfflineDownloader(repository:repo,transport:fixture,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:true){_ in}
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set(job.urls))
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[0].url)?.text,"正文")
+        let requests=await fixture.history()
+        XCTAssertEqual(requests,["/three"])
+    }
+    func testBatchRejectsInvalidIdentityAndPaidChapter()async throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","contentBatch":"java.cacheContent(result[0],'valid');java.cacheContent(0,'wrong')","maxBatchSize":3}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/one"),"index":.integer(0)])
+        let grant=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!)),allowScript:true,allowScriptNetwork:true)
+        let fixture=Fixture(),loader=BatchChapterLoader(transport:fixture)
+        do{_ = try await loader.load(source:source,book:book,chapters:[chapter],permission:grant);XCTFail("numeric identity")}catch{}
+        var fields=chapter.fields;fields["isPay"] = .bool(true)
+        do{_ = try await loader.load(source:source,book:book,chapters:[ChapterRecord(fields:fields)],permission:grant);XCTFail("paid chapter")}catch{}
+        let paths=await fixture.history();XCTAssertTrue(paths.isEmpty)
+    }
     func testResumeAndClear()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

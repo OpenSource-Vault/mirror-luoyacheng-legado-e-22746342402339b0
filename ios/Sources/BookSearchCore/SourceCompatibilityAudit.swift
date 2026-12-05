@@ -59,7 +59,12 @@ public enum SourceCompatibilityAudit{
                     do{_=try BoundedRegex.wholeContentRule(rule)}
                     catch{rejected.append("ruleContent.replaceRegex")}
                 }
-                for key in ["webJs","sourceRegex","imageDecode","payAction","callBackJs","contentBatch"]{
+                if let batch=content["contentBatch"]?.string,!batch.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                    if let size=content["maxBatchSize"]?.int,size>0,!MainSourceEngine.isMain(source){
+                        findings.append("批量正文：需独立脚本授权及实测")
+                    }else{rejected.append("ruleContent.contentBatch")}
+                }
+                for key in ["webJs","sourceRegex","imageDecode","payAction","callBackJs"]{
                     if let rule=content[key]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
                         rejected.append("ruleContent."+key)
                     }

@@ -51,7 +51,7 @@ let package = Package(
         .testTarget(name: "AudioCoreTests", dependencies: ["AudioCore","SigmaCore","SourceCore","NetworkCore","BookSearchCore"]),
         .target(name: "ComicCore", dependencies: ["SigmaCore","SourceCore","NetworkCore","BookSearchCore","RuleEngine"]),
         .testTarget(name: "ComicCoreTests", dependencies: ["ComicCore","SigmaCore","SourceCore","NetworkCore","BookSearchCore"]),
-        .target(name: "OfflineCore", dependencies: ["SigmaCore","SourceCore","StorageCore","NetworkCore","ContentCore","BookSearchCore"]),
+        .target(name: "OfflineCore", dependencies: ["SigmaCore","SourceCore","StorageCore","NetworkCore","ContentCore","BookSearchCore","RuleEngine","ScriptContextCore","ScriptNetworkCore","JavaScriptRuntime"]),
         .testTarget(name: "OfflineCoreTests", dependencies: ["OfflineCore","SigmaCore","SourceCore","StorageCore","NetworkCore","ContentCore","BookSearchCore"]),
         .target(name: "LocalBookCore", dependencies: ["SigmaCore", "StorageCore","ContentCore","RuleEngine",.product(name:"Kanna",package:"Kanna"),.product(name:"ZIPFoundation",package:"ZIPFoundation")]),
         .testTarget(name: "LocalBookCoreTests", dependencies: ["LocalBookCore","SigmaCore","StorageCore",.product(name:"ZIPFoundation",package:"ZIPFoundation")]),

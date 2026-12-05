@@ -108,3 +108,5 @@ CI 47480920210（83a084c）：218/218 tests、XcodeGen、模拟器、ARM64 全�
 CI 47482566651（dddb148）：219/220 tests，唯一失败 StageBTests.testSelectorThenScriptPipeline（Swift JS exception，未证实具体栈原因）；构建跳过。检查固定依赖发现 DispatchEventLoop 的串行队列不保证系统线程固定，新增 response-local VM 专用线程、同线程创建/运行/重绑/释放及80次跨任务压力回归；fresh 路径保持。此为针对潜在线程亲和性问题的候选修复，不宣称已验证根因。
 
 CI 47484842885（adb5e82）：222/222 tests、XcodeGen、模拟器及 ARM64 全通过。新增正文规则审计 title/subContent/replaceRegex 和显式记录尚不支持的 webJs/sourceRegex/imageDecode/payAction/callBackJs/contentBatch，避免静态检查漏报。正文单页各字段及分页链接使用同一 response-local JS 会话，传入 page 与 nextChapterUrl。
+
+B07 审计新增批量正文授权提示，非法 maxBatchSize 或不支持类型继续报告。未完成原版全部接口。

@@ -23,6 +23,7 @@ import OfflineCore
     @State private var clear=false
     @State private var newTask=false
     @State private var ready=false
+    @State private var allowBatchScript=false
     var body:some View{
         Form{
             Section("永久离线正文"){
@@ -33,6 +34,12 @@ import OfflineCore
                     Text("当前任务 \(done)/\(job.urls.count) 章")
                 }
                 Text("下载仅在此页面前台运行；暂停或退出后已完成章节保留。每次最多 1000 章，未标记付费的受支持静态正文。").font(.caption)
+            }
+            if let source,let size=BatchChapterLoader.size(for:source){
+                Section("批量正文"){
+                    Toggle("允许书源批量 JS（同源匿名 GET）",isOn:$allowBatchScript).disabled(work != nil)
+                    Text("每批最多 \(size) 章，最多6次脚本请求。脚本失败即停止；未返回章节按静态规则下载。").font(.caption)
+                }
             }
             Section("新建任务"){
                 Stepper("起始章 \(start)",value:$start,in:1...max(1,chapters.count))
@@ -67,14 +74,14 @@ import OfflineCore
     }
     private func run(){
         guard work==nil,let source else{return}
-        let replace=newTask,first=start,last=end
+        let replace=newTask,first=start,last=end,allowBatch=allowBatchScript
         if replace {guard first>=1,last>=first,last<=chapters.count,last-first<1000 else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}
             do{
                 let current:OfflineJob
                 if replace{
-                    let urls=chapters[(first-1)..<last].filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true)}.map(\.url)
+                    let urls=chapters[(first-1)..<last].filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url)
                     current=OfflineJob(bookID:book.id,origin:source.url,urls:urls)
                     try await repository.setOfflineJob(current);job=current
                 }else{
@@ -86,7 +93,7 @@ import OfflineCore
                     self.job=current
                 }
                 let runner=OfflineDownloader(repository:repository,transport:transport,cache:cache)
-                try await runner.run(job:current,book:book,chapters:chapters,source:source){progress in
+                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch){progress in
                     await MainActor.run{message=progress.failed>0 ? "本次遇到失败，已停止；可重试":"已完成 \(progress.completed)/\(progress.total)"}
                     await reload()
                 }
