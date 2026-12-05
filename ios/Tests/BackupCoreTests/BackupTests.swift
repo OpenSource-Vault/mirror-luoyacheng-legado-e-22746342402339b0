@@ -61,6 +61,20 @@ final class BackupTests:XCTestCase{
         _=try other.restoreBackup(safety,preview:other.previewBackup(safety))
         XCTAssertEqual(try other.books(),[old])
     }
+    func testAuthenticatedBackupEncryption()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let raw=try store(folder,"db").exportBackup()
+        let password="fixture-only-strong-password"
+        let first=try EncryptedBackup.seal(raw,password:password)
+        let second=try EncryptedBackup.seal(raw,password:password)
+        XCTAssertNotEqual(first,second);XCTAssertTrue(EncryptedBackup.isEncrypted(first))
+        XCTAssertEqual(try EncryptedBackup.open(first,password:password),raw)
+        XCTAssertThrowsError(try EncryptedBackup.open(first,password:"incorrect-password"))
+        var altered=first;altered[altered.count-1]^=1
+        XCTAssertThrowsError(try EncryptedBackup.open(altered,password:password))
+        XCTAssertThrowsError(try EncryptedBackup.seal(raw,password:"short"))
+    }
     func testDAVRequests()throws{
         let endpoint=try WebDAVEndpoint(address:"https://example.test/dav/one.readerbackup",username:"u",password:"p")
         let request=try endpoint.request(method:"PUT",data:Data([1]))

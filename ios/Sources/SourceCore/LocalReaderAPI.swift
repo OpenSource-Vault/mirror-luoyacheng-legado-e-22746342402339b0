@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+
+public enum ReaderRoute:String,CaseIterable,Sendable{
+    case shelf,discover,feeds,profile
+    public init?(url:URL){
+        guard let parts=URLComponents(url:url,resolvingAgainstBaseURL:false),parts.scheme=="legado-reader",
+              parts.user==nil,parts.password==nil,parts.port==nil,parts.query==nil,parts.fragment==nil,
+              parts.path.isEmpty || parts.path=="/",let host=parts.host else{return nil}
+        self.init(rawValue:host)
+    }
+    public var url:URL{URL(string:"legado-reader://"+rawValue)!}
+}
+public struct LocalReaderSnapshot:Sendable{
+    public let sources:Int
+    public let feeds:Int
+    public let books:Int
+    public init(sources:Int,feeds:Int,books:Int){self.sources=sources;self.feeds=feeds;self.books=books}
+    var object:[String:Int]{["sources":sources,"feeds":feeds,"books":books]}
+}
+/// Deliberately narrow HTTP/JSON-RPC interface. Never exposes URLs, names,
+/// content, credentials, source definitions or writes.
+public enum LocalReaderAPI{
+    public static let maxRequest=16*1024
+    public static func reply(to data:Data,token:String,snapshot:LocalReaderSnapshot)->Data?{
+        func response(_ status:String,_ object:Any?=nil)->Data{
+            let body=object.flatMap{try? JSONSerialization.data(withJSONObject:$0,options:[.sortedKeys])} ?? Data()
+            let header="HTTP/1.1 "+status+"\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: \(body.count)\r\n\r\n"
+            return Data(header.utf8)+body
+        }
+        guard data.count<=maxRequest else{return response("413 Payload Too Large")}
+        guard let split=data.range(of:Data("\r\n\r\n".utf8)) else{return nil}
+        guard let head=String(data:data[..<split.lowerBound],encoding:.utf8) else{return response("400 Bad Request")}
+        let lines=head.components(separatedBy:"\r\n")
+        let first=lines.first?.split(separator:" ") ?? []
+        guard first.count==3,first[2]=="HTTP/1.1" || first[2]=="HTTP/1.0" else{return response("400 Bad Request")}
+        var headers:[String:String]=[:]
+        for line in lines.dropFirst(){
+            guard let colon=line.firstIndex(of:":") else{return response("400 Bad Request")}
+            let name=line[..<colon].lowercased(),value=line[line.index(after:colon)...].trimmingCharacters(in:.whitespaces)
+            guard headers.updateValue(value,forKey:name)==nil else{return response("400 Bad Request")}
+        }
+        guard headers["transfer-encoding"]==nil,headers["origin"]==nil,
+              headers["host"]=="127.0.0.1:18765" || headers["host"]=="127.0.0.1" else{return response("403 Forbidden")}
+        guard let auth=headers["authorization"],!token.isEmpty else{return response("401 Unauthorized")}
+        let a=Array(auth.utf8),b=Array(("Bearer "+token).utf8)
+        guard a.count==b.count,a.indices.reduce(UInt8(0),{$0 | (a[$1] ^ b[$1])})==0 else{return response("401 Unauthorized")}
+        let length:Int
+        if let raw=headers["content-length"]{guard let count=Int(raw),count>=0,count<=maxRequest else{return response("400 Bad Request")};length=count}else{length=0}
+        let body=Data(data[split.upperBound...])
+        guard body.count>=length else{return nil}
+        guard body.count==length else{return response("400 Bad Request")}
+        if first[0]=="GET",length==0{
+            if first[1]=="/health"{return response("200 OK",["status":"ok"])}
+            if first[1]=="/v1/summary"{return response("200 OK",snapshot.object)}
+        }
+        guard first[0]=="POST",first[1]=="/mcp",headers["content-type"]?.hasPrefix("application/json")==true,
+              let json=try? JSONSerialization.jsonObject(with:body) as? [String:Any],
+              json["jsonrpc"] as? String=="2.0",let method=json["method"] as? String else{return response("400 Bad Request")}
+        if method=="notifications/initialized",json["id"]==nil{return response("202 Accepted")}
+        guard let id=json["id"],id is String || id is NSNumber || id is NSNull else{return response("400 Bad Request")}
+        func result(_ value:Any)->Data{response("200 OK",["jsonrpc":"2.0","id":id,"result":value])}
+        func error(_ code:Int,_ message:String)->Data{response("200 OK",["jsonrpc":"2.0","id":id,"error":["code":code,"message":message]])}
+        switch method{
+        case "initialize":
+            return result(["protocolVersion":"2025-03-26","capabilities":["tools":[:]],"serverInfo":["name":"reader-local","version":"1"]])
+        case "ping":return result([String:String]())
+        case "tools/list":
+            return result(["tools":[["name":"reader_summary","description":"Read aggregate library counts only","inputSchema":["type":"object","properties":[:],"additionalProperties":false]]]])
+        case "tools/call":
+            guard let params=json["params"] as? [String:Any],params["name"] as? String=="reader_summary",
+                  (params["arguments"] as? [String:Any] ?? [:]).isEmpty else{return error(-32602,"Invalid params")}
+            let summary="Sources: \(snapshot.sources); RSS: \(snapshot.feeds); Books: \(snapshot.books)"
+            return result(["content":[["type":"text","text":summary]]])
+        default:return error(-32601,"Method not found")
+        }
+    }
+}

@@ -10,7 +10,7 @@ private struct BackupFile:FileDocument{
     var data:Data
     init(_ data:Data){self.data=data}
     init(configuration:ReadConfiguration)throws{
-        guard let bytes=configuration.file.regularFileContents,bytes.count<=BackupFormat.maxBytes else{throw BackupError.limit}
+        guard let bytes=configuration.file.regularFileContents,bytes.count<=EncryptedBackup.maxBytes else{throw BackupError.limit}
         data=bytes
     }
     func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:data)}
@@ -29,18 +29,25 @@ private struct BackupFile:FileDocument{
     @State private var address=""
     @State private var username=""
     @State private var password=""
+    @State private var encryptionPassword=""
+    @State private var encryptExports=false
+    @State private var encryptedPending:Data?
     @State private var confirmRestore=false
     @State private var confirmUpload=false
     @State private var client=WebDAVClient()
     var body:some View{
         Form{
             Section("本地备份"){
+                Toggle("加密导出和 WebDAV 上传",isOn:$encryptExports).disabled(busy)
+                SecureField("备份密码（至少12 UTF-8 字节）",text:$encryptionPassword).textContentType(.password).disabled(busy)
+                Text("AES-256-GCM；密码不会保存，忘记密码无法恢复。加密密码与 WebDAV 密码独立。").font(.caption)
                 Button("导出数据库逻辑备份"){run{try await export()}}.disabled(busy)
                 Button("选择备份文件"){importing=true}.disabled(busy)
-                Button("导出最近恢复前安全副本"){run{file=BackupFile(try await repository.safetyBackup());exporting=true}}.disabled(busy)
-                Text("备份含书源原始字段（可能有密钥）、书架、正文、图片、离线任务、订阅和收藏。未加密；不含 Keychain、脚本状态、应用外观和临时缓存。最大 96 MiB 文件 / 64 MiB 数据。").font(.caption)
+                Button("导出最近恢复前安全副本"){run{let raw=try await repository.safetyBackup();file=BackupFile(try await protectedData(raw));exporting=true}}.disabled(busy)
+                Text("备份含书源原始字段（可能有密钥）、书架、正文、图片、离线任务、订阅和收藏。可选密码加密；不含 Keychain、脚本状态、应用外观和临时缓存。最大 96 MiB 文件 / 64 MiB 数据。").font(.caption)
             }
             davSection
+            if encryptedPending != nil{Section("加密备份"){Button("使用上方密码解密并预览"){run{guard let data=encryptedPending else{return};try await prepare(data,decrypt:true)}}.disabled(busy);Button("取消解密"){encryptedPending=nil}}}
             if let preview{previewSection(preview)}
             if busy{ProgressView();Button("取消操作",role:.cancel){work?.cancel()}}
             if !message.isEmpty{Text(message).font(.caption)}
@@ -54,17 +61,17 @@ private struct BackupFile:FileDocument{
                 let url=try result.get()
                 let scoped=url.startAccessingSecurityScopedResource();defer{if scoped{url.stopAccessingSecurityScopedResource()}}
                 let handle=try FileHandle(forReadingFrom:url);defer{try? handle.close()}
-                let data=try handle.read(upToCount:BackupFormat.maxBytes+1) ?? Data()
+                let data=try handle.read(upToCount:EncryptedBackup.maxBytes+1) ?? Data()
                 try await prepare(data)
             }
         }
         .confirmationDialog("替换当前数据库数据？",isPresented:$confirmRestore,titleVisibility:.visible){
             Button("确认恢复",role:.destructive){run{try await restore()}}
         }message:{Text("将替换书源、书架、订阅等数据库内容并清除脚本状态。恢复前自动写入本地安全副本。不合并，不修改 Keychain。")}
-        .confirmationDialog("上传未加密备份至该服务器？",isPresented:$confirmUpload,titleVisibility:.visible){
+        .confirmationDialog(encryptExports ? "上传加密备份至该服务器？":"上传未加密备份至该服务器？",isPresented:$confirmUpload,titleVisibility:.visible){
             Button("上传新文件"){run{try await upload()}}
         }message:{Text("确认信任服务器。书源内可能含私密字段，不上传已有登录会话；不会主动覆盖已有文件。")}
-        .onDisappear{work?.cancel();password="";username=""}
+        .onDisappear{work?.cancel();password="";username="";encryptionPassword="";encryptedPending=nil}
     }
     private var davSection:some View{
         Section("WebDAV（手动）"){
@@ -98,9 +105,23 @@ private struct BackupFile:FileDocument{
             do{try await operation();await DiagnosticsJournal.shared.record(.backupOK)}catch is CancellationError{message="操作已取消";await DiagnosticsJournal.shared.record(.backupCancelled)}catch{message="备份操作失败，请检查文件、容量或服务器响应";await DiagnosticsJournal.shared.record(.backupFailed)}
         }
     }
-    private func export()async throws{file=BackupFile(try await repository.exportBackup());exporting=true}
-    private func prepare(_ data:Data)async throws{
+    private func protectedData(_ raw:Data)async throws->Data{
+        guard encryptExports else{return raw}
+        let password=encryptionPassword
+        return try await Task.detached(priority:.userInitiated){try EncryptedBackup.seal(raw,password:password)}.value
+    }
+    private func export()async throws{let raw=try await repository.exportBackup();file=BackupFile(try await protectedData(raw));exporting=true}
+    private func prepare(_ input:Data,decrypt:Bool=false)async throws{
         pending=nil;preview=nil
+        var data=input
+        if EncryptedBackup.isEncrypted(input){
+            try EncryptedBackup.validateTransport(input)
+            encryptedPending=input
+            guard decrypt else{message="请输入备份密码后解密";return}
+            let password=encryptionPassword
+            data=try await Task.detached(priority:.userInitiated){try EncryptedBackup.open(input,password:password)}.value
+        }
+        try Task.checkCancellation();encryptedPending=nil
         let value=try await repository.previewBackup(data)
         try Task.checkCancellation()
         pending=data;preview=value;message="完整性和数据关系校验通过"
@@ -112,7 +133,9 @@ private struct BackupFile:FileDocument{
     }
     private func upload()async throws{
         let target=try endpoint()
-        let data=try await repository.exportBackup()
+        let raw=try await repository.exportBackup()
+        let data=try await protectedData(raw)
+        try Task.checkCancellation()
         try await client.uploadNew(data,to:target)
         message="上传成功，回读 SHA-256 一致"
     }

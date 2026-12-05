@@ -39,7 +39,11 @@ struct CompatibilityView:View{
             Section("当前限制"){
                 Text("不等同于 Android 原版完整规则兼容；动态书源、登录后自动抓取、段评与弹幕协议仍有限制。")
                 Text("离线任务只在下载页面运行；视频不支持直播或 HLS。EPUB 不保留原版 CSS 或行内图片。")
-                Text("备份未加密，不是多设备实时同步；只上传到可信服务器。")
+                Text("备份支持可选密码加密，不是多设备实时同步；只上传到可信服务器。")
+            }
+            Section("平台入口"){
+                Text("legado-reader://shelf、discover、feeds、profile 仅打开对应页面；快捷指令支持打开书架。")
+                Text("本机 Web/MCP 仅提供聚合统计，需手动启动和临时令牌。")
             }
             Section("验收"){
                 Text("自动化测试及模拟器编译不代表真机体验或实际来源可用性。")

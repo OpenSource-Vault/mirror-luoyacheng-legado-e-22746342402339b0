@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import Network
+import Security
+import SourceCore
+import StorageCore
+
+@MainActor private final class LocalReaderService:ObservableObject{
+    @Published var token=""
+    @Published var status="未启动"
+    private var listener:NWListener?
+    private var connections:[UUID:NWConnection]=[:]
+    private let queue=DispatchQueue(label:"reader.local.api")
+    private var snapshot=LocalReaderSnapshot(sources:0,feeds:0,books:0)
+    private var generation=UUID()
+    func start(_ value:LocalReaderSnapshot){
+        stop();snapshot=value
+        var bytes=Data(count:32)
+        guard bytes.withUnsafeMutableBytes({SecRandomCopyBytes(kSecRandomDefault,32,$0.baseAddress!)})==errSecSuccess else{status="无法生成令牌";return}
+        token=bytes.map{String(format:"%02x",$0)}.joined()
+        let params=NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:18765)
+        let identity=UUID();generation=identity
+        do{
+            let instance=try NWListener(using:params)
+            listener=instance
+            instance.stateUpdateHandler={[weak self] state in
+                Task{@MainActor in
+                    guard let self,self.generation==identity else{return}
+                    switch state{
+                    case .ready:self.status="已启动：127.0.0.1:18765"
+                    case .failed:self.stop();self.status="启动失败"
+                    default:break
+                    }
+                }
+            }
+            instance.newConnectionHandler={[weak self] connection in
+                Task{@MainActor in
+                    guard let self,self.generation==identity,self.connections.count<4 else{connection.cancel();return}
+                    self.accept(connection)
+                }
+            }
+            status="启动中";instance.start(queue:queue)
+        }catch{stop();status="启动失败"}
+    }
+    func stop(){
+        generation=UUID();listener?.cancel();listener=nil
+        for connection in connections.values{connection.cancel()};connections.removeAll()
+        token="";status="未启动"
+    }
+    private func accept(_ connection:NWConnection){
+        let id=UUID();connections[id]=connection;connection.start(queue:queue)
+        Task{@MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:5_000_000_000)
+            self?.close(id)
+        }
+        receive(id,buffer:Data())
+    }
+    private func close(_ id:UUID){connections.removeValue(forKey:id)?.cancel()}
+    private func receive(_ id:UUID,buffer:Data){
+        guard let connection=connections[id] else{return}
+        connection.receive(minimumIncompleteLength:1,maximumLength:4096){[weak self] data,_,complete,error in
+            Task{@MainActor in
+                guard let self,self.connections[id] != nil else{return}
+                var next=buffer;next.append(data ?? Data())
+                if let reply=LocalReaderAPI.reply(to:next,token:self.token,snapshot:self.snapshot){
+                    connection.send(content:reply,completion:.contentProcessed{_ in Task{@MainActor in self.close(id)}})
+                }else if complete || error != nil || next.count>=LocalReaderAPI.maxRequest{self.close(id)}
+                else{self.receive(id,buffer:next)}
+            }
+        }
+    }
+}
+@MainActor struct LocalReaderServiceView:View{
+    let repository:SourceRepository
+    @StateObject private var service=LocalReaderService()
+    @Environment(\.scenePhase) private var scene
+    @State private var confirm=false
+    @State private var loading=false
+    var body:some View{
+        Form{
+            Section("本机 Web / MCP"){
+                Text(service.status)
+                if service.token.isEmpty{Button("启动只读服务"){confirm=true}.disabled(loading)}
+                else{
+                    Text("http://127.0.0.1:18765/mcp").textSelection(.enabled)
+                    Text("Bearer "+service.token).font(.caption.monospaced()).textSelection(.enabled)
+                    Text("GET /health · GET /v1/summary · POST /mcp").font(.caption)
+                    Button("停止服务",role:.destructive){service.stop()}
+                }
+                Text("仅监听本机回环地址，临时令牌、最多4连接、请求16 KiB、连接5秒。只返回启动时的聚合数量。离开页面或切后台停止，不提供局域网控制或写操作。").font(.caption)
+            }
+        }.navigationTitle("Web / MCP 服务")
+        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}
+        .onChange(of:scene){_,value in if value != .active{service.stop()}}
+        .onDisappear{service.stop()}
+    }
+    private func start(){
+        guard !loading else{return};loading=true
+        Task{@MainActor in
+            defer{loading=false}
+            do{
+                let docs=try await repository.load(),books=try await repository.libraryBooks()
+                guard scene == .active else{return}
+                service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:books.count))
+            }catch{service.stop()}
+        }
+    }
+}

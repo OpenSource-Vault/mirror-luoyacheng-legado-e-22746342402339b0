@@ -28,6 +28,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("reader.ruleTasks.v1") private var taskData=Data()
+    @AppStorage("reader.ruleTasks.paused.v1") private var tasksPaused=false
+    @AppStorage("reader.openShelfIntent.v1") private var shelfIntent=""
     @AppStorage("reader.rulesub.catalog.v1") private var ruleCatalogData=Data()
     @AppStorage("reader.appearance.v1") private var appearance:AppAppearance = .system
     @AppStorage("reader.accent.v1") private var accent:AppAccent = .blue
@@ -56,6 +58,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .alert("阅读",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})){
                 Button("确定"){status=nil}
             }message:{Text(status ?? "")}
+            .onOpenURL{url in if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}}
+            .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
+            .onChange(of:scenePhase){_,value in if value == .active,!shelfIntent.isEmpty{section = .shelf;shelfIntent=""}}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
     }
@@ -138,6 +143,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var toolsSection:some View{
         Section("工具与诊断"){
             NavigationLink{SourceCheckView(records:sources,transport:searchTransport)}label:{Label("批量书源检测",systemImage:"checklist")}
+            NavigationLink{LocalReaderServiceView(repository:repository)}label:{Label("Web / MCP 服务",systemImage:"network")}
+            Toggle("暂停全部自动任务",isOn:$tasksPaused)
             NavigationLink{DiagnosticsView()}label:{Label("诊断日志",systemImage:"list.bullet.rectangle")}
             NavigationLink{RuleDebugView()}label:{Label("离线规则调试",systemImage:"text.magnifyingglass")}
             NavigationLink{ScriptDebugView()}label:{Label("离线脚本调试",systemImage:"terminal")}
@@ -157,9 +164,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private func runForegroundTasks()async{
         guard scenePhase == .active else{return}
         while !Task.isCancelled{
-            if !busy,let tasks=try? RuleTaskSchedule.decode(taskData){
+            if !busy,!tasksPaused,let tasks=try? RuleTaskSchedule.decode(taskData){
                 for candidate in RuleTaskSchedule.due(tasks,at:Date()){
-                    if Task.isCancelled || scenePhase != .active{break}
+                    if Task.isCancelled || scenePhase != .active || tasksPaused{break}
                     await runRuleTask(candidate.id)
                 }
             }
@@ -183,7 +190,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             let docs=try SourceCodec.decode(response.data)
             guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
             try Task.checkCancellation()
-            guard let current=try RuleTaskSchedule.decode(taskData).first(where:{$0.id==id}),
+            guard !tasksPaused,let current=try RuleTaskSchedule.decode(taskData).first(where:{$0.id==id}),
                   current.enabled,current.lastAttempt==claimed.lastAttempt,
                   (try RuleSubscriptionCatalog.decode(ruleCatalogData)).contains(where:{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}) else{throw CancellationError()}
             let imported=try await repository.importPreview(docs,mode:.keepExisting)

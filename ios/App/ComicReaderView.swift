@@ -31,6 +31,8 @@ import StorageCore
     @State private var zoom=1.0
     @State private var work:Task<Void,Never>?
     @State private var confirm=false
+    @State private var cdnAddress=""
+    @State private var cdnSheet=false
     @State private var clearConfirm=false
     @State private var status=""
     @State private var cache=ComicCache.shared
@@ -39,6 +41,7 @@ import StorageCore
         VStack(spacing:8){
             Picker("阅读方式",selection:$vertical){Text("纵向滚动").tag(true);Text("横向翻页").tag(false)}.pickerStyle(.segmented).padding(.horizontal)
             HStack{Image(systemName:"magnifyingglass");Slider(value:$zoom,in:1...3,step:0.25);Text("\(zoom.formatted())×").font(.caption);Button("重置"){zoom=1}}.padding(.horizontal)
+            Button(cdnAddress.isEmpty ? "设置可选图片 CDN":"图片 CDN 已设置"){cdnSheet=true}.font(.caption).disabled(work != nil)
             if total>0{ProgressView(value:Double(images.count),total:Double(total)).padding(.horizontal)}
             reader
             Text(status).font(.caption).foregroundStyle(.secondary)
@@ -52,7 +55,8 @@ import StorageCore
             }.padding()
         }.navigationTitle(chapter?.title ?? "漫画").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
-        .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}message:{Text("只读取同源 HTTPS 图片，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
+        .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}message:{Text("读取同源 HTTPS 图片及手动指定的匿名 CDN，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
+        .sheet(isPresented:$cdnSheet){NavigationStack{Form{TextField("https://cdn.example.com",text:$cdnAddress).textInputAutocapitalization(.never).autocorrectionDisabled();Text("仅允许明确指定的 HTTPS 图片主机，不转发书源 Cookie、授权头或其他凭据；留空关闭。").font(.caption);Button("完成"){cdnSheet=false}}.navigationTitle("图片 CDN")}}
         .confirmationDialog("清除漫画临时缓存？",isPresented:$clearConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{do{try await cache.clear();status="漫画缓存已清除"}catch{status="清除失败"}}}}
         .task{
             guard !initialized else{return};initialized=true
@@ -115,7 +119,10 @@ import StorageCore
             defer{work=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+                let raw=cdnAddress.trimmingCharacters(in:.whitespacesAndNewlines)
+                let cdn:URL?
+                if raw.isEmpty{cdn=nil}else{guard let url=URL(string:raw),HTTPSOrigin(url) != nil else{throw SearchFailure.permission};cdn=url}
+                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin),approvedCDN:cdn)
                 let loader=ComicLoader(transport:transport,cache:cache)
                 let urls=try await loader.manifest(plan);total=urls.count
                 var bytes=0

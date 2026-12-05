@@ -15,7 +15,8 @@ public struct ComicPlan:Sendable{
     public let request:SourceRequest
     private let rule:String
     private let identity:Data
-    public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission)throws{
+    private let cdnOrigin:HTTPSOrigin?
+    public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,approvedCDN:URL?=nil)throws{
         guard source.kind == .book,source.enabled,source.bookType == .image,book.isComic,
               book.origin==source.url,chapter.bookURL==book.id,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
@@ -25,10 +26,11 @@ public struct ComicPlan:Sendable{
             if let value=rules[key],value != .null,value != .string(""){throw SearchFailure.unsupported}
         }
         try OnlineSelector.validate(rule,list:false)
+        if let approvedCDN{guard let origin=HTTPSOrigin(approvedCDN) else{throw SearchFailure.permission};cdnOrigin=origin}else{cdnOrigin=nil}
         self.source=source;self.permission=permission;self.rule=rule
         request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
-        identity=try encoder.encode([JSONValue.string("comic-v1"),.object(source.fields),.string(book.id),.object(chapter.fields)])
+        identity=try encoder.encode([JSONValue.string("comic-v2"),.object(source.fields),.string(book.id),.object(chapter.fields)])
     }
     public func pages(_ response:SourceResponse)throws->[URL]{
         guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
@@ -39,19 +41,22 @@ public struct ComicPlan:Sendable{
         var urls:[URL]=[]
         for value in values{
             guard value.utf8.count<=8192,let url=URL(string:value,relativeTo:response.url)?.absoluteURL,
-                  permission.origin.allows(url),var parts=URLComponents(url:url,resolvingAgainstBaseURL:false) else{throw SearchFailure.permission}
+                  allowsImage(url),var parts=URLComponents(url:url,resolvingAgainstBaseURL:false) else{throw SearchFailure.permission}
             parts.fragment=nil
-            guard let canonical=parts.url,permission.origin.allows(canonical) else{throw SearchFailure.permission}
+            guard let canonical=parts.url,allowsImage(canonical) else{throw SearchFailure.permission}
             urls.append(canonical)
         }
         return urls
     }
+    private func allowsImage(_ url:URL)->Bool{permission.origin.allows(url) || cdnOrigin?.allows(url)==true}
     public func imageRequest(_ url:URL)throws->SourceRequest{
-        guard permission.origin.allows(url) else{throw SearchFailure.permission}
-        return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+        guard allowsImage(url) else{throw SearchFailure.permission}
+        if permission.origin.allows(url){return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)}
+        return SourceRequest(url:url)
     }
+    public func anonymousCDN(_ url:URL)->HTTPSOrigin?{permission.origin.allows(url) ? nil:cdnOrigin.flatMap{$0.allows(url) ? $0:nil}}
     public func manifestDigest(_ urls:[URL])throws->String{
-        guard !urls.isEmpty,urls.count<=40,urls.allSatisfy({permission.origin.allows($0)}) else{throw SearchFailure.permission}
+        guard !urls.isEmpty,urls.count<=40,urls.allSatisfy({allowsImage($0)}) else{throw SearchFailure.permission}
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         var data=identity;data.append(0);data.append(try encoder.encode(urls.map(\.absoluteString)))
         return SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
@@ -65,7 +70,7 @@ public struct ComicPlan:Sendable{
         return SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
     }
     public func image(_ response:SourceResponse)throws->Data{
-        guard permission.origin.allows(response.url),(200..<300).contains(response.status),
+        guard allowsImage(response.url),(200..<300).contains(response.status),
               response.data.count<=512*1024,response.contentType?.lowercased().hasPrefix("image/")==true else{throw SearchFailure.invalidResponse}
         return try ComicImage.thumbnail(response.data)
     }
@@ -78,7 +83,7 @@ public enum ComicImage{
               let props=CGImageSourceCopyPropertiesAtIndex(src,0,nil) as? [CFString:Any],
               let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
               w>0,h>0,w<=8192,h<=8192,w*h<=24_000_000,
-              let image=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:2048] as CFDictionary)
+              let image=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:3072] as CFDictionary)
         else{throw SearchFailure.invalidResponse}
         let output=NSMutableData()
         guard let dest=CGImageDestinationCreateWithData(output as CFMutableData,"public.jpeg" as CFString,1,nil) else{throw SearchFailure.invalidResponse}

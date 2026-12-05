@@ -7,11 +7,11 @@ import NetworkCore
 import BookSearchCore
 
 final class ComicTests:XCTestCase{
-    private func plan(rule:String="$.images[*]",paid:Bool=false)throws->ComicPlan{
+    private func plan(rule:String="$.images[*]",paid:Bool=false,cdn:URL?=nil)throws->ComicPlan{
         let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":2,"ruleContent":["content":rule]]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(2)])
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"isPay":.bool(paid)])
-        return try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))))
+        return try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))),approvedCDN:cdn)
     }
     func testManifestOrderAndScope()throws{
         let plan=try plan()
@@ -33,6 +33,15 @@ final class ComicTests:XCTestCase{
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:2),1)
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:"different",count:2),0)
         XCTAssertEqual(ComicPlan.restoredPage(saved,chapter:chapter,digest:hash,count:1),0)
+    }
+    func testExplicitAnonymousCDN()throws{
+        let url=try XCTUnwrap(URL(string:"https://cdn.example.test/a.jpg"))
+        let plan=try plan(cdn:url)
+        let response=SourceResponse(data:Data(#"{"images":["https://cdn.example.test/a.jpg"]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        XCTAssertEqual(try plan.pages(response),[url])
+        XCTAssertTrue(try plan.imageRequest(url).headers.isEmpty)
+        XCTAssertNotNil(plan.anonymousCDN(url))
+        XCTAssertThrowsError(try plan.imageRequest(URL(string:"https://unknown.test/a.jpg")!))
     }
     func testHTMLAndImage()throws{
         let plan=try plan(rule:"@CSS:img@src")
