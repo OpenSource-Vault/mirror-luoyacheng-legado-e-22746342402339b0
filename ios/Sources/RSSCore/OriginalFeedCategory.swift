@@ -3,6 +3,7 @@
 import Foundation
 import CryptoKit
 import SigmaCore
+import SourceCore
 import NetworkCore
 import BookSearchCore
 import RuleEngine

@@ -2,6 +2,7 @@
 // Rss.getContentAwait: evaluate ruleContent against article link response, not list item.
 import Foundation
 import SigmaCore
+import SourceCore
 import NetworkCore
 import BookSearchCore
 import RuleEngine

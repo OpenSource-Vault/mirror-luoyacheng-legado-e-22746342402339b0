@@ -46,3 +46,5 @@
 第十九批（待验收）：第十七/十八批 CI 47531889295 已全部通过（单测、生成工程、模拟器、ARM64）；依据 RssSourceExtensions.sortUrls、RssSortActivity、RssParserByRule、Rss.getContentAwait、ReadRssViewModel，移植 RSS 分类标签及离线 JS 分类计算、分类内刷新保留其他分类的文章、列表逆序及图片 URL 字段、分离列表描述与文章正文请求、独立正文缓存并保留收藏/已读状态。新增集成测试。当前同源 HTTPS、匿名网络、离线 JS、单源400篇/32分类限制保留；不执行网页注入脚本，不擅自访问跨域，未实现完整 WebView HTML/图片渲染、PAGE 无限翻页、单 URL 直接阅读及独立收藏分组，不能宣称原版 RSS 完整一致。用户启动图标不变。本次集中 E 验收，不发行。
 
 第二十批（待编译/真机）：新增 iOS 原生 UIPageViewController.pageCurl 仿真翻页、TextKit 连续纵向正文及 UTF-16 位置保存；滚动边界二次拖动跨章，保留原字间距/缩进/注释标记，支持全局及每书仿真设置。仍非 Android 像素等效：仿真仅章内原生卷页，章边界通过点击或菜单切换；程序化跳页不动画；滚动为 TextKit 与 CoreText 分页近似映射，选字复用当前分页选择层，不是无缝跨章流，需真实 iOS 手势/布局验收。第十九批 CI 47534265111 与本批不是同一提交，本批未重复触发 CI。启动图标未动，不发行，不宣称100%。
+
+第二十批整合修复：第十九批 CI 47534265111 在 Swift 单测编译时失败，确认 OriginalFeedCategory / OriginalFeedContentPlan 缺少 SourceCore import；补齐导入并对原生卷页 API 显式传 completion:nil，新增 CCSSNE-PARITY-ACCEPTANCE.md 已知功能差异和发行验收门槛（非穷尽清单）。触发第十九、二十批集中 E 编译，不发行；仍未完成100%。

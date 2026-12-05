@@ -110,7 +110,7 @@ import TypographyCore
         let controller=UIPageViewController(transitionStyle:.pageCurl,navigationOrientation:.horizontal)
         controller.isDoubleSided=false;controller.dataSource=context.coordinator;controller.delegate=context.coordinator
         context.coordinator.revision=revision
-        if let initial=context.coordinator.makePage(page){controller.setViewControllers([initial],direction:.forward,animated:false)}
+        if let initial=context.coordinator.makePage(page){controller.setViewControllers([initial],direction:.forward,animated:false,completion:nil)}
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))
         tap.cancelsTouchesInView=false;tap.delegate=context.coordinator;controller.view.addGestureRecognizer(tap)
         let long=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.longPress(_:)))
@@ -120,13 +120,13 @@ import TypographyCore
     }
     func updateUIViewController(_ controller:UIPageViewController,context:Context){
         let coordinator=context.coordinator;coordinator.parent=self
-        guard !coordinator.transitioning,let next=coordinator.makePage(page) else{return}
+        guard !coordinator.transitioning else{return}
         let old=(controller.viewControllers?.first as? CurlPage)?.index
         let changed=coordinator.revision != revision
-        guard changed || old != page else{return}
+        guard changed || old != page,let next=coordinator.makePage(page) else{return}
         coordinator.revision=revision
         // Programmatic turns are kept synchronous to avoid racing a user gesture.
-        controller.setViewControllers([next],direction:page >= (old ?? 0) ? .forward:.reverse,animated:false)
+        controller.setViewControllers([next],direction:page >= (old ?? 0) ? .forward:.reverse,animated:false,completion:nil)
     }
     @MainActor final class CurlPage:UIViewController{
         let index:Int
