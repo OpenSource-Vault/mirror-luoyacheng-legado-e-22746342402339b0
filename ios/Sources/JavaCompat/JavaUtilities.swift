@@ -79,10 +79,11 @@ public enum JavaUtilities {
     }
     /// Upstream getZipByteArrayContent supports a hex-encoded archive or a URL.
     /// This pure helper implements the local hex case without extracting files.
-    public static func zipContent(_ hex:String,path:String)throws->Data{
+    public static func zipContent(_ hex:String,path:String)throws->Data{try zipContent(unhex(hex),path:path)}
+    public static func zipContent(_ raw:Data,path:String)throws->Data{
+        guard raw.count<=256*1024 else{throw JavaUtilityError.limitExceeded}
         guard !path.isEmpty,path.utf8.count<=2048,!path.hasPrefix("/"),!path.contains("\\"),!path.contains(":"),
               !path.contains("\0"),path.split(separator:"/",omittingEmptySubsequences:false).allSatisfy({!$0.isEmpty && $0 != "." && $0 != ".."}) else{throw JavaUtilityError.invalidInput}
-        let raw=try unhex(hex)
         let archive=try Archive(data:raw,accessMode:.read)
         var match:Entry?,count=0
         for entry in archive{

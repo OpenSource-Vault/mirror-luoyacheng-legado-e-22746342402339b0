@@ -54,3 +54,6 @@ CI #72（8f94576，47502291805）全部测试及双架构通过。新增 D02 自
 
 
 CI #75/#76 已完整成功（模拟器与 ARM64）。本轮 E01 共享前台/后台任务执行器，加入 SwiftUI BGAppRefreshTask、系统授权开关（默认关闭）、最近到期计算和前后台互斥、每次后台最多1项；iOS 调度非精确闹钟，仍须真机。E04 WebDAV PROPFIND Depth:1 目录备份列表（同源直接子文件，拒绝跨域、XML DTD、非备份后缀，选择后手动下载预览）。对照上游 AutoTaskSchedulePolicy.kt、AppWebDav.kt、ReaderProviderRoutes.kt、McpToolServer.kt：原版 Cron、脚本任务、按书同步、远程书籍、Web/MCP 写操作与调试、ReaderProvider 16 条路径尚未全等效。B/C/D/E 所有未验收项继续阻塞 F，用户明确要求等效验收后再进 F。此批统一 CI，不发行。
+
+
+本轮按用户指令不更新 CI 请求、不发行。B03 网络授权桥支持 getZipByteArrayContent 的 HTTPS 输入，沿用配额及同源授权，CRC/64KiB 单条输出，hex 路径保留；C05 原 EPUB 离线排版预览（manifest 资源白名单、独立 WebKit scheme、外网拦截、禁 JS、CSS/图片/字体，独立于文字阅读器进度）；D03 Bilibili 风格 XML 弹幕解析、视频跳章跳过分卷及异步 seek 隔离；D05 替换规则 CAS 回滚持久化；E02/E03 按明确选择的书源/RSS/书架/目录快照提供六条只读 ReaderProvider 风格 HTTP 路径（非 Android ContentProvider 完整等效）；E04/E05 独立设置 JSON 迁移，校验后覆盖，所有联网任务重置关闭。CI #78 已全部通过，4d35688 及本轮未运行 CI；新功能仍须真实源、真机、系统差异与全量回归验收。未实现全部 Rhino/Java、登录、网络 WebView、字体映射、动态脚本、流媒体、MCP 写入、完整 ReaderProvider 及多设备进度同步等，不能标为等效完成。F 保持锁定。

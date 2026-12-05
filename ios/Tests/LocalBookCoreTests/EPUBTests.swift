@@ -53,6 +53,18 @@ final class EPUBTests:XCTestCase{
         XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
         XCTAssertEqual(value.chapters[1].localImageAssets.count,1)
     }
+    func testOriginalLayoutResourceIsolation()throws{
+        var f=files()
+        f["OPS/book.opf"]=Data(String(decoding:f["OPS/book.opf"]!,as:UTF8.self).replacingOccurrences(of:"</manifest>",with:"<item id='css' href='Text/style.css' media-type='text/css'/></manifest>").utf8)
+        f["OPS/Text/style.css"]=Data("p { color: red; }".utf8)
+        let preview=try EPUBOriginalPreview(data:archive(f))
+        let page=try XCTUnwrap(preview.url(for:0))
+        XCTAssertEqual(preview.resource(page)?.mime,"text/html")
+        XCTAssertTrue(String(decoding:try XCTUnwrap(preview.resource(page)).data,as:UTF8.self).contains("Content-Security-Policy"))
+        XCTAssertEqual(preview.resource(URL(string:"reader-epub://book/OPS/Text/style.css")!)?.mime,"text/css")
+        XCTAssertNil(preview.resource(URL(string:"https://example.test/OPS/Text/style.css")!))
+        XCTAssertNil(preview.resource(URL(string:"reader-epub://book/META-INF/container.xml")!))
+    }
     func testEPUB2NCX()throws{
         let value=try EPUBImporter.prepare(data:archive(files(epub3:false)),fallbackTitle:"file")
         XCTAssertEqual(value.chapters.map(\.title),["目录名称"])

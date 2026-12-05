@@ -4,6 +4,7 @@ import Network
 import Security
 import SourceCore
 import StorageCore
+import SigmaCore
 
 @MainActor private final class LocalReaderService:ObservableObject{
     @Published var token=""
@@ -46,6 +47,7 @@ import StorageCore
     func stop(){
         generation=UUID();listener?.cancel();listener=nil
         for connection in connections.values{connection.cancel()};connections.removeAll()
+        snapshot=LocalReaderSnapshot(sources:0,feeds:0,books:0)
         token="";status="未启动"
     }
     private func accept(_ connection:NWConnection){
@@ -79,6 +81,8 @@ import StorageCore
     @State private var loading=false
     @State private var candidates:[SourceDocument]=[]
     @State private var selected=Set<String>()
+    @State private var books:[LibraryRecord]=[]
+    @State private var selectedBooks=Set<String>()
     @State private var visible=false
     var body:some View{
         Form{
@@ -93,27 +97,36 @@ import StorageCore
                 }
                 Text("仅监听本机回环地址，临时令牌、最多4连接、请求16 KiB、连接5秒。默认仅返回聚合数量。离开页面或切后台停止，不提供局域网控制或写操作。").font(.caption)
             }
-            if service.token.isEmpty{Section("可选书源授权（最多50条）"){
+            if service.token.isEmpty{Section("可选书源及 RSS 授权（最多50条）"){
                 Text("选中的书源完整 JSON 可能包含私密字段或密钥。只选择确定可以分享的书源。Keychain 登录会话不会读取。").font(.caption)
                 ForEach(candidates){source in Toggle(source.name,isOn:Binding(get:{selected.contains(source.id)},set:{value in if value,selected.count<50{selected.insert(source.id)}else if !value{selected.remove(source.id)}}))}
             }
+            Section("可选书架授权（最多20本）"){
+                Text("允许读取所选书籍的完整书架定义与目录，可能包含阅读进度、笔记及书籍地址；不读取正文或登录凭证。").font(.caption)
+                ForEach(books){book in Toggle(book.title,isOn:Binding(get:{selectedBooks.contains(book.id)},set:{value in if value,selectedBooks.count<20{selectedBooks.insert(book.id)}else if !value{selectedBooks.remove(book.id)}}))}
+            }
             }
         }.navigationTitle("Web / MCP 服务")
-        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次授权 \(selected.count) 条书源完整定义。持有临时令牌的本机客户端可读取。")}
-        .task{visible=true;if let docs=try? await repository.load(){candidates=Array(docs.filter{$0.kind == .book}.prefix(500))}}
+        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次授权 \(selected.count) 条来源、\(selectedBooks.count) 本书籍的完整定义和目录。持有临时令牌的本机客户端可读取。")}
+        .task{visible=true;if let docs=try? await repository.load(){candidates=Array(docs.prefix(500))};if let values=try? await repository.libraryBooks(){books=Array(values.prefix(500))}}
         .onChange(of:scene){_,value in if value != .active{service.stop()}}
-        .onDisappear{visible=false;selected=[];service.stop()}
+        .onDisappear{visible=false;selected=[];selectedBooks=[];service.stop()}
     }
     private func start(){
         guard !loading else{return};loading=true
         Task{@MainActor in
             defer{loading=false}
             do{
-                let docs=try await repository.load(),books=try await repository.libraryBooks()
+                let docs=try await repository.load(),allBooks=try await repository.libraryBooks()
                 guard scene == .active,visible else{return}
                 let shared=docs.filter{doc in selected.contains(doc.id) && candidates.contains(doc)}
                 guard shared.count==selected.count else{return}
-                service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:books.count,sharedSources:shared))
+                let sharedBooks=allBooks.filter{selectedBooks.contains($0.id) && books.contains($0)}
+                guard sharedBooks.count==selectedBooks.count else{return}
+                var chapters:[String:[ChapterRecord]]=[:]
+                for book in sharedBooks{let list=try await repository.libraryChapters(bookID:book.id);guard list.count<=5000 else{return};chapters[book.id]=list}
+                guard scene == .active,visible else{return}
+                service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:allBooks.count,sharedSources:shared,sharedBooks:sharedBooks,sharedChapters:chapters))
             }catch{service.stop()}
         }
     }

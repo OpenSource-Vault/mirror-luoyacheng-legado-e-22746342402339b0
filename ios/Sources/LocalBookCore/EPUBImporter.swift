@@ -265,3 +265,58 @@ public enum EPUBImporter{
         try await repository.addLocalBook(value.book,chapters:value.chapters,bodies:value.bodies,assets:value.assets,originalEPUB:value.original)
     }
 }
+
+// Original-layout preview is an alternative to the text reader. All resources
+// are validated members of the original archive, never files or remote URLs.
+public struct EPUBPreviewResource:Sendable{
+    public let data:Data
+    public let mime:String
+}
+public struct EPUBOriginalPreview:Sendable{
+    public let pages:[String]
+    private let resources:[String:EPUBPreviewResource]
+    public static let scheme="reader-epub"
+    public init(data:Data)throws{
+        let zip=try EPUBArchive(data)
+        guard try zip.read("mimetype",limit:64)==Data("application/epub+zip".utf8) else{throw EPUBError.invalid}
+        let root=try XMLTree.parse(zip.read("META-INF/container.xml",limit:256*1024))
+        guard let package=root.all("rootfile").first?.attrs["full-path"],EPUBArchive.valid(package) else{throw EPUBError.invalid}
+        let opf=try XMLTree.parse(zip.read(package,limit:2*1024*1024))
+        guard let manifest=opf.all("manifest").first,let spine=opf.all("spine").first else{throw EPUBError.invalid}
+        let allowed:Set<String>=["application/xhtml+xml","text/html","text/css","image/jpeg","image/png","image/gif","image/webp","font/ttf","font/otf","font/woff","font/woff2","application/vnd.ms-opentype","application/font-woff"]
+        var byID:[String:String]=[:],items:[String:EPUBPreviewResource]=[:],total=0,seen=Set<String>()
+        for node in manifest.children where node.name=="item"{
+            try Task.checkCancellation()
+            guard let id=node.attrs["id"],seen.insert(id).inserted,let href=node.attrs["href"],let mime=node.attrs["media-type"] else{throw EPUBError.invalid}
+            guard allowed.contains(mime),let path=try? EPUBArchive.resolve(href,relativeTo:package) else{continue}
+            byID[id]=path
+            if items[path] != nil{continue}
+            guard items.count<2048 else{throw EPUBError.limit}
+            let raw=try zip.read(path,limit:mime=="application/xhtml+xml" || mime=="text/html" || mime=="text/css" ? 1024*1024:8*1024*1024)
+            guard raw.count<=32*1024*1024-total else{throw EPUBError.limit};total+=raw.count
+            if mime=="application/xhtml+xml" || mime=="text/html"{
+                guard let html=String(data:raw,encoding:.utf8),!html.contains("\0"),!html.uppercased().contains("<!ENTITY") else{throw EPUBError.unsupported}
+                // CSP also supplied as a response header by the host scheme.
+                // Insert a meta policy before any book-controlled element.
+                let safe="<meta http-equiv=\"Content-Security-Policy\" content=\""+Self.policy+"\">"+html
+                items[path]=EPUBPreviewResource(data:Data(safe.utf8),mime:"text/html")
+            }else{items[path]=EPUBPreviewResource(data:raw,mime:mime)}
+        }
+        let ordered=spine.children.filter{$0.name=="itemref" && $0.attrs["linear"] != "no"}.compactMap{$0.attrs["idref"].flatMap{byID[$0]}}
+        guard !ordered.isEmpty,ordered.count<=2048,ordered.allSatisfy({items[$0]?.mime=="text/html"}) else{throw EPUBError.unsupported}
+        pages=ordered;resources=items
+    }
+    public static let policy="default-src 'none'; img-src reader-epub: data:; style-src reader-epub: 'unsafe-inline'; font-src reader-epub: data:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'none'"
+    public func url(for index:Int)->URL?{
+        guard pages.indices.contains(index) else{return nil}
+        var parts=URLComponents();parts.scheme=Self.scheme;parts.host="book";parts.path="/"+pages[index]
+        return parts.url
+    }
+    public func resource(_ url:URL)->EPUBPreviewResource?{
+        guard url.scheme==Self.scheme,url.host=="book",url.user==nil,url.password==nil,url.port==nil,url.query==nil,
+              let path=URLComponents(url:url,resolvingAgainstBaseURL:false)?.percentEncodedPath.removingPercentEncoding,path.hasPrefix("/") else{return nil}
+        let key=String(path.dropFirst())
+        guard EPUBArchive.valid(key) else{return nil}
+        return resources[key]
+    }
+}

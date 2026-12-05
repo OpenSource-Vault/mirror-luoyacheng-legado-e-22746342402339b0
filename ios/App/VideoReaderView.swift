@@ -46,15 +46,15 @@ import VideoCore
                     NativeVideoPlayer(player:player,pipActive:$pipActive).frame(height:240)
                     Slider(value:$seconds,in:0...max(1,duration),onEditingChanged:{active in
                         seeking=active
-                        if !active{let target=seconds;Task{@MainActor in await player.seek(to:CMTime(seconds:target,preferredTimescale:600));save()}}
+                        if !active,let item=player.currentItem{let target=seconds;seeking=true;Task{@MainActor in await player.seek(to:CMTime(seconds:target,preferredTimescale:600));guard player.currentItem === item else{return};seeking=false;save()}}
                     }).disabled(duration<=0 || task != nil)
                     HStack{Text(formatTime(seconds));Spacer();Text(formatTime(duration))}.font(.caption.monospacedDigit())
                     Picker("播放速度",selection:$rate){ForEach([0.75,1.0,1.25,1.5,2.0],id:\.self){Text("\($0.formatted())×").tag($0)}}.pickerStyle(.segmented)
                     Button(player.rate==0 ? "播放":"暂停"){if player.rate==0{do{try AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback);try AVAudioSession.sharedInstance().setActive(true);player.playImmediately(atRate:Float(rate))}catch{message="播放会话启动失败"}}else{player.pause();save()}}
                 }else{ContentUnavailableView("尚未加载视频",systemImage:"play.rectangle").frame(height:180)}
                 TimedTextPanel(time:seconds,track:$captions,formats:[.srt,.vtt])
-                Text("定时评论（JSON）").font(.caption)
-                TimedTextPanel(time:seconds,track:$comments,formats:[.json])
+                Text("定时评论（JSON / XML）").font(.caption)
+                TimedTextPanel(time:seconds,track:$comments,formats:[.json,.xml])
                 chapterControls
                 Text(message).font(.caption)
                 Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，不支持直播、HLS 或付费内容。").font(.caption).foregroundStyle(.secondary)
@@ -96,8 +96,11 @@ import VideoCore
         }
     }
     private func change(_ delta:Int){
-        guard task==nil,chapters.indices.contains(position+delta) else{return}
-        player.pause();save();release();position+=delta;restored=nil;captions=nil;comments=nil;message=""
+        guard task==nil else{return}
+        var target=position+delta
+        while chapters.indices.contains(target),chapters[target].fields["isVolume"] == .bool(true){target+=delta}
+        guard chapters.indices.contains(target) else{return}
+        player.pause();save();release();position=target;restored=nil;captions=nil;comments=nil;message=""
     }
     private func release(){
         player.pause();player.replaceCurrentItem(with:nil)
@@ -122,6 +125,7 @@ import VideoCore
                 if let track=loaded.track{
                     let data=Data(track.utf8)
                     if let parsed=try? TimedText(data:data,format:.json){comments=parsed}
+                    else if let parsed=try? TimedText(data:data,format:.xml){comments=parsed}
                     else if let parsed=try? TimedText(data:data,format:.vtt){captions=parsed}
                     else if let parsed=try? TimedText(data:data,format:.srt){captions=parsed}
                 }

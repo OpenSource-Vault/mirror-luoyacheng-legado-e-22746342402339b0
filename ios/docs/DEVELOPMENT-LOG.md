@@ -135,3 +135,6 @@ CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化
 
 
 本轮用户要求集中开发、不主动 CI。B02 增加 JSONPath 分组括号及一元否定，沿用预算和全分支预检；C05 加入明确授权的 HTTPS TXT/EPUB 文件下载及现有预览确认、原文件保存通路（非完整 file 类型书源）；D02 在线 TTS 增加结构化 POST 表单/JSON、可选 speakSpeed 参数；E01 移植上游 CronSchedule.kt 五字段数字语法及 DOM/DOW 语义、八年搜索/时区、前后台共用调度；E02 按上游 MCP 增加 list_sources/get_source，仅本次明确选择的书源定义可读，默认统计，保留临时令牌和回环限制。新增回归测试，未执行。上次 CI #78 单测已通过、App 构建待确认；不修改 .github/ios-ci-request。尚未实现完整 Rhino/Android API、实际书源差分、EPUB CSS/字体、网络 WebView、HLS、完整评论及认证 TTS、原版 Provider 写接口及多设备同步；未验收的 B/C/D/E 不标完成，F 保持锁定。
+
+
+本轮按用户指令不更新 CI 请求、不发行。B03 网络授权桥支持 getZipByteArrayContent 的 HTTPS 输入，沿用配额及同源授权，CRC/64KiB 单条输出，hex 路径保留；C05 原 EPUB 离线排版预览（manifest 资源白名单、独立 WebKit scheme、外网拦截、禁 JS、CSS/图片/字体，独立于文字阅读器进度）；D03 Bilibili 风格 XML 弹幕解析、视频跳章跳过分卷及异步 seek 隔离；D05 替换规则 CAS 回滚持久化；E02/E03 按明确选择的书源/RSS/书架/目录快照提供六条只读 ReaderProvider 风格 HTTP 路径（非 Android ContentProvider 完整等效）；E04/E05 独立设置 JSON 迁移，校验后覆盖，所有联网任务重置关闭。CI #78 已全部通过，4d35688 及本轮未运行 CI；新功能仍须真实源、真机、系统差异与全量回归验收。未实现全部 Rhino/Java、登录、网络 WebView、字体映射、动态脚本、流媒体、MCP 写入、完整 ReaderProvider 及多设备进度同步等，不能标为等效完成。F 保持锁定。

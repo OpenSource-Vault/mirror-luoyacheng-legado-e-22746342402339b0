@@ -145,6 +145,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     sources=updated;generation=UUID();status="恢复成功，请重新进入书架与订阅"
                 }
             }label:{Label("备份与恢复",systemImage:"externaldrive")}
+            NavigationLink{ReaderSettingsTransferView()}label:{Label("设置迁移",systemImage:"slider.horizontal.3")}
             NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{Label("存储空间",systemImage:"internaldrive")}
         }
     }

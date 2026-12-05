@@ -8,6 +8,7 @@ import JavaScriptRuntime
 import ScriptContextCore
 import NetworkCore
 import RuleEngine
+import JavaCompat
 
 public enum ScriptNetworkError:Error { case denied,quota,invalid,timeout }
 /// Host grants exact HTTPS origins, never a wildcard. No grants by default.
@@ -47,7 +48,7 @@ private final class ResponseBox:@unchecked Sendable {
 /// Per-evaluation quota. The synchronous Rhino-compatible API waits on the
 /// QuickJS serial dispatch queue, never the UI actor; the transport is async.
 public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable {
-    public let additionalMethods=["ajax","ajaxAll","connect","get","head","post"]
+    public let additionalMethods=["ajax","ajaxAll","connect","get","head","post","getZipByteArrayContent"]
     private let policy:ScriptNetworkPolicy
     private let transport:any ScriptHTTPTransport
     private let baseURL:URL?
@@ -61,6 +62,19 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
         do {
             guard !control.isCancelled else { throw ScriptNetworkError.timeout }
             let (name,args)=try ScriptEnvelope.decode(request)
+            if name=="getZipByteArrayContent"{
+                guard args.count==2,let input=args[0].string,let path=args[1].string else{throw ScriptNetworkError.invalid}
+                let bytes:Data
+                if input.lowercased().hasPrefix("https://") || input.lowercased().hasPrefix("http://"){
+                    let req=try makeRequest("get",[.string(input),.null])
+                    try reserve(1)
+                    let response=try send(req,control:control)
+                    guard (200..<300).contains(response.status) else{throw ScriptNetworkError.invalid}
+                    bytes=try JavaUtilities.zipContent(response.data,path:path)
+                }else{bytes=try JavaUtilities.zipContent(input,path:path)}
+                guard !control.isCancelled else{throw ScriptNetworkError.timeout}
+                return ScriptEnvelope.ok(.array(bytes.map{.integer(Int64(Int8(bitPattern:$0)))}))
+            }
             if name=="ajaxAll" {
                 guard (1...2).contains(args.count),case .array(let urls)=args[0],urls.count<=6,
                       args.count==1 || args[1] == .bool(false) else { throw ScriptNetworkError.invalid }

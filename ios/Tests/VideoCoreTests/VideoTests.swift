@@ -35,6 +35,12 @@ final class VideoTests:XCTestCase{
         XCTAssertEqual(comments.active(at:4),["弹幕"]);XCTAssertTrue(comments.active(at:5).isEmpty)
         XCTAssertThrowsError(try TimedText(data:Data(#"[{"start":-1,"text":"x"}]"#.utf8),format:.json))
     }
+    func testXMLDanmaku()throws{
+        let track=try TimedText(data:Data(#"<i><d p="1.5,1,25,16777215">甲&amp;乙</d><d p="8,1,25,1">下一条</d></i>"#.utf8),format:.xml)
+        XCTAssertEqual(track.active(at:2),["甲&乙"])
+        XCTAssertTrue(track.active(at:6).isEmpty)
+        XCTAssertThrowsError(try TimedText(data:Data("<!DOCTYPE i><i/>".utf8),format:.xml))
+    }
     func testVideoPlanAndSearchIdentity()throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","bookSourceType":4,"searchUrl":"/search?q={{key}}","ruleSearch":{"bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"},"ruleBookInfo":{"name":"$.name","tocUrl":"$.toc"},"ruleToc":{"chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"},"ruleContent":{"content":"$.video"}}"#.utf8))[0]
         let permission=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))))

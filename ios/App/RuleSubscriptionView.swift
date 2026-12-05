@@ -22,9 +22,8 @@ import ContentCore
     @State private var address=""
     @State private var preview:SourceUpdatePreview?
     @State private var replacement:[LiteralReplacement]=[]
-    @State private var previousCleanup:Data?
+    @AppStorage("reader.cleanup.rollback.v1") private var rollbackData=Data()
     @State private var expectedCleanup:Data?
-    @State private var appliedCleanup:Data?
     @State private var overwrite=false
     @State private var rollbackAvailable=false
     @State private var rollbackConfirm=false
@@ -67,7 +66,7 @@ import ContentCore
                 }
             }
             if rollbackAvailable{Button("恢复最近被覆盖的来源定义"){rollbackConfirm=true}.disabled(saving || work != nil)}
-            if appliedCleanup != nil{Button("撤销本次替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
+            if !rollbackData.isEmpty{Button("撤销最近替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
             if !message.isEmpty{Text(message).font(.caption)}
         }.navigationTitle("规则订阅")
         .confirmationDialog("恢复上次覆盖的来源定义？",isPresented:$rollbackConfirm,titleVisibility:.visible){Button("恢复"){restoreSources()}}message:{Text("保留新添加的来源，不删除文章、收藏或其他关联数据。若来源已再次修改则拒绝恢复。") }
@@ -148,10 +147,11 @@ import ContentCore
         do{draft.rules=try CleanupPreferences.appendingUnique(replacement,to:draft.rules)}catch{message="规则超限或无效";return}
         guard draft.rules != CleanupPreferences.decode(cleanupData).rules else{reset();message="规则已存在，无需重复追加";return}
         guard let data=try? JSONEncoder().encode(draft),data.count<=256*1024 else{message="规则超限";return}
-        previousCleanup=cleanupData;cleanupData=data;appliedCleanup=data;saveSubscription(applied:true);reset();message="已追加，可在本页撤销"
+        guard let receipt=try? JSONEncoder().encode([cleanupData,data]),receipt.count<=768*1024 else{message="回滚记录超限";return}
+        rollbackData=receipt;cleanupData=data;saveSubscription(applied:true);reset();message="已追加，重启后仍可撤销"
     }
     private func rollbackReplacement(){
-        guard let previousCleanup,let appliedCleanup,cleanupData==appliedCleanup else{message="规则已被修改，拒绝覆盖";return}
-        cleanupData=previousCleanup;self.appliedCleanup=nil;self.previousCleanup=nil;message="已撤销"
+        guard rollbackData.count<=768*1024,let receipt=try? JSONDecoder().decode([Data].self,from:rollbackData),receipt.count==2,receipt[0].count<=256*1024,cleanupData==receipt[1] else{message="规则已被修改或回滚记录损坏，拒绝覆盖";return}
+        cleanupData=receipt[0];rollbackData=Data();message="已撤销"
     }
 }

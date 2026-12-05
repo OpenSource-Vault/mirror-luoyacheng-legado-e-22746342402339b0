@@ -41,6 +41,7 @@ private struct LocatedMatch:Identifiable{
     @State private var onlineCount=50
     @State private var onlineScript=false
     @State private var exportEPUB=false
+    @State private var originalPreview=false
     @State private var document:ReaderTXTDocument?
     var body:some View{
         NavigationStack{
@@ -59,6 +60,7 @@ private struct LocatedMatch:Identifiable{
                         Text("优先使用本地与匿名缓存；未保存章节按原书源顺序访问。拒绝付费章节、跨域和登录凭证，不自动无限抓取。").font(.caption)
                     }
                 }
+                if book.isLocalEPUB{Section("原版排版"){Button("查看原 EPUB 排版、插图与字体"){originalPreview=true}.disabled(work != nil);Text("独立离线预览，不运行书内脚本，不请求外部资源；与文字阅读器进度分离。").font(.caption)}}
                 Section("导出"){
                     if book.isLocalEPUB || book.isLocalText{Button(book.isLocalEPUB ? "原样导出导入时的 EPUB":"原样导出导入时的 TXT"){exportOriginal()}.disabled(work != nil)}
                     Button("导出完整书籍 TXT"){startExport()}.disabled(work != nil || chapters.isEmpty)
@@ -76,6 +78,7 @@ private struct LocatedMatch:Identifiable{
                 .confirmationDialog("授权访问此批正文？",isPresented:$confirmOnline,titleVisibility:.visible){
                     Button("搜索"){startSearch(online:true)}
                 }
+                .sheet(isPresented:$originalPreview){EPUBOriginalPreviewView(bookID:book.id,repository:repository)}
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
                 .fileExporter(isPresented:$exporting,document:document,contentType:exportEPUB ? (UTType(filenameExtension:"epub") ?? .data):.plainText,defaultFilename:exportEPUB ? "阅读-正文.epub":"阅读-正文.txt"){result in
                     switch result{case .success:status="文件已导出";case .failure:status="导出未完成"}

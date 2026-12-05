@@ -1,8 +1,24 @@
 import XCTest
 import Foundation
 import SourceCore
+import SigmaCore
 
 final class LocalReaderAPITests:XCTestCase{
+    func testProviderReadsOnlyAuthorizedSnapshots(){
+        let book=LibraryRecord(fields:["bookUrl":.string("book1"),"name":.string("授权书")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book1"),"url":.string("chapter1"),"title":.string("章")])
+        let rss=SourceDocument(kind:.rss,fields:["sourceUrl":.string("https://example.test/feed")])
+        let snap=LocalReaderSnapshot(sources:0,feeds:1,books:2,sharedSources:[rss],sharedBooks:[book],sharedChapters:["book1":[chapter]])
+        func read(_ path:String)->String{
+            let raw="GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:18765\r\nAuthorization: Bearer fixture\r\n\r\n"
+            return String(decoding:LocalReaderAPI.reply(to:Data(raw.utf8),token:"fixture",snapshot:snap) ?? Data(),as:UTF8.self)
+        }
+        XCTAssertTrue(read("/books/query").contains("book1"))
+        XCTAssertTrue(read("/book/chapter/query?bookUrl=book1").contains("chapter1"))
+        XCTAssertTrue(read("/book/chapter/query?bookUrl=private").contains("404"))
+        XCTAssertTrue(read("/rssSources/query").contains("sourceUrl"))
+        XCTAssertFalse(read("/bookSources/query").contains("sourceUrl"))
+    }
     func testRouteAllowlist(){
         XCTAssertEqual(ReaderRoute(url:URL(string:"legado-reader://shelf")!),.shelf)
         XCTAssertNil(ReaderRoute(url:URL(string:"legado-reader://shelf?url=https://example.test")!))
