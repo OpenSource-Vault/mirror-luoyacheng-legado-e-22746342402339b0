@@ -82,6 +82,59 @@ public struct ReaderInteraction:Codable,Equatable,Sendable{
         return validated.zones[row*3+col]
     }
 }
+public enum OriginalPageAnimation:String,CaseIterable,Codable,Sendable{case cover,slide,scroll,none
+    public var title:String{switch self{case .cover:return "覆盖";case .slide:return "滑动";case .scroll:return "滚动翻页";case .none:return "无动画"}}
+}
+public enum OriginalTipContent:String,CaseIterable,Codable,Sendable{case none,book,chapter,page,progress,time
+    public var title:String{switch self{case .none:return "无";case .book:return "书名";case .chapter:return "章名";case .page:return "页码";case .progress:return "阅读进度";case .time:return "时间"}}
+}
+public struct OriginalReaderLayout:Codable,Equatable,Sendable{
+    public var letterSpacing:Double=0
+    public var indent:Double=0
+    public var justify=false
+    public var underline=false
+    public var top:Double=16
+    public var bottom:Double=16
+    public var left:Double=16
+    public var right:Double=16
+    public var headerTop:Double=0
+    public var headerBottom:Double=0
+    public var headerLeft:Double=0
+    public var headerRight:Double=0
+    public var footerTop:Double=0
+    public var footerBottom:Double=0
+    public var footerLeft:Double=0
+    public var footerRight:Double=0
+    public var headerLine=false
+    public var footerLine=false
+    public var headerVisible=true
+    public var footerVisible=true
+    public var header:[OriginalTipContent]=[.chapter,.none,.none]
+    public var footer:[OriginalTipContent]=[.none,.none,.page]
+    public var tipSize:Double=12
+    public var tipColor:String?=nil
+    public var dividerColor:String?=nil
+    public var hideStatusBar=false
+    public var selectText=true
+    public var showBrightness=true
+    public var pageSlider=true
+    public var animation:OriginalPageAnimation = .none
+    public var touchSlop:Double=35
+    public init(){}
+    public var validated:Self{
+        var v=self
+        func clamp(_ n:Double,_ minValue:Double,_ maxValue:Double,_ fallback:Double)->Double{n.isFinite ? min(maxValue,max(minValue,n)):fallback}
+        v.letterSpacing=clamp(letterSpacing,-1,12,0);v.indent=clamp(indent,0,4,0)
+        v.top=clamp(top,0,60,16);v.bottom=clamp(bottom,0,60,16);v.left=clamp(left,0,60,16);v.right=clamp(right,0,60,16)
+        v.headerTop=clamp(headerTop,0,30,0);v.headerBottom=clamp(headerBottom,0,30,0);v.headerLeft=clamp(headerLeft,0,30,0);v.headerRight=clamp(headerRight,0,30,0)
+        v.footerTop=clamp(footerTop,0,30,0);v.footerBottom=clamp(footerBottom,0,30,0);v.footerLeft=clamp(footerLeft,0,30,0);v.footerRight=clamp(footerRight,0,30,0)
+        v.tipSize=clamp(tipSize,8,20,12);v.touchSlop=clamp(touchSlop,15,100,35)
+        if header.count != 3{v.header=Self().header};if footer.count != 3{v.footer=Self().footer}
+        if let tipColor,ReadingPreferences.rgb(tipColor)==nil{v.tipColor=nil}
+        if let dividerColor,ReadingPreferences.rgb(dividerColor)==nil{v.dividerColor=nil}
+        return v
+    }
+}
 public struct ReadingPreferences:Codable,Equatable,Sendable {
     public var font:ReaderFont = .sans
     public var theme:ReaderTheme = .system
@@ -98,6 +151,11 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     }
     // Optional for decoding preferences persisted by earlier versions.
     public var interaction:ReaderInteraction?
+    public var originalLayout:OriginalReaderLayout?
+    public var layout:OriginalReaderLayout{
+        get{if let originalLayout{return originalLayout.validated};var value=OriginalReaderLayout();value.top=margin;value.bottom=margin;value.left=margin;value.right=margin;return value.validated}
+        set{originalLayout=newValue.validated}
+    }
     public var controls:ReaderInteraction{
         get{(interaction ?? ReaderInteraction()).validated}
         set{interaction=newValue.validated}
@@ -111,6 +169,7 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         value.paragraphSpacing=clamp(paragraphSpacing,0...24,4)
         value.margin=clamp(margin,8...40,16)
         if let interaction{value.interaction=interaction.validated}
+        if let originalLayout{value.originalLayout=originalLayout.validated}
         if let name=systemFontName,name.isEmpty || name.utf8.count>128 || name.contains("\0"){value.systemFontName=nil}
         if Self.rgb(customBackground)==nil{value.customBackground="F7F2E5"}
         if Self.rgb(customForeground)==nil{value.customForeground="38352E"}

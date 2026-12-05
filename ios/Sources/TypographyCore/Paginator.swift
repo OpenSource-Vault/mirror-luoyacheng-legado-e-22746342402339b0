@@ -12,24 +12,35 @@ public enum PaginationError:Error {case invalidSize,limit,noProgress}
 /// Core Text is used for both measurement and drawing. Positions are UTF-16,
 /// independent of page size. No arbitrary substring splitting inside graphemes.
 public enum Paginator {
-    public static func attributed(_ text:String,fontName:String="PingFangSC-Regular",fontSize:CGFloat=20,lineSpacing:CGFloat=8,paragraphSpacing:CGFloat=0,color:CGColor=CGColor(gray:0,alpha:1))->NSAttributedString{
+    public static func attributed(_ text:String,fontName:String="PingFangSC-Regular",fontSize:CGFloat=20,lineSpacing:CGFloat=8,paragraphSpacing:CGFloat=0,color:CGColor=CGColor(gray:0,alpha:1),letterSpacing:CGFloat=0,indent:CGFloat=0,justify:Bool=false,underline:Bool=false)->NSAttributedString{
         let font=CTFontCreateWithName(fontName as CFString,max(12,min(40,fontSize)),nil)
         var spacing=max(0,min(24,lineSpacing))
         var paragraph=max(0,min(24,paragraphSpacing))
+        var firstIndent=max(0,min(4,indent))*max(12,min(40,fontSize))
+        var alignment:CTTextAlignment=justify ? .justified:.natural
         let style=withUnsafePointer(to:&spacing){line in
             withUnsafePointer(to:&paragraph){para in
-                var settings=[
-                    CTParagraphStyleSetting(spec:.lineSpacingAdjustment,valueSize:MemoryLayout<CGFloat>.size,value:line),
-                    CTParagraphStyleSetting(spec:.paragraphSpacing,valueSize:MemoryLayout<CGFloat>.size,value:para)
-                ]
-                return CTParagraphStyleCreate(&settings,settings.count)
+                withUnsafePointer(to:&firstIndent){first in
+                    withUnsafePointer(to:&alignment){align in
+                        var settings=[
+                            CTParagraphStyleSetting(spec:.lineSpacingAdjustment,valueSize:MemoryLayout<CGFloat>.size,value:line),
+                            CTParagraphStyleSetting(spec:.paragraphSpacing,valueSize:MemoryLayout<CGFloat>.size,value:para),
+                            CTParagraphStyleSetting(spec:.firstLineHeadIndent,valueSize:MemoryLayout<CGFloat>.size,value:first),
+                            CTParagraphStyleSetting(spec:.alignment,valueSize:MemoryLayout<CTTextAlignment>.size,value:align)
+                        ]
+                        return CTParagraphStyleCreate(&settings,settings.count)
+                    }
+                }
             }
         }
-        return NSAttributedString(string:text,attributes:[
+        var attributes:[NSAttributedString.Key:Any]=[
             NSAttributedString.Key(kCTFontAttributeName as String):font,
             NSAttributedString.Key(kCTParagraphStyleAttributeName as String):style,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String):color
-        ])
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String):color,
+            NSAttributedString.Key(kCTKernAttributeName as String):max(-1,min(12,letterSpacing))
+        ]
+        if underline{attributes[NSAttributedString.Key(kCTUnderlineStyleAttributeName as String)]=CTUnderlineStyle.single.rawValue}
+        return NSAttributedString(string:text,attributes:attributes)
     }
     public static func pages(_ text:NSAttributedString,size:CGSize)throws->[PageSpan]{
         guard size.width.isFinite,size.height.isFinite,size.width>=64,size.height>=64,size.width<=4096,size.height<=4096 else{throw PaginationError.invalidSize}

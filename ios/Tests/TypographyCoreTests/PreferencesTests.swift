@@ -12,6 +12,19 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(valid.customBackground,"F7F2E5");XCTAssertNotNil(ReadingPreferences.rgb(valid.customForeground))
         XCTAssertEqual(ReadingPreferences.decode(Data("bad".utf8)),ReadingPreferences())
     }
+    func testOriginalLayoutPersistenceAndPagination()throws{
+        var value=ReadingPreferences();value.margin=22
+        XCTAssertEqual(value.layout.left,22)
+        var layout=value.layout;layout.letterSpacing=4;layout.indent=2;layout.left=19;layout.header=[.book,.time,.page];layout.animation = .slide
+        value.layout=layout
+        let decoded=ReadingPreferences.decode(try JSONEncoder().encode(value))
+        XCTAssertEqual(decoded.layout,layout)
+        let raw=String(repeating:"中文阅读。这里是段落。\n",count:150),size=CGSize(width:250,height:350)
+        let normal=try Paginator.pages(Paginator.attributed(raw),size:size)
+        let spaced=try Paginator.pages(Paginator.attributed(raw,letterSpacing:4,indent:2,justify:true),size:size)
+        XCTAssertGreaterThan(spaced.count,normal.count)
+        XCTAssertEqual(spaced.map(\.length).reduce(0,+),(raw as NSString).length)
+    }
     func testFontSizeRepagination()throws{
         let raw=String(repeating:"中文阅读测试。新的段落。\n",count:200)
         let size=CGSize(width:250,height:350)

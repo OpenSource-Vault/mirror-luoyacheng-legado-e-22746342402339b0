@@ -1,6 +1,8 @@
 import SwiftUI
 import TypographyCore
 import DiagnosticsCore
+import ContentCore
+import UIKit
 
 struct AppearanceSettingsView:View{
     @Binding var appearance:AppAppearance
@@ -8,24 +10,42 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.preferences.v1") private var data=Data()
     @State private var preferences=ReadingPreferences()
     @State private var reading=false
+    @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
+    @State private var cleanup=CleanupPreferences()
+    @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
+    @AppStorage("reader.ccssne.day.accent") private var dayAccent="E53935"
+    @AppStorage("reader.ccssne.day.background") private var dayBackground="F5F5F5"
+    @AppStorage("reader.ccssne.day.bottom") private var dayBottom="EEEEEE"
+    @AppStorage("reader.ccssne.night.primary") private var nightPrimary="546E7A"
+    @AppStorage("reader.ccssne.night.accent") private var nightAccent="D84315"
+    @AppStorage("reader.ccssne.night.background") private var nightBackground="212121"
+    @AppStorage("reader.ccssne.night.bottom") private var nightBottom="303030"
+    @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
     var body:some View{
         Form{
-            Section("应用主题"){
-                Picker("显示模式",selection:$appearance){
-                    Text("跟随系统").tag(AppAppearance.system);Text("浅色").tag(AppAppearance.light);Text("深色").tag(AppAppearance.dark)
-                }
-                Picker("强调色",selection:$accent){
-                    Text("蓝色").tag(AppAccent.blue);Text("青色").tag(AppAccent.teal);Text("紫色").tag(AppAccent.purple);Text("粉色").tag(AppAccent.rose);Text("黑白").tag(AppAccent.neutral)
-                }
+            Section{
+                Picker("主题模式",selection:$appearance){Text("跟随系统").tag(AppAppearance.system);Text("日间").tag(AppAppearance.light);Text("夜间").tag(AppAppearance.dark)}
+                Toggle("使用原版日夜配色",isOn:$originalColors)
+                Button("阅读界面"){preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}
             }
-            Section("小说阅读"){
-                Button("字体、排版与阅读背景"){preferences=ReadingPreferences.decode(data);reading=true}
-                Text("阅读背景可以独立于应用深浅色设置。").font(.caption)
+            Section("日间"){
+                color("主色",$dayPrimary);color("强调色",$dayAccent);color("背景色",$dayBackground);color("导航栏颜色",$dayBottom)
+                Button("恢复默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE"}
             }
-            Button("恢复应用默认外观"){appearance = .system;accent = .blue}
-        }.navigationTitle("外观与阅读")
-        .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences)}
+            Section("夜间"){
+                color("主色",$nightPrimary);color("强调色",$nightAccent);color("背景色",$nightBackground);color("导航栏颜色",$nightBottom)
+                Button("恢复默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030"}
+            }
+        }.navigationTitle("主题设置")
+        .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
+        .onChange(of:cleanup){_,value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}}
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
+    }
+    private func color(_ title:String,_ hex:Binding<String>)->some View{
+        ColorPicker(title,selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
+            let c=UIColor(value);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
+            if c.getRed(&r,green:&g,blue:&b,alpha:&a){hex.wrappedValue=String(format:"%02X%02X%02X",Int(r*255),Int(g*255),Int(b*255))}
+        }),supportsOpacity:false)
     }
 }
 struct CompatibilityView:View{

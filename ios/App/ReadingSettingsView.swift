@@ -1,9 +1,12 @@
 import SwiftUI
 import TypographyCore
 import UIKit
+import ContentCore
 
 struct ReadingSettingsView:View{
     @Binding var preferences:ReadingPreferences
+    @Binding var conversion:ChineseConversion
+    init(preferences:Binding<ReadingPreferences>,conversion:Binding<ChineseConversion> = .constant(.original)){_preferences=preferences;_conversion=conversion}
     @Environment(\.dismiss) private var dismiss
     private let fonts:[ReaderFont:String]=[.sans:"黑体",.serif:"宋体",.bold:"加粗黑体"]
     private let themes:[ReaderTheme:String]=[.system:"跟随系统",.paper:"白纸",.sepia:"米黄",.green:"护眼绿",.dark:"夜间",.custom:"自定义"]
@@ -19,11 +22,14 @@ struct ReadingSettingsView:View{
                     slider("字号",value:$preferences.fontSize,range:12...40)
                     slider("行距",value:$preferences.lineSpacing,range:0...24)
                     slider("段距",value:$preferences.paragraphSpacing,range:0...24)
-                    slider("边距",value:$preferences.margin,range:8...40)
+                    slider("字间距",value:layout(\.letterSpacing),range:0...12)
+                    slider("段首缩进（字）",value:layout(\.indent),range:0...4)
+                    Toggle("下划线",isOn:layout(\.underline))
+                    Picker("简繁转换",selection:$conversion){Text("原文").tag(ChineseConversion.original);Text("简体").tag(ChineseConversion.simplified);Text("繁体").tag(ChineseConversion.traditional)}
+                    NavigationLink("边距"){OriginalReaderPaddingView(preferences:$preferences)}
+                    NavigationLink("信息"){OriginalReaderTipsView(preferences:$preferences)}
                 }
-                Section("阅读操作"){
-                    ReaderInteractionSettings(value:Binding(get:{preferences.controls},set:{preferences.controls=$0}))
-                }
+                Section("翻页动画"){Picker("翻页动画",selection:layout(\.animation)){ForEach(OriginalPageAnimation.allCases,id:\.self){Text($0.title).tag($0)}}}
                 Section("主题"){
                     Picker("阅读背景",selection:$preferences.theme){ForEach(ReaderTheme.allCases,id:\.self){Text(themes[$0] ?? $0.rawValue).tag($0)}}
                     if preferences.theme == .custom{
@@ -40,9 +46,10 @@ struct ReadingSettingsView:View{
                         .background(Color(cgColor:palette.background))
                 }
                 Button("恢复默认设置"){preferences=ReadingPreferences()}
-            }.navigationTitle("阅读设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){preferences=preferences.validated;dismiss()}}}
+            }.navigationTitle("界面").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){preferences=preferences.validated;dismiss()}}}
         }
     }
+    private func layout<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{Binding(get:{preferences.layout[keyPath:key]},set:{var next=preferences.layout;next[keyPath:key]=$0;preferences.layout=next})}
     private func slider(_ title:String,value:Binding<Double>,range:ClosedRange<Double>)->some View{
         VStack(alignment:.leading){
             Text("\(title) · \(Int(value.wrappedValue))")

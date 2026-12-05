@@ -8,6 +8,7 @@ import WebLoginCore
 import NetworkCore
 import BookSearchCore
 import ContentCore
+import TypographyCore
 import DiagnosticsCore
 import BackgroundTasks
 
@@ -35,6 +36,20 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.rulesub.catalog.v1") private var ruleCatalogData=Data()
     @AppStorage("reader.appearance.v1") private var appearance:AppAppearance = .system
     @AppStorage("reader.accent.v1") private var accent:AppAccent = .blue
+    @Environment(\.colorScheme) private var systemScheme
+    @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
+    @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
+    @AppStorage("reader.ccssne.day.accent") private var dayAccent="E53935"
+    @AppStorage("reader.ccssne.day.background") private var dayBackground="F5F5F5"
+    @AppStorage("reader.ccssne.day.bottom") private var dayBottom="EEEEEE"
+    @AppStorage("reader.ccssne.night.primary") private var nightPrimary="546E7A"
+    @AppStorage("reader.ccssne.night.accent") private var nightAccent="D84315"
+    @AppStorage("reader.ccssne.night.background") private var nightBackground="212121"
+    @AppStorage("reader.ccssne.night.bottom") private var nightBottom="303030"
+    @AppStorage("reader.ccssne.showDiscovery") private var showDiscovery=true
+    @AppStorage("reader.ccssne.showRss") private var showRss=true
+    @AppStorage("reader.ccssne.defaultHome") private var defaultHome="shelf"
+    @State private var started=false
     @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var importing=false
@@ -57,7 +72,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .id(generation)
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
-            .task{await load();RuleTaskRunner.shared.schedule()}
+            .task{if !started{started=true;section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
             .task(id:scenePhase){await runForegroundTasks()}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json]){result in
                 Task{@MainActor in await importSource(result)}
@@ -81,16 +96,27 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .onChange(of:taskData){_,_ in RuleTaskRunner.shared.schedule()}
             .onChange(of:tasksPaused){_,_ in RuleTaskRunner.shared.schedule()}
             .onChange(of:backgroundTasks){_,_ in RuleTaskRunner.shared.schedule()}
+            .onChange(of:showDiscovery){_,_ in if !availableSections.contains(section){section = .shelf}}
+            .onChange(of:showRss){_,_ in if !availableSections.contains(section){section = .shelf}}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
     }
+    private var darkTheme:Bool{appearance == .dark || (appearance == .system && systemScheme == .dark)}
+    private var availableSections:[ReaderSection]{ReaderSection.allCases.filter{($0 != .discover || showDiscovery) && ($0 != .feeds || showRss)}}
     private var accentColor:Color{
+        if originalColors,let color=ReadingPreferences.rgb(darkTheme ? nightAccent:dayAccent){return Color(cgColor:color)}
         switch accent{case .blue:return .blue;case .teal:return .teal;case .purple:return .purple;case .rose:return .pink;case .neutral:return .primary}
     }
     private var navigation:some View{
         TabView(selection:$section){
-            ForEach(ReaderSection.allCases){item in
-                NavigationStack{destination(item)}
+            ForEach(availableSections){item in
+                NavigationStack{destination(item)
+                    .toolbarBackground(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightPrimary:dayPrimary) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground),for:.navigationBar)
+                    .toolbarBackground(.visible,for:.navigationBar)
+                    .toolbarColorScheme(originalColors ? .dark:nil,for:.navigationBar)
+                    .toolbarBackground(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground),for:.tabBar)
+                    .toolbarBackground(.visible,for:.tabBar)
+                }
                     .tabItem{Label{Text(item.title)}icon:{Image(item.icon+(item==section ? "_s":"_e"))}}.tag(item)
             }
         }
@@ -121,6 +147,12 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","ic_cfg_backup")}
                 NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{preference("主题设置","与界面/颜色相关的一些设置","ic_cfg_theme")}
                 NavigationLink{List{
+                    Section("主界面"){
+                        Toggle("显示发现",isOn:$showDiscovery)
+                        Toggle("显示订阅",isOn:$showRss)
+                        Picker("默认主页",selection:$defaultHome){ForEach(availableSections){item in Text(item.title).tag(item.rawValue)}}
+                        Toggle("自动刷新书架",isOn:Binding(get:{UserDefaults.standard.bool(forKey:"reader.shelf.autoRefresh.enabled")},set:{UserDefaults.standard.set($0,forKey:"reader.shelf.autoRefresh.enabled")}))
+                    }
                     NavigationLink("规则订阅"){RuleSubscriptionView(repository:repository){sources=$0}}
                     NavigationLink("定时任务"){RuleTaskCenterView(data:$taskData)}
                     NavigationLink("设置迁移"){ReaderSettingsTransferView()}
@@ -138,7 +170,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","ic_cfg_about")}
                 Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
-        }.listStyle(.plain).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
         .sheet(isPresented:$showCleanup){CleanupSettingsView(preferences:$cleanup)}
         .onChange(of:cleanup){_,value in if let data=try? JSONEncoder().encode(value){cleanupData=data}}

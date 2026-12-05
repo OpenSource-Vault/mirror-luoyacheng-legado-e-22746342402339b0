@@ -30,7 +30,12 @@ import CoreText
     @State private var directoryTab=0
     @State private var directoryReverse=false
     @State private var directoryQuery=""
-    @State private var readerBrightness:Double=0.5
+    @State private var readerBrightness:Double=1
+    @State private var sliderPosition:Double=0
+    @State private var turningForward=true
+    @State private var autoPanel=false
+    @State private var grantedNetwork=false
+    @State private var grantedScript=false
     @State private var directory=false
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
@@ -73,28 +78,32 @@ import CoreText
     @State private var rendered:NSAttributedString?
     @Environment(\.colorScheme) private var scheme
     private var palette:(background:CGColor,foreground:CGColor){preferences.palette(dark:scheme == .dark)}
+    private var layout:OriginalReaderLayout{preferences.layout}
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         VStack(spacing:12){
             if let content,let rendered,pages.indices.contains(page){
-                Text(content.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
-                    PageSurface(text:rendered,span:pages[page])
+                    ZStack{PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)}
+                        .clipped()
                         .onChange(of:geo.size,initial:true){_,value in updateSize(value)}
                         .contentShape(Rectangle())
                         .onLongPressGesture(minimumDuration:0.45){
+                            guard layout.selectText else{return}
                             autoReading=false
                             dictionarySelection=(rendered.string as NSString).substring(with:pages[page].range)
                         }
                         .simultaneousGesture(SpatialTapGesture().onEnded{value in
                             performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(geo.size.width),height:Double(geo.size.height)))
                         })
-                        .gesture(DragGesture(minimumDistance:35).onEnded{value in
-                            if value.translation.width < -35{turn(1)}
-                            else if value.translation.width > 35{turn(-1)}
+                        .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
+                            let distance=layout.animation == .scroll ? value.translation.height:value.translation.width
+                            if distance < -CGFloat(layout.touchSlop){turn(1)}
+                            else if distance > CGFloat(layout.touchSlop){turn(-1)}
                         })
                 }
-                HStack{Spacer();Text("\(page+1) / \(pages.count)").font(.caption2).foregroundStyle(.secondary)}
+                if layout.footerVisible{tipBar(header:false)}
             }else if content != nil {
                 GeometryReader{geo in
                     Text(message.isEmpty ? "正在排版":message).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -115,9 +124,12 @@ import CoreText
             }}
             if readerMenuVisible && !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
             if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
-        }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar(readerMenuVisible || content==nil ? .visible:.hidden,for:.navigationBar)
         .toolbar(.hidden,for:.tabBar)
+        .statusBarHidden(layout.hideStatusBar && !readerMenuVisible)
+        .persistentSystemOverlays(layout.hideStatusBar && !readerMenuVisible ? .hidden:.automatic)
+        .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if readerMenuVisible{originalReadMenu}}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             if source != nil{
@@ -135,8 +147,9 @@ import CoreText
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
-        .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
-        .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$settings){OriginalReaderBehaviorView(preferences:$preferences)}
+        .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
+        .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
@@ -194,8 +207,8 @@ import CoreText
         }}
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
-            Button("加载静态规则"){loadNetwork()}
-            Button("允许 JS 并加载"){loadNetwork(allowScript:true)}
+            Button("加载静态规则"){grantedNetwork=true;grantedScript=false;loadNetwork()}
+            Button("允许 JS 并加载"){grantedNetwork=true;grantedScript=true;loadNetwork(allowScript:true)}
         }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
         .task{
             guard !initialized else{return};initialized=true
@@ -216,6 +229,8 @@ import CoreText
             }catch{saveError="读取进度失败"}
             readCache()
         }
+        .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
+        .onChange(of:page){_,_ in if layout.pageSlider{sliderPosition=Double(page)}}
         .onChange(of:preferences){_,value in
             if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
             rebuild()
@@ -232,24 +247,61 @@ import CoreText
         let filtered=chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}
         return directoryReverse ? Array(filtered.reversed()):filtered
     }
+    private var pageTransition:AnyTransition{
+        switch layout.animation{
+        case .none:return .identity
+        case .cover:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.opacity)
+        case .slide:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.move(edge:turningForward ? .leading:.trailing))
+        case .scroll:return .asymmetric(insertion:.move(edge:turningForward ? .bottom:.top),removal:.move(edge:turningForward ? .top:.bottom))
+        }
+    }
+    private func tip(_ item:OriginalTipContent)->String{
+        switch item{
+        case .none:return ""
+        case .book:return book.title
+        case .chapter:return content?.title ?? chapter?.title ?? ""
+        case .page:return "\(page+1) / \(pages.count)"
+        case .progress:
+            let fraction=Double(position)+Double(page+1)/Double(max(1,pages.count))
+            return String(format:"%.1f%%",100*fraction/Double(max(1,chapters.count)))
+        case .time:return Date().formatted(date:.omitted,time:.shortened)
+        }
+    }
+    private func tipBar(header:Bool)->some View{
+        let values=header ? layout.header:layout.footer
+        let color=layout.tipColor.flatMap{ReadingPreferences.rgb($0)}.map{Color(cgColor:$0)} ?? Color(cgColor:palette.foreground).opacity(0.65)
+        let divider=layout.dividerColor.flatMap{ReadingPreferences.rgb($0)}.map{Color(cgColor:$0)} ?? color
+        return VStack(spacing:3){
+            if !header && layout.footerLine{Rectangle().fill(divider).frame(height:0.5)}
+            TimelineView(.periodic(from:.now,by:60)){_ in HStack{
+                Text(tip(values[0])).frame(maxWidth:.infinity,alignment:.leading)
+                Text(tip(values[1])).frame(maxWidth:.infinity,alignment:.center)
+                Text(tip(values[2])).frame(maxWidth:.infinity,alignment:.trailing)
+            }.font(.system(size:CGFloat(layout.tipSize))).lineLimit(1).foregroundStyle(color)}
+            if header && layout.headerLine{Rectangle().fill(divider).frame(height:0.5)}
+        }.padding(EdgeInsets(top:CGFloat(header ? layout.headerTop:layout.footerTop),leading:CGFloat(header ? layout.headerLeft:layout.footerLeft),bottom:CGFloat(header ? layout.headerBottom:layout.footerBottom),trailing:CGFloat(header ? layout.headerRight:layout.footerRight)))
+    }
     private var originalReadMenu:some View{
         VStack(spacing:10){
+            if layout.showBrightness{HStack{Button{readerBrightness=1}label:{Image(systemName:"sun.max")};Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max.fill")}.font(.caption)}
             HStack(spacing:18){
                 Spacer()
                 Button{readerMenuVisible=false;textToolsSheet=true}label:{Image(systemName:"magnifyingglass")}
-                Button{readerMenuVisible=false;performMenu(.autoPage)}label:{Image(systemName:autoReading ? "pause.circle":"play.circle")}
+                Button{readerMenuVisible=false;autoPanel=true}label:{Image(systemName:autoReading ? "pause.circle":"play.circle")}
                 Button{readerMenuVisible=false;cleanupSheet=true}label:{Image(systemName:"arrow.left.arrow.right")}
                 Button{preferences.theme=preferences.theme == .dark ? .paper:.dark}label:{Image(systemName:"circle.lefthalf.filled")}
             }.font(.title3)
             HStack{
                 Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.disabled(position==0 || work != nil)
-                Slider(value:Binding(get:{Double(position)},set:{value in
-                    let index=min(max(0,Int(value.rounded())),max(0,chapters.count-1))
-                    if index != position,chapters.indices.contains(index),work==nil{
-                        let target=chapters[index]
-                        jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
+                Slider(value:$sliderPosition,in:0...Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),step:1,onEditingChanged:{editing in
+                    if !editing{
+                        let index=Int(sliderPosition.rounded())
+                        if layout.pageSlider,pages.indices.contains(index){page=index;anchor=pages[page].location;if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}}
+                        else if !layout.pageSlider,chapters.indices.contains(index),index != position,work==nil{
+                            let target=chapters[index];jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
+                        }
                     }
-                }),in:0...Double(max(1,chapters.count-1)),step:1).disabled(chapters.count<2 || work != nil)
+                }).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
                 Button("下一章"){readerMenuVisible=false;changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }.font(.caption)
             HStack{
@@ -283,6 +335,10 @@ import CoreText
                 }else{cached=nil}
                 try Task.checkCancellation()
                 originalContent=cached
+                if cached==nil,grantedNetwork,source != nil,!book.isLocalBook{
+                    let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin))
+                    try Task.checkCancellation();originalContent=loaded;message="";applyCleanup();return
+                }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"请确认后加载正文"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
             }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
@@ -327,7 +383,7 @@ import CoreText
     private func rebuild(){
         guard let content,size.width>=64,size.height>=64 else{return}
         let prefs=preferences.validated
-        let text=Paginator.attributed(content.text,fontName:UIFont(name:prefs.resolvedFontName,size:CGFloat(prefs.fontSize)) == nil ? prefs.font.postScriptName:prefs.resolvedFontName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground)
+        let text=Paginator.attributed(content.text,fontName:UIFont(name:prefs.resolvedFontName,size:CGFloat(prefs.fontSize)) == nil ? prefs.font.postScriptName:prefs.resolvedFontName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground,letterSpacing:CGFloat(layout.letterSpacing),indent:CGFloat(layout.indent),justify:layout.justify,underline:layout.underline)
         do{
             let marked=NSMutableAttributedString(attributedString:text)
             if let chapter,let digest{
@@ -347,7 +403,9 @@ import CoreText
     }
     private func turn(_ delta:Int){
         guard pages.indices.contains(page+delta) else{if delta != 0{changeChapter(delta)};return}
-        page+=delta;anchor=pages[page].location
+        turningForward=delta>0
+        withAnimation(layout.animation == .none ? nil:.easeInOut(duration:0.22)){page+=delta}
+        anchor=pages[page].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private var currentPosition:ReadingPosition?{
@@ -412,7 +470,7 @@ import CoreText
         case .nextPage:turn(1)
         case .previousChapter:changeChapter(-1)
         case .nextChapter:changeChapter(1)
-        case .settings:autoReading=false;readerMenuVisible.toggle()
+        case .settings:autoReading=false;readerMenuVisible.toggle();sliderPosition=Double(layout.pageSlider ? page:position)
         case .directory:autoReading=false;directory=true
         }
     }
