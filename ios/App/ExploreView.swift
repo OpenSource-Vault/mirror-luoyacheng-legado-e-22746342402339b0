@@ -22,60 +22,62 @@ import WebLoginCore
         return ExploreCategory.usesScript(source) ? dynamic : ((try? ExploreCategory.categories(source)) ?? [])
     }
     private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
+    @State private var keyword=""
+    @State private var group:String?=nil
+    private var shown:[SourceDocument]{eligible.filter{source in
+        (group.map{source.groups.contains($0)} ?? true) && (keyword.isEmpty || source.name.localizedCaseInsensitiveContains(keyword))
+    }}
     var body:some View{
-        VStack(spacing:0){
-            sourceHeader
-            if let source=selected,let category{
-                categoryStrip
-                CategoryBooksView(source:source,category:category,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
-                    .id("\(source.id.utf8.count):\(source.id)\(category.id)")
-            }else{
-                ContentUnavailableView(eligible.isEmpty ? "暂无发现书源":"暂无可用分类",systemImage:"safari",description:Text(eligible.isEmpty ? "请在我的 → 书源管理中导入并启用发现书源。":"选择其他书源，或授权计算动态分类。"))
-                    .frame(maxWidth:.infinity,maxHeight:.infinity)
-            }
-        }.background(Color(uiColor:.systemGroupedBackground))
-            .navigationTitle("发现")
-            .toolbar{
-                ToolbarItem(placement:.primaryAction){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{Label("搜索书籍",systemImage:"magnifyingglass")}}
-            }
-            .onAppear{if selectedID.isEmpty{selectedID=eligible.first?.id ?? ""}}
-            .onChange(of:selectedID){_,_ in work?.cancel();dynamic=[];categoryID="";message=""}
-            .onChange(of:records){_,_ in work?.cancel();dynamic=[];categoryID="";if selected==nil{selectedID=eligible.first?.id ?? ""}}
-            .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
-                Button("允许离线计算"){prepare()}
-                Button("允许同源匿名网络并计算"){prepare(network:true)}
-            }message:{Text("网络计算仅允许同源 GET、最多六次脚本请求，不使用登录凭证。")}
-            .onDisappear{work?.cancel()}
-    }
-    private var sourceHeader:some View{
-        VStack(alignment:.leading,spacing:8){
-            HStack{
-                Picker("发现书源",selection:$selectedID){
-                    Text("请选择").tag("")
-                    ForEach(eligible){Text($0.name).tag($0.id)}
-                }.pickerStyle(.menu).disabled(work != nil)
-                Spacer()
-                Text("\(eligible.count) 个书源 · \(categories.count) 类").font(.caption).foregroundStyle(.secondary)
-            }
-            if let source=selected,ExploreCategory.usesScript(source){
-                if work != nil{Button("取消计算",role:.cancel){work?.cancel()}}
-                else{Button("计算 / 刷新动态分类",systemImage:"arrow.clockwise"){confirm=true}}
-                Text("分类脚本默认离线；可单独授权同源网络。若加载分类也需要网络，请在分类请求设置中授权。").font(.caption).foregroundStyle(.secondary)
-            }
-            if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
-        }.padding(.horizontal,16).padding(.vertical,8)
-    }
-    private var categoryStrip:some View{
-        ScrollView(.horizontal,showsIndicators:false){
-            HStack(spacing:8){
-                ForEach(categories){item in
-                    Button{categoryID=item.id}label:{
-                        ReaderPill(title:item.title,selected:item.id==category?.id)
+        ScrollView{
+            LazyVStack(spacing:0){
+                if shown.isEmpty{Text("当前没有发现源！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
+                ForEach(shown){source in
+                    Button{
+                        work?.cancel();dynamic=[];message=""
+                        selectedID=selectedID==source.id ? "":source.id
+                    }label:{
+                        HStack{
+                            Text(source.name).font(.system(size:16)).foregroundStyle(.primary)
+                            Spacer()
+                            if selectedID==source.id,work != nil{ProgressView()}
+                            Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
+                        }.padding(.horizontal,10).padding(.vertical,12).background(Color(uiColor:.secondarySystemBackground))
                     }.buttonStyle(.plain)
-                    .accessibilityAddTraits(item.id==category?.id ? .isSelected:[])
+                    if selectedID==source.id{
+                        if ExploreCategory.usesScript(source),categories.isEmpty{
+                            Button(work != nil ? "取消":"加载分类"){if let work{work.cancel()}else{confirm=true}}.padding(8)
+                        }
+                        if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:90),spacing:6)],alignment:.leading,spacing:6){
+                            ForEach(categories){item in
+                                NavigationLink{
+                                    CategoryBooksView(source:source,category:item,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
+                                        .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+                                }label:{
+                                    Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
+                                        .padding(.horizontal,8).padding(.vertical,7).frame(maxWidth:.infinity)
+                                        .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:3))
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(10)
+                    }
+                    Divider()
                 }
-            }.padding(.horizontal,16).padding(.vertical,4)
-        }.accessibilityLabel("发现分类")
+            }
+        }.navigationTitle("发现").navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.principal){TextField("搜索",text:$keyword).textFieldStyle(.plain).font(.subheadline)}
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                Button("全部"){group=nil}
+                ForEach(SourceQuery.groups(in:records,kind:.book),id:\.self){name in Button(name){group=name}}
+            }label:{Image(systemName:"square.stack")}}
+        }
+        .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID=""}
+        .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
+            Button("允许离线计算"){prepare()}
+            Button("允许同源匿名网络并计算"){prepare(network:true)}
+        }
+        .onDisappear{work?.cancel()}
     }
     private func prepare(network:Bool=false){
         guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url),work==nil else{return}

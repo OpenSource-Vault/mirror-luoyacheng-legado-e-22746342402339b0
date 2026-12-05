@@ -10,7 +10,21 @@ import StorageCore
     var body:some View{
         List{
             if bookmarks{
-                Text("全局书签界面尚未完成原版移植；请在对应书籍阅读界面管理已保存书签。").font(.footnote).foregroundStyle(.secondary)
+                ForEach(books){book in
+                    if !book.readingBookmarks.isEmpty{
+                        Section(book.title){
+                            ForEach(book.readingBookmarks){mark in
+                                VStack(alignment:.leading,spacing:4){
+                                    Text(mark.position.chapterTitle)
+                                    if !mark.note.isEmpty{Text(mark.note).font(.subheadline)}
+                                    Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
+                                }.swipeActions{
+                                    Button("删除",role:.destructive){remove(mark,from:book)}
+                                }
+                            }
+                        }
+                    }
+                }
             }else{
                 ForEach(books.filter{$0.readingPosition != nil}){book in
                     VStack(alignment:.leading){Text(book.title);Text(book.readingPosition?.chapterTitle ?? "").font(.caption).foregroundStyle(.secondary)}
@@ -20,5 +34,10 @@ import StorageCore
             if failed{Text("读取失败")}
         }.listStyle(.plain).navigationTitle(bookmarks ? "书签":"阅读记录").navigationBarTitleDisplayMode(.inline)
         .task{do{books=try await repository.libraryBooks()}catch{failed=true}}
+    }
+    private func remove(_ mark:ReadingBookmark,from book:LibraryRecord){
+        Task{@MainActor in
+            do{_=try await repository.updateReading(expected:book,position:nil,bookmark:.remove(mark.id));books=try await repository.libraryBooks()}catch{failed=true}
+        }
     }
 }

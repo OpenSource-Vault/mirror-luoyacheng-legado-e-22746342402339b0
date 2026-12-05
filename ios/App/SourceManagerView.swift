@@ -274,7 +274,7 @@ struct SourceJSONFile:FileDocument {
         .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
         .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository){result in applyImport(result)} }
-        .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository){result in applyImport(result)} }
+        .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
         .sheet(isPresented:$passphraseImport){SourcePassphraseView(repository:repository,kind:kind){result in applyImport(result)}}
     }
     private var filePresentation:some View {

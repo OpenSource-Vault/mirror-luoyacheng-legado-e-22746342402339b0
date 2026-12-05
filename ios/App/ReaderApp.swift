@@ -19,7 +19,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     case shelf,discover,feeds,profile
     var id:String{rawValue}
     var title:String{switch self{case .shelf:return "书架";case .discover:return "发现";case .feeds:return "订阅";case .profile:return "我的"}}
-    var icon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .feeds:return "dot.radiowaves.left.and.right";case .profile:return "person"}}
+    var icon:String{switch self{case .shelf:return "ic_bottom_books";case .discover:return "ic_bottom_explore";case .feeds:return "ic_bottom_rss_feed";case .profile:return "ic_bottom_person"}}
 }
 @MainActor struct RootView:View{
     @State private var sources:[SourceDocument]=[]
@@ -82,7 +82,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         TabView(selection:$section){
             ForEach(ReaderSection.allCases){item in
                 NavigationStack{destination(item)}
-                    .tabItem{Label(item.title,systemImage:item.icon)}.tag(item)
+                    .tabItem{Image(item.icon+(item==section ? "_s":"_e")).accessibilityLabel(item.title)}.tag(item)
             }
         }
     }
@@ -90,7 +90,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         switch item{
         case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache)
         case .discover:ExploreView(records:sources,transport:searchTransport,repository:repository)
-        case .feeds:FeedReaderView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
+        case .feeds:OriginalRSSHomeView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
         case .profile:profile
         }
     }
