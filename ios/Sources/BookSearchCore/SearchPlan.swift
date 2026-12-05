@@ -34,6 +34,12 @@ public struct SearchPermission:Sendable {
     public func grantingScript(_ enabled:Bool)->SearchPermission {
         SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage,authorization:authorization)
     }
+    /// Narrow a grant without dropping its original revocable lease.
+    public func anonymousScriptGrant(allowPOST post:Bool=false)throws->SearchPermission{
+        guard allowScriptNetwork,!allowLogin,
+              authorization.map({$0.sourceKey==sourceID && $0.isActive(capability:.script)}) ?? true else{throw SearchFailure.permission}
+        return SearchPermission(sourceID:sourceID,origin:origin,allowPOST:post && allowPOST,allowScriptNetwork:true,authorization:authorization)
+    }
     func scriptSession(source:SourceDocument,sharedScope:Bool=false)->SourceScriptSession{
         SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:sharedScope && allowScript && !allowLogin && !allowScriptNetwork)
     }

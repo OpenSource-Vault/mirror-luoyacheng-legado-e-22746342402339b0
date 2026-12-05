@@ -74,14 +74,17 @@ public enum InlineSourceLibrary {
             guard raw.utf8.count<=8192,let url=URL(string:raw),permission.origin.allows(url) else{throw SearchFailure.permission}
             return url
         }
-        let grant=SearchPermission(sourceID:source.id,origin:permission.origin)
+        let grant=try permission.anonymousScriptGrant()
         var combined="",fetched:[URL:String]=[:]
         for url in urls{
             try Task.checkCancellation()
             let script:String
             if let existing=fetched[url]{script=existing}
             else{
-                let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:grant)
+                let request=SourceRequest(url:url)
+                guard grant.allows(request) else{throw SearchFailure.permission}
+                let response=try await transport.fetchPage(request,source:source,permission:grant)
+                guard grant.allows(request) else{throw SearchFailure.permission}
                 guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=maxBytes else{throw SearchFailure.invalidResponse}
                 script=try response.text()
                 guard !script.isEmpty,script.utf8.count<=maxBytes,!script.contains("\0") else{throw SearchFailure.limit}
@@ -92,6 +95,7 @@ public enum InlineSourceLibrary {
             combined+=separator+script
         }
         try Task.checkCancellation()
+        guard urls.allSatisfy({grant.allows(SourceRequest(url:$0))}) else{throw SearchFailure.permission}
         return combined
     }
     public static func resolve(_ source:SourceDocument,allowMain:Bool=false)throws->String{

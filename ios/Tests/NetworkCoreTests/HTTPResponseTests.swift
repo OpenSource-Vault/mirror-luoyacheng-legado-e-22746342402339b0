@@ -16,7 +16,25 @@ private final class ErrorFixture:URLProtocol,@unchecked Sendable {
     }
     override func stopLoading(){}
 }
+private final class CheckpointProbe:@unchecked Sendable{
+    private let lock=NSLock()
+    private var count=0
+    private let allowed:Int
+    init(allowed:Int){self.allowed=allowed}
+    func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
+}
 final class HTTPResponseTests:XCTestCase {
+    func testAuthorizationCheckpointsRejectResponse()async throws{
+        let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
+        let request=SourceRequest(url:URL(string:"https://example.test/missing")!)
+        for allowed in [0,2,4]{
+            let probe=CheckpointProbe(allowed:allowed)
+            do{
+                _=try await client.perform(request,acceptHTTPError:true,authorizationCheck:{probe.check()})
+                XCTFail("authorization must stop response")
+            }catch NetworkError.authorizationDenied{}
+        }
+    }
     func testPerRequestLimitCannotExceedClientCap() async throws {
         let client=SourceHTTPClient(cookiesEnabled:false,maxBytes:8,protocolClasses:[ErrorFixture.self])
         let request=SourceRequest(url:URL(string:"https://example.test/missing")!)

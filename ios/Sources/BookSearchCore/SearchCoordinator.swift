@@ -25,7 +25,14 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     }
     private var entries:[String:Entry]=[:]
     private let loginRegistry:LoginRegistry?
-    public init(loginRegistry:LoginRegistry?=nil){self.loginRegistry=loginRegistry}
+    public nonisolated let authorizationStore:SourceAuthorizationStore
+    public init(loginRegistry:LoginRegistry?=nil,authorizationStore:SourceAuthorizationStore=SourceAuthorizationStore()){
+        self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore
+    }
+    /// Only call at an explicit host/user confirmation boundary.
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin)
+    }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
     }
@@ -64,7 +71,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
         guard permission.allows(request) else{throw SearchFailure.permission}
-        let response=try await client.perform(request,responseLimit:limit)
+        let response=try await client.perform(request,responseLimit:limit,authorizationCheck:{permission.allows(request)})
         guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
         return response
     }

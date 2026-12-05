@@ -26,3 +26,15 @@
 - C01–C07：CI #96 通过 iOS 合成回归；Android 实测未执行，不提升为 parity-tested。
 - C08：本地 OpenJDK 21.0.12.1 参考探针证明 ASCII、ISO-8859-1 不可映射字符替换为 '?'（每个 Unicode 标量）；ASCII 非法高字节解码为 U+FFFD。补齐对应桥接与脱敏 UTILITY_* 错误，新增 JSON fixture。GBK 可映射字符、Hutool Base64/Hex 容错与 Android 对照仍待实测，不宣称完整。fixture 明确分开 JDK、源码/规范预期和 Android 未验证。
 - C11：新增 SourceAuthorizationStore/Lease，有期限、按源和精确 HTTPS origin、代际撤销、独立 Keychain 服务（可选）。SearchPermission、OnlineRuleSession 脚本桥与 AnonymousSearchTransport 增加可选租约检查。旧调用不自动迁移；尚未接入 App 全局授权管理、全部 WebView/Cookie/媒体/RSS 出口。撤销阻止后续检查点，不保证撤回已发请求；持久撤销写入失败须由宿主处理。HTTP/跨域仍不新增例外。
+
+## 第三十一批：C15–C19 授权链修复（第一部分）
+
+| 编号 | 根因 | 实际改动与限制 |
+|---|---|---|
+| C15 | MainSourceEngine 新建匿名权限丢失 lease | anonymousScriptGrant 集中派生、保留 lease；发送前后验证；MainSourceEngine 脚本桥传入 lease。待 CI |
+| C16 | InlineSourceLibrary 远程库丢 lease | 使用同一派生方法，预发送/响应后/合并前检查；fixture 在返回前撤销。待 CI |
+| C17 | HTTP 限流、队列及响应期间不复查 | SourceHTTPClient 增加可选同步授权回调，入队、队列唤醒、限流后、发送前、响应头、每 4 KiB、返回前复查；收到响应时拒绝交付，不保证等待响应头期间立即取消或拦截已经发送的重定向。待 CI |
+| C18 | 确认入口仍构造旧权限 | 新增 transport host authorize 方法，UI 尚未迁移。 |
+| C19 | 登录与撤销未统一 | 尚未迁移登录 registry、WebView 和 Cookie 清理。 |
+
+CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation、HTTPResponseTests.testAuthorizationCheckpointsRejectResponse。没有 Android 差分，不提升 parity-tested；不扩大 HTTP/跨域/内网授权，不发 IPA。旧 API（nil lease）仍为明确阻塞，不能宣称全入口强制授权。

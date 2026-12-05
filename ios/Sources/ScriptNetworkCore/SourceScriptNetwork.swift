@@ -151,6 +151,8 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
                 default:code="NETWORK_TRANSPORT"
                 }
             case NetworkError.bodyTooLarge:code="NETWORK_BODY_LIMIT"
+            case NetworkError.authorizationDenied:code="NETWORK_DENIED"
+            case NetworkError.httpStatus:code="NETWORK_HTTP_STATUS"
             default:code="NETWORK_FAILED"
             }
             return ScriptEnvelope.fail(code)

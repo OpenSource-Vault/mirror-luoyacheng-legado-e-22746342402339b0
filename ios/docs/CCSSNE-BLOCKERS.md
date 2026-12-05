@@ -38,3 +38,5 @@ B01/B02 契约盘点第一版：见 [CCSSNE-BRIDGE-CONTRACTS.md](CCSSNE-BRIDGE-C
 第二十九批：#95（e94e23f）全量通过。修复 getString 布尔重载、HTML4 单次实体解码和普通选择器空 URL 回退；区分 HTTP 状态错误、网络输入错误与响应体限额，合并请求头时按大小写无关覆盖；增加脚本网络实例撤销检查点。仍未接入持久授权及 UI，撤销不能撤回已发送请求；真实双端差分未执行。本批待 CI。详细源码问题见 [CCSSNE-CODE-ISSUES.md](CCSSNE-CODE-ISSUES.md)。
 
 第三十批：#96 通过。新增 JDK 参考编码夹具、稳定工具错误及可选按源授权租约（有效期、撤销、Keychain）；接入部分搜索与脚本路径。未完成 Android 对照、全入口强制授权及登录 UI，未达 B01/B02 完成判据。新代码待 CI。
+
+第三十一批第一部分：#97 全绿，修复 MainSourceEngine/InlineSourceLibrary 租约传递；HTTP 新增授权检查。C18–C19 仍待接线，旧入口、网络取消窗口尚未全量关闭。新代码待 CI，详见 C15–C19。

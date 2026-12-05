@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
-  "baseIOSCommit": "6d53acce1e8f4df2f0c7742616576f85b3d84590",
+  "baseIOSCommit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
   "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
   "entries": [
     {
@@ -18,7 +18,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -34,7 +42,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -84,7 +100,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -95,7 +111,13 @@
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Nullable Hutool string overload still unresolved; strict decoder differs on malformed input",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -122,7 +144,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -132,7 +154,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -159,7 +187,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -169,7 +197,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -196,7 +230,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -206,7 +240,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -246,7 +286,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -350,7 +398,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -574,7 +630,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -594,7 +658,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -605,7 +669,13 @@
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -625,7 +695,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -636,7 +706,13 @@
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -656,7 +732,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -667,7 +743,13 @@
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "Hutool malformed/odd-length and null behavior still to verify",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -783,7 +865,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -970,7 +1060,7 @@
       ],
       "authorization": "none",
       "androidExecution": "not-run",
-      "iosExecution": "not-run",
+      "iosExecution": "passed",
       "fixture": {
         "test": "EncodingContractTests.testGoldenCases",
         "negativeTest": "ScriptTests.testEncodingOverloadRejections",
@@ -980,7 +1070,13 @@
         "Android differential execution pending",
         "Resource limits retained; unsupported charset/error coercions not fully equivalent",
         "JDK 21 charset subset reference, Android/Hutool execution pending"
-      ]
+      ],
+      "iosEvidence": {
+        "commit": "9e67e13723ee78531f4d28681db81a99bc296eaa",
+        "run": 47553118985,
+        "test": "EncodingContractTests.testGoldenCases",
+        "note": "JDK/source-derived and iOS policy samples only, Android not run"
+      }
     },
     {
       "owner": "JsExtensions.kt",
@@ -1208,7 +1304,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "AnalyzeRule.kt",
@@ -1240,7 +1344,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "AnalyzeRule.kt",
@@ -1526,7 +1638,15 @@
       "overloads": [],
       "authorization": "unreviewed",
       "androidExecution": "not-run",
-      "iosExecution": "not-run"
+      "iosExecution": "not-run",
+      "authorizationVerification": {
+        "status": "pending-ios-ci",
+        "scope": "lease propagation and HTTP checkpoints; legacy nil paths and login remain",
+        "tests": [
+          "StageBTests.testDerivedAuthorizationAndRemoteLibraryRevocation",
+          "HTTPResponseTests.testAuthorizationCheckpointsRejectResponse"
+        ]
+      }
     },
     {
       "owner": "AnalyzeUrl.kt",

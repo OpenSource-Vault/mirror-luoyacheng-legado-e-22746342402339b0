@@ -4,7 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public enum NetworkError: Error { case invalidURL, invalidResponse, httpStatus(Int), bodyTooLarge, invalidConfiguration }
+public enum NetworkError: Error { case invalidURL, invalidResponse, httpStatus(Int), bodyTooLarge, invalidConfiguration, authorizationDenied }
 public enum RequestMethod: String, Sendable { case get = "GET", post = "POST", head = "HEAD" }
 
 public struct SourceRequest: Sendable {
@@ -114,17 +114,26 @@ public actor SourceHTTPClient {
         }
         restored = true
     }
-    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false, responseLimit:Int?=nil) async throws -> SourceResponse {
+    public func perform(_ input: SourceRequest, acceptHTTPError:Bool=false, responseLimit:Int?=nil,authorizationCheck:(@Sendable ()->Bool)?=nil) async throws -> SourceResponse {
+        func checkAuthorization()throws{
+            guard authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
+        }
+        try checkAuthorization()
         guard let scheme = input.url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               input.url.host != nil, input.url.user == nil, input.url.password == nil,
               loginOrigin?.allows(input.url) ?? true else { throw NetworkError.invalidURL }
         let limit=min(maxBytes,max(1,responseLimit ?? maxBytes))
-        while active >= maxConcurrent { try await Task.sleep(nanoseconds: 20_000_000) }
+        while active >= maxConcurrent {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            try checkAuthorization()
+        }
+        try checkAuthorization()
         try Task.checkCancellation()
         active += 1
         defer { active -= 1 }
         try restoreCookies()
         try await gate.acquire()
+        try checkAuthorization()
         var request = URLRequest(url: input.url)
         request.httpMethod = input.method.rawValue
         request.httpBody = input.body
@@ -134,9 +143,11 @@ public actor SourceHTTPClient {
         }
         let data: Data
         let response: URLResponse
+        try checkAuthorization()
         #if canImport(Darwin)
         let (bytes, metadata) = try await session.bytes(for: request)
         response = metadata
+        do{try checkAuthorization()}catch{bytes.task.cancel();throw error}
         guard metadata.expectedContentLength <= Int64(limit) else {
             bytes.task.cancel()
             throw NetworkError.bodyTooLarge
@@ -145,6 +156,7 @@ public actor SourceHTTPClient {
         do {
             for try await byte in bytes {
                 try Task.checkCancellation()
+                if body.count % 4096 == 0{try checkAuthorization()}
                 guard body.count < limit else { throw NetworkError.bodyTooLarge }
                 body.append(byte)
             }
@@ -156,6 +168,7 @@ public actor SourceHTTPClient {
         #else
         (data, response) = try await session.data(for: request)
         #endif
+        try checkAuthorization()
         if let loginOrigin,let cookieStorage {
             for cookie in cookieStorage.cookies ?? [] where !loginOrigin.accepts(cookie) { cookieStorage.deleteCookie(cookie) }
         }
@@ -168,6 +181,7 @@ public actor SourceHTTPClient {
             guard let name=key as? String else { continue }
             headers[name.lowercased()]=String(describing:value)
         }
+        try checkAuthorization()
         return SourceResponse(data: data, url: http.url ?? input.url, status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"), charset: input.charset,headers:headers)
     }
 }

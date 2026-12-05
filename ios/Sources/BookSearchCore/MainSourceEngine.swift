@@ -14,8 +14,10 @@ struct AuthorizedScriptTransport:ScriptHTTPTransport {
     let permission:SearchPermission
     let transport:any BookPageTransport
     func send(_ request:SourceRequest)async throws->SourceResponse{
-        let grant=SearchPermission(sourceID:permission.sourceID,origin:permission.origin,allowPOST:permission.allowPOST,allowScriptNetwork:permission.allowScriptNetwork)
-        return try await transport.fetchPage(request,source:source,permission:grant)
+        guard let grant=try? permission.anonymousScriptGrant(allowPOST:true),source.id==grant.sourceID,grant.allows(request) else{throw ScriptNetworkError.denied}
+        let response=try await transport.fetchPage(request,source:source,permission:grant)
+        guard grant.allows(request) else{throw ScriptNetworkError.denied}
+        return response
     }
 }
 public enum MainSourceEngine {
@@ -60,7 +62,7 @@ public enum MainSourceEngine {
         let network:SourceScriptNetwork?
         if permission.allowScriptNetwork{
             guard let transport,!permission.allowLogin else{throw SearchFailure.permission}
-            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:permission.allowPOST,maxRequests:6),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:context.baseURL ?? base)
+            network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],allowPOST:permission.allowPOST,maxRequests:6,authorization:permission.authorization),transport:AuthorizedScriptTransport(source:source,permission:permission,transport:transport),baseURL:context.baseURL ?? base)
         }else{network=nil}
         // Legacy scripts may declare source as their config. The host bindings
         // are metadata only; no cookie/cache platform objects are injected.

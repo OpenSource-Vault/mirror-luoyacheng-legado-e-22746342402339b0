@@ -23,7 +23,35 @@ private actor OrderedLibraryFixture:BookPageTransport{
     }
     func paths()->[String]{visits}
 }
+private struct RevokingLibraryFixture:BookPageTransport{
+    let store:SourceAuthorizationStore
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        guard permission.authorization != nil,permission.allows(request) else{throw SearchFailure.invalidResponse}
+        try store.revoke(sourceKey:source.id)
+        return SourceResponse(data:Data("fixture".utf8),url:request.url,status:200,contentType:"text/plain",charset:nil)
+    }
+}
 final class StageBTests:XCTestCase{
+    func testDerivedAuthorizationAndRemoteLibraryRevocation()async throws{
+        let initial=try source()
+        var fields=initial.fields
+        fields["jsLib"] = .string("https://books.example.test/lib.js")
+        let src=SourceDocument(kind:.book,fields:fields),base=try permission(src)
+        let store=SourceAuthorizationStore()
+        let lease=try store.grant(sourceKey:src.id,origin:base.origin,expiresAt:Date().addingTimeInterval(60),allowScriptNetwork:true)
+        let parent=SearchPermission(sourceID:src.id,origin:base.origin,allowScript:true,allowScriptNetwork:true,authorization:lease)
+        let child=try parent.anonymousScriptGrant()
+        let request=SourceRequest(url:URL(string:src.url)!)
+        XCTAssertTrue(child.allows(request))
+        let wrong=SearchPermission(sourceID:"another-source",origin:base.origin,authorization:lease)
+        XCTAssertFalse(wrong.allows(request))
+        do{
+            _=try await InlineSourceLibrary.resolveAuthorized(src,permission:parent,transport:RevokingLibraryFixture(store:store))
+            XCTFail("revoked library response must not be delivered")
+        }catch SearchFailure.permission{}
+        XCTAssertFalse(child.allows(request))
+        XCTAssertThrowsError(try parent.anonymousScriptGrant())
+    }
     func source(search:String="/search?q={{key}}",reverse:Bool=false)throws->SourceDocument{
         try XCTUnwrap(SourceCodec.decode(JSONSerialization.data(withJSONObject:[
             "bookSourceUrl":"https://books.example.test","bookSourceName":"fixture","searchUrl":search,
