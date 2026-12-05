@@ -29,6 +29,25 @@ final class ReadingStateTests:XCTestCase{
         XCTAssertTrue(removed.readingBookmarks.isEmpty)
         XCTAssertEqual(removed.readingPosition,position)
     }
+    func testPerBookPageAnimationPreservesPosition()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("书")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("chapter"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let position=ReadingPosition(chapterURL:"chapter",chapterIndex:0,chapterTitle:"一",offset:12)
+        let saved=try store.updateReading(expected:book,position:position,bookmark:nil)
+        let updated=try store.setReaderPageAnimation(expected:saved,value:"slide")
+        XCTAssertEqual(updated.readerPageAnimation,"slide")
+        XCTAssertEqual(updated.readingPosition,position)
+        XCTAssertThrowsError(try store.setReaderPageAnimation(expected:saved,value:"none"))
+        XCTAssertThrowsError(try store.setReaderPageAnimation(expected:updated,value:"invalid"))
+        XCTAssertEqual(try store.book(id:"book"),updated)
+        let reset=try store.setReaderPageAnimation(expected:updated,value:nil)
+        XCTAssertNil(reset.readerPageAnimation)
+        XCTAssertEqual(reset.readingPosition,position)
+    }
     func testInvalidChapterAndDeletedBook()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

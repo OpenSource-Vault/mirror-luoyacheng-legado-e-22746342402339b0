@@ -52,6 +52,8 @@ import LocalBookCore
     @State private var readerBrightness:Double=1
     @State private var sliderPosition:Double=0
     @State private var turningForward=true
+    @State private var openAtLastPage=false
+    @State private var bookAnimation:OriginalPageAnimation?
     @State private var autoPanel=false
     @State private var grantedNetwork=false
     @State private var grantedScript=false
@@ -97,21 +99,21 @@ import LocalBookCore
     @State private var rendered:NSAttributedString?
     @Environment(\.colorScheme) private var scheme
     private var palette:(background:CGColor,foreground:CGColor){preferences.palette(dark:scheme == .dark)}
-    private var layout:OriginalReaderLayout{preferences.layout}
+    private var layout:OriginalReaderLayout{var value=preferences.layout;if let bookAnimation{value.animation=bookAnimation};return value}
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
-        let toolbarLayer=readerToolbar(readerCanvas)
-        let layer0= navigationSheets(toolbarLayer)
-        let layer1= selectionSheets(layer0)
-        let layer2= settingsSheets(layer1)
-        let layer3= readerToolSheets(layer2)
-        let layer4= automaticReading(layer3)
-        let layer5= contentSheets(layer4)
-        let layer6= directorySheet(layer5)
-        let layer7= bookmarkAndAccess(layer6)
-        let layer8= initializeReader(layer7)
-        let layer9= layoutObservers(layer8)
-        let layer10= cleanupObservers(layer9)
+        let toolbarLayer = AnyView(readerToolbar(readerCanvas))
+        let layer0 = AnyView(navigationSheets(toolbarLayer))
+        let layer1 = AnyView(selectionSheets(layer0))
+        let layer2 = AnyView(settingsSheets(layer1))
+        let layer3 = AnyView(readerToolSheets(layer2))
+        let layer4 = AnyView(automaticReading(layer3))
+        let layer5 = AnyView(contentSheets(layer4))
+        let layer6 = AnyView(directorySheet(layer5))
+        let layer7 = AnyView(bookmarkAndAccess(layer6))
+        let layer8 = AnyView(initializeReader(layer7))
+        let layer9 = AnyView(layoutObservers(layer8))
+        let layer10 = AnyView(cleanupObservers(layer9))
         return layer10
     }
     private var readerCanvas:some View{
@@ -180,7 +182,10 @@ import LocalBookCore
             if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil);Button("设置编码"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
             Button("添加书签"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
             Button("编辑正文"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
-            Menu("本书翻页动画"){ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button(value.title){preferences.layout.animation=value}}}
+            Menu("本书翻页动画"){
+                Button{setBookAnimation(nil)}label:{if bookAnimation==nil{Label("跟随全局",systemImage:"checkmark")}else{Text("跟随全局")}}
+                ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button{setBookAnimation(value)}label:{if bookAnimation==value{Label(value.title,systemImage:"checkmark")}else{Text(value.title)}}}
+            }.disabled(currentBook==nil || work != nil)
             Toggle("替换净化",isOn:$replaceEnabled)
             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
             Button("有效替换规则"){cleanupSheet=true}
@@ -235,13 +240,16 @@ import LocalBookCore
             guard autoReading else{return}
             while !Task.isCancelled{
                 do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
-                guard autoReading,scenePhase == .active,!settings,!interfaceSheet,!cacheSheet,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,dictionarySelection==nil,!confirming,work==nil,content != nil else{autoReading=false;return}
+                guard autoReading,scenePhase == .active,!settings,!interfaceSheet,!cacheSheet,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,!autoPanel,!switchSheet,!rechapterSheet,!editingContent,!inlineSelection,!lookupSheet,!noteSelection,!selectedCleanup,dictionarySelection==nil,!confirming else{autoReading=false;return}
+                if work != nil{continue}
+                guard content != nil else{autoReading=false;return}
                 if page+1<pages.count{turn(1)}
                 else if preferences.controls.crossChapter,chapters.indices.contains(position+1){
                     let next=chapters[position+1]
                     do{
                         let saved:Bool
                         if book.isLocalBook{saved=try await repository.localChapterText(bookID:book.id,url:next.url) != nil}
+                        else if grantedNetwork,source != nil,next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true),next.fields["isVolume"] != .bool(true){saved=true}
                         else{saved=try await repository.offlineChapter(bookID:book.id,url:next.url) != nil}
                         guard saved,autoReading,!Task.isCancelled,work==nil else{autoReading=false;return}
                         jump(to:ReadingPosition(chapterURL:next.url,chapterIndex:next.index,chapterTitle:next.title,offset:0),keepAuto:true)
@@ -304,6 +312,7 @@ import LocalBookCore
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
             do{
                 currentBook=try await repository.libraryBook(id:book.id)
+                bookAnimation=currentBook?.readerPageAnimation.flatMap(OriginalPageAnimation.init(rawValue:))
                 if resume,let saved=currentBook?.readingPosition{
                     if let index=chapters.firstIndex(where:{$0.url==saved.chapterURL}){
                         position=index;anchor=saved.offset;expectedDigest=saved.contentDigest
@@ -469,10 +478,10 @@ import LocalBookCore
             }catch{}
         }
     }
-    private func changeChapter(_ delta:Int){
+    private func changeChapter(_ delta:Int,lastPage:Bool=false){
         guard chapters.indices.contains(position+delta),work==nil else{return}
         let target=chapters[position+delta]
-        jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
+        jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0),lastPage:lastPage)
     }
     private func updateSize(_ value:CGSize){
         guard value != size else{return}
@@ -497,10 +506,12 @@ import LocalBookCore
             }
             pages=try Paginator.pages(marked,size:size);rendered=marked
             page=Paginator.pageIndex(for:anchor,in:pages)
+            if layout.pageSlider{sliderPosition=Double(page)}
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
-        guard pages.indices.contains(page+delta) else{if delta != 0{changeChapter(delta)};return}
+        guard work==nil,delta != 0 else{return}
+        guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
         withAnimation(layout.animation == .none ? nil:.easeInOut(duration:0.22)){page+=delta}
         anchor=pages[page].location
@@ -526,6 +537,7 @@ import LocalBookCore
         if let old=expectedDigest ?? digest,old != next{anchor=0;message="正文已变化，从章节开头恢复"}
         digest=next;expectedDigest=nil
         let ns=content.text as NSString
+        if openAtLastPage{anchor=max(0,ns.length-1);openAtLastPage=false}
         anchor=min(max(0,anchor),max(0,ns.length-1))
         if ns.length>0{anchor=ns.rangeOfComposedCharacterSequence(at:anchor).location}
         rebuild()
@@ -638,11 +650,24 @@ import LocalBookCore
         case .directory:autoReading=false;directory=true
         }
     }
-    private func jump(to target:ReadingPosition,keepAuto:Bool=false){
+    private func jump(to target:ReadingPosition,keepAuto:Bool=false,lastPage:Bool=false){
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
         preloadTask?.cancel()
         if !keepAuto{autoReading=false}
+        openAtLastPage=lastPage
         inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+    }
+    private func setBookAnimation(_ value:OriginalPageAnimation?){
+        guard let baseline=currentBook,work==nil else{return}
+        let previous=saveTask
+        saveTask=Task{@MainActor in
+            let expected:LibraryRecord
+            if let previous{guard let updated=await previous.value else{return nil};expected=updated}else{expected=baseline}
+            do{
+                let updated=try await repository.setReaderPageAnimation(expected:expected,value:value?.rawValue)
+                currentBook=updated;bookAnimation=value;saveError="";return updated
+            }catch{saveError="本书翻页动画保存失败";return nil}
+        }
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
         guard let baseline=currentBook else{return}

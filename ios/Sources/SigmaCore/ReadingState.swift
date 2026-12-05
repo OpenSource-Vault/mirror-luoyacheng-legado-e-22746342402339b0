@@ -47,6 +47,12 @@ public enum BookmarkChange:Sendable {
 }
 public enum ReadingStateError:Error {case invalid,limit,conflict}
 extension LibraryRecord {
+    public var readerPageAnimation:String?{fields["readerPageAnimation"]?.string}
+    public func updatingReaderPageAnimation(_ value:String?)throws->LibraryRecord{
+        if let value,!["cover","slide","scroll","none"].contains(value){throw ReadingStateError.invalid}
+        var next=fields;next["readerPageAnimation"]=value.map{.string($0)}
+        return LibraryRecord(fields:next)
+    }
     public var readingPosition:ReadingPosition? {
         guard let url=fields["readerChapterURL"]?.string,!url.isEmpty else{return nil}
         let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string)

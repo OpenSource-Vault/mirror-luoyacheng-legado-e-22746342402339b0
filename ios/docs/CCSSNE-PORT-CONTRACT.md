@@ -40,3 +40,5 @@
 第十六批：第十三至十五批 CI 47525978832 的 Swift 测试通过，模拟器编译失败（ChapterReaderView.swift:102 SwiftUI body 类型检查超时）；重构为独立 canvas、toolbar、11 组生命周期与弹窗方法，不移除功能，目录增加逆序按钮，摘录增加范围校验。Web 服务对照原 HttpServer/ReturnData 实现 /getBookSources、/getBookSource、/getRssSources、/getRssSource、/getBookshelf、/getChapterList、/getBookContent 原路径及返回结构，正文额外授权仅已保存的当前章；保留回环监听、Bearer、前台生命周期，不自动开放局域网、写接口或 WebSocket；与原版完整 Web 前端仍不同。启动图标不变。本轮仅编译验收，不发行。
 
 第十七批（尚未编译）：完善原版 Jsoup 自身文本 ownText、直接文本节点 textNodes 及 all 输出，补受限在线校验与回归测试；Web GET 接口增加授权测试并在书架快照剥离 readerChapterEdits 字段，防止未单独授权的正文修改泄露。第十六批 CI 47528001906 正在运行；本批未重复触发 CI。完整原版 Java/JS、Web 写入/网页/WS、全部 UI/真机功能仍未达到100%。
+
+第十八批（待验收）：第十六批 CI 47528001906 单测通过、模拟器失败，日志确认 11 处 `let layerN= ...` Swift 运算符空格错误，集中修正并在稳定视图修饰组边界 AnyView 封装以限制泛型展开。新增独立每书翻页方式（跟随全局/覆盖/滑动/滚动/无动画）事务持久化和冲突测试；向前跨章翻页定位上一章末页，显式上一章仍从章首；自动翻页可在当前同源会话已授权且非标记受限章节时跨章继续，加载期间暂停计时操作，弹窗/选字时停止；页数变化同步进度滑杆。第十七、十八批集中 E 检查，不发行。仿真翻页和连续滚动尚未实现，原版100%验收未达成。

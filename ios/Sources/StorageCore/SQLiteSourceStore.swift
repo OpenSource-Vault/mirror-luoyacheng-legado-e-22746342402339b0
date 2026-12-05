@@ -540,6 +540,20 @@ extension SQLiteSourceStore {
             return updated
         }}
     }
+    public func setReaderPageAnimation(expected:LibraryRecord,value:String?)throws->LibraryRecord{
+        try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,expected.id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard current==expected else{throw ReadingStateError.conflict}
+            let updated=try expected.updatingReaderPageAnimation(value)
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,expected.id)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+            return updated
+        }}
+    }
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord{
         try withDatabase{db in
             try transaction(db){
@@ -981,6 +995,7 @@ public actor SourceRepository {
     public func editShelf(bookID:String,title:String,author:String,groups:[String])throws{try store.editShelf(bookID:bookID,title:title,author:author,groups:groups)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
     public func editChapter(expected:LibraryRecord,url:String,edit:OriginalChapterEdit?)throws->LibraryRecord{try store.editChapter(expected:expected,url:url,edit:edit)}
+    public func setReaderPageAnimation(expected:LibraryRecord,value:String?)throws->LibraryRecord{try store.setReaderPageAnimation(expected:expected,value:value)}
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
