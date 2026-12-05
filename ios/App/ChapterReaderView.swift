@@ -24,6 +24,7 @@ import CoreText
     @AppStorage("reader.preferences.v1") private var preferenceData=Data()
     @State private var preferences=ReadingPreferences()
     @State private var settings=false
+    @State private var readerMenuVisible=false
     @State private var directory=false
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
@@ -87,13 +88,7 @@ import CoreText
                             else if value.translation.width > 35{turn(-1)}
                         })
                 }
-                HStack{
-                    Button("上一页"){turn(-1)}.disabled(page==0)
-                    Spacer()
-                    Text("\(page+1) / \(pages.count)").font(.caption)
-                    Spacer()
-                    Button("下一页"){turn(1)}.disabled(page+1>=pages.count)
-                }
+                HStack{Spacer();Text("\(page+1) / \(pages.count)").font(.caption2).foregroundStyle(.secondary)}
             }else if content != nil {
                 GeometryReader{geo in
                     Text(message.isEmpty ? "正在排版":message).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -104,17 +99,25 @@ import CoreText
                 Text(message.isEmpty ? "尚未加载正文":message).multilineTextAlignment(.center)
                 Spacer()
             }
-            HStack{
+            if readerMenuVisible || content==nil{HStack{
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
                 else if !book.isLocalBook && source != nil{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text(book.isLocalBook ? "本地阅读":"离线阅读").font(.caption)}
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
-            }
-            if !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
+            }}
+            if readerMenuVisible && !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
             if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+        .toolbar(readerMenuVisible || content==nil ? .visible:.hidden,for:.navigationBar)
+        .toolbar(.hidden,for:.tabBar)
+        .safeAreaInset(edge:.bottom){if readerMenuVisible{HStack{
+            Button("目录",systemImage:"list.bullet"){directory=true}
+            Spacer();Button("听书",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil)
+            Spacer();Button("设置",systemImage:"gearshape"){settings=true}
+            Spacer();Button("关闭",systemImage:"xmark"){readerMenuVisible=false}
+        }.font(.caption).padding(12).background(.regularMaterial)}}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("阅读设置",systemImage:"textformat.size"){settings=true}
             if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
@@ -295,7 +298,7 @@ import CoreText
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
-        guard pages.indices.contains(page+delta) else{return}
+        guard pages.indices.contains(page+delta) else{if delta != 0{changeChapter(delta)};return}
         page+=delta;anchor=pages[page].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
@@ -361,7 +364,7 @@ import CoreText
         case .nextPage:turn(1)
         case .previousChapter:changeChapter(-1)
         case .nextChapter:changeChapter(1)
-        case .settings:autoReading=false;settings=true
+        case .settings:autoReading=false;readerMenuVisible.toggle()
         case .directory:autoReading=false;directory=true
         }
     }

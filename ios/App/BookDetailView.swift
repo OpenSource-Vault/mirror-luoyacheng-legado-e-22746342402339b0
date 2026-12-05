@@ -25,18 +25,33 @@ import LocalBookCore
     @State private var confirming=false
     @State private var coverConfirm=false
     @State private var saved=false
+    @State private var openReading=false
+    @State private var showTOC=false
+    @State private var detailOptions=false
+    @State private var detailCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
     @State private var persistVariables=false
     var body:some View {
         List {
-            Section("书籍信息") {
-                if let cover {Image(uiImage:cover).resizable().scaledToFit().frame(maxHeight:180)}
-                Text(detail?.book.title ?? hit.name).font(.headline)
-                Text(detail?.book.author ?? hit.author)
-                Text(hit.sourceName).font(.caption)
-                Text(detail?.book.fields["intro"]?.string ?? hit.intro)
-                if detail != nil,detail?.book.fields["coverUrl"]?.string != nil,cover==nil {Button("加载同源封面"){coverConfirm=true}.disabled(work != nil)}
+            Section{
+                VStack(spacing:8){
+                    ZStack{
+                        RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.15))
+                        if let cover{Image(uiImage:cover).resizable().scaledToFit()}
+                        else{Text(detail?.book.title ?? hit.name).font(.subheadline).multilineTextAlignment(.center).padding(10)}
+                    }.frame(width:110,height:160)
+                    .onTapGesture{if detail != nil,cover==nil{coverConfirm=true}}
+                    Text(detail?.book.title ?? hit.name).font(.title3).bold()
+                    if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
+                }.frame(maxWidth:.infinity).padding(.vertical,12)
+                Label(detail?.book.author ?? hit.author,systemImage:"person")
+                Label(hit.sourceName,systemImage:"globe")
+                Label(detail?.book.fields["latestChapterTitle"]?.string ?? hit.lastChapter,systemImage:"book.closed")
+                if let detail{
+                    Button{showTOC=true}label:{HStack{Label("目录（\(detail.chapters.count)）",systemImage:"folder");Spacer();Text("查看目录").foregroundStyle(Color.accentColor)}}
+                }
+                Text(detail?.book.fields["intro"]?.string ?? hit.intro).font(.subheadline)
             }
             Section {
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
@@ -49,19 +64,33 @@ import LocalBookCore
                         Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters,id:\.url){Text($0.title).tag(Optional($0.index))}}
                         Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil)
                         Text("换源后从选定章节开头开始；旧章节位置会保留为记录，正文字符偏移不能直接对应。").font(.caption)
-                    }else{Button(saved ? "已加入书架":"加入书架"){save(detail)}.disabled(saved || work != nil)}
+                    }
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
-            if let detail {
-                Section("目录（\(detail.chapters.count)）"){
-                    ForEach(detail.chapters,id:\.url){chapter in
-                        Text(chapter.title)
-                    }
-                    Text("加入书架后，从书架目录打开正文。").font(.caption)
-                }
+        }.listStyle(.plain).navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+            ShareLink(item:hit.bookURL)
+            Button("刷新"){confirming=true}.disabled(work != nil)
+            Button("复制书籍链接"){UIPasteboard.general.string=hit.bookURL.absoluteString}
+            if let url=detail?.book.tocURL{Button("复制目录链接"){UIPasteboard.general.string=url}}
+            NavigationLink("日志"){DiagnosticsView()}
+        }label:{Image(systemName:"ellipsis")}}}
+        .safeAreaInset(edge:.bottom){
+            if switchFrom==nil{
+                HStack(spacing:0){
+                    Button(saved ? "已加入书架":"加入书架"){
+                        if let detail{save(detail)}else{confirming=true}
+                    }.frame(maxWidth:.infinity).disabled(saved || work != nil)
+                    Divider().frame(height:30)
+                    Button("阅读"){
+                        if let detail{if saved{openReading=true}else{save(detail,read:true)}}else{confirming=true}
+                    }.frame(maxWidth:.infinity).disabled(work != nil)
+                }.frame(height:50).background(.regularMaterial)
             }
-        }.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
+        }
+        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in Text(chapter.title)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
+        .navigationDestination(isPresented:$openReading){if let detail{SavedTOCView(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
         .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许 JS 并加载"){load(allowScript:true)}}
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
@@ -115,10 +144,10 @@ import LocalBookCore
             }catch{status="换源失败：书名作者不一致、目标已存在或原记录已修改；原记录未被替换"}
         }
     }
-    private func save(_ detail:BookDetail){
+    private func save(_ detail:BookDetail,read:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
-            do{try await repository.addBook(detail.book,chapters:detail.chapters);saved=true;status="已保存书籍和目录"}
+            do{try await repository.addBook(detail.book,chapters:detail.chapters);saved=true;status="已保存书籍和目录";if read{openReading=true}}
             catch{status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
         }
     }
@@ -133,7 +162,11 @@ import LocalBookCore
     @State private var importing=false
     @State private var importingEPUB=false
     @State private var keyword=""
-    @State private var sort:ShelfSort = .title
+    @AppStorage("reader.ccssne.shelf.grid") private var grid=false
+    @State private var sort:ShelfSort = .recent
+    @State private var layoutSheet=false
+    @State private var localChoice=false
+    @State private var groupSheet=false
     @State private var group:String?=nil
     @State private var selection=Set<String>()
     @State private var selecting=false
@@ -154,9 +187,25 @@ import LocalBookCore
     @State private var error=""
     var body:some View {
         shelfList
-            .searchable(text:$keyword,prompt:"书名、作者、分组")
-            .navigationTitle("书架")
-            .toolbar{ToolbarItem(placement:.topBarTrailing){shelfMenu}}
+            .navigationTitle("书架").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{Image(systemName:"magnifyingglass")}}
+                ToolbarItem(placement:.topBarTrailing){shelfMenu}
+            }
+            .confirmationDialog("本地书籍",isPresented:$localChoice,titleVisibility:.visible){
+                Button("TXT"){importing=true};Button("EPUB"){importingEPUB=true}
+            }
+            .sheet(isPresented:$layoutSheet){NavigationStack{Form{
+                Picker("书架布局",selection:$grid){Text("列表").tag(false);Text("宫格").tag(true)}
+                Picker("排序",selection:$sort){Text("最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}
+                Button("确定"){layoutSheet=false}
+            }.navigationTitle("书架布局")}.presentationDetents([.medium])}
+            .sheet(isPresented:$groupSheet){NavigationStack{List{
+                Button("全部"){group=nil;groupSheet=false}
+                Button("未分组"){group="";groupSheet=false}
+                ForEach(groupNames,id:\.self){name in Button(name){group=name;groupSheet=false}}
+                Button("书架管理"){selecting=true;groupSheet=false}
+            }.navigationTitle("分组管理").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){groupSheet=false}}}}}
             .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
             .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
             .sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}
@@ -195,12 +244,51 @@ import LocalBookCore
             .refreshable{await reload()}
     }
     private var shelfList:some View{
-        List{
-            if !error.isEmpty{Text(error).foregroundStyle(.red)}
-            if books.isEmpty{Text("书架为空").foregroundStyle(.secondary)}
-            filterSection
-            ForEach(visible){book in shelfRow(book)}
+        VStack(spacing:0){
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack(spacing:20){
+                    groupTab("全部",value:nil)
+                    groupTab("未分组",value:"")
+                    ForEach(groupNames,id:\.self){name in groupTab(name,value:name)}
+                }.padding(.horizontal,16)
+            }
+            Divider()
+            if selecting{
+                HStack{
+                    Button("全选"){selection.formUnion(visible.map(\.id))}
+                    Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
+                    Button("删除",role:.destructive){deleting=true}.disabled(selection.isEmpty)
+                }.padding(.horizontal,12).padding(.vertical,8)
+            }
+            if grid && !selecting{
+                ScrollView{
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:90),spacing:12)],spacing:16){
+                        ForEach(visible){book in
+                            NavigationLink{destination(book)}label:{
+                                VStack(alignment:.leading,spacing:5){
+                                    OriginalBookCover(book:book,repository:repository).aspectRatio(66.0/90.0,contentMode:.fit)
+                                    Text(book.title).font(.subheadline).lineLimit(2).foregroundStyle(.primary)
+                                }
+                            }.buttonStyle(.plain).contextMenu{Button("编辑"){editing=book}}
+                        }
+                    }.padding(12)
+                }
+            }else{
+                List{
+                    if !error.isEmpty{Text(error).foregroundStyle(.red)}
+                    if books.isEmpty{Text("书架为空").foregroundStyle(.secondary)}
+                    ForEach(visible){book in shelfRow(book)}
+                }.listStyle(.plain)
+            }
         }
+    }
+    private func groupTab(_ name:String,value:String?)->some View{
+        Button{group=value}label:{
+            VStack(spacing:7){Text(name).font(.subheadline);Rectangle().fill(group==value ? Color.accentColor:.clear).frame(height:2)}
+                .fixedSize(horizontal:true,vertical:false).padding(.top,9)
+        }.buttonStyle(.plain)
     }
     private var groupNames:[String]{Array(Set(books.flatMap(\.shelfGroups))).sorted()}
     private var filterSection:some View{
@@ -255,12 +343,16 @@ import LocalBookCore
     }
     private var shelfMenu:some View{
         Menu{
-            Button("导入 TXT"){importing=true}
-            Button("导入 EPUB"){importingEPUB=true}
+            Button("更新目录"){batchRefresh=true}.disabled(selecting ? selection.isEmpty:visible.isEmpty)
+            Button("本地书籍"){localChoice=true}
+            Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
+            NavigationLink("缓存/导出"){jobList}
+            Button("分组管理"){groupSheet=true}
+            Button("书架布局"){layoutSheet=true}
+            NavigationLink("阅读历史"){historyList}
             Button("自动更新设置"){autoRefreshSettings=true}
-            Button("批量更新目录"){batchRefresh=true}.disabled(selecting ? selection.isEmpty:visible.isEmpty)
-            Button(selecting ? "退出选择":"批量管理"){selecting.toggle();selection.removeAll()}
-        }label:{Image(systemName:"plus").accessibilityLabel("书架管理")}
+            NavigationLink("日志"){DiagnosticsView()}
+        }label:{Image(systemName:"ellipsis").accessibilityLabel("更多")}
     }
     @ViewBuilder private func shelfRow(_ book:LibraryRecord)->some View{
         if selecting{
@@ -276,14 +368,16 @@ import LocalBookCore
         SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)
     }
     private func shelfLabel(_ book:LibraryRecord)->some View{
-        VStack(alignment:.leading){
-            Text(book.title)
-            if book.isComic{Text("漫画").font(.caption)}
-            if book.isAudio{Text("听书").font(.caption)}
-            if book.isVideo{Text("视频").font(.caption)}
-            Text(book.isLocalBook ? (book.isLocalEPUB ? "本地 EPUB · ":"本地 TXT · ")+book.author:book.author).font(.caption)
-            if !book.shelfGroups.isEmpty{Text(book.shelfGroups.joined(separator:" · ")).font(.caption2)}
-        }
+        HStack(alignment:.top,spacing:12){
+            OriginalBookCover(book:book,repository:repository).frame(width:66,height:90)
+            VStack(alignment:.leading,spacing:6){
+                Text(book.title).font(.system(size:16)).foregroundStyle(.primary).lineLimit(1)
+                Label(book.author.isEmpty ? "未知作者":book.author,systemImage:"person").lineLimit(1)
+                Label(book.readingPosition?.chapterTitle ?? book.fields["durChapterTitle"]?.string ?? "未阅读",systemImage:"clock").lineLimit(1)
+                Label(book.fields["latestChapterTitle"]?.string ?? "",systemImage:"book.closed").lineLimit(1)
+            }.font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength:0)
+        }.padding(.vertical,4)
     }
     private func startAutoRefresh(){
         guard autoRefreshEnabled,scenePhase == .active,autoRefreshTask==nil else{return}
@@ -453,5 +547,17 @@ import LocalBookCore
             offline=try await repository.offlineURLs(bookID:book.id)
             error=latestBook==nil ? "书籍已删除或换源，请返回书架":""
         }catch{self.error="目录读取失败"}
+    }
+}
+
+private struct OriginalBookCover:View{
+    let book:LibraryRecord
+    let repository:SourceRepository
+    var body:some View{
+        ZStack{
+            RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12))
+            if let asset=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:asset,repository:repository)}
+            else{VStack(spacing:5){Image(systemName:"book.closed").font(.title2);Text(book.title).font(.caption2).lineLimit(3).multilineTextAlignment(.center)}.foregroundStyle(.secondary).padding(6)}
+        }.clipped()
     }
 }

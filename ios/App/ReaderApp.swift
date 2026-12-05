@@ -38,6 +38,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var importing=false
+    @State private var externalImport:OriginalSourceImport?
+    @State private var externalPreview=false
     @State private var status:String?
     @State private var busy=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
@@ -63,7 +65,14 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .alert("阅读",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})){
                 Button("确定"){status=nil}
             }message:{Text(status ?? "")}
-            .onOpenURL{url in if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}}
+            .onOpenURL{url in
+                if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}
+                else if url.isFileURL,url.pathExtension.lowercased()=="json"{Task{@MainActor in
+                    do{externalImport=try await repository.previewSourceFile(url,kind:.book);externalPreview=true}
+                    catch{status=error.localizedDescription}
+                }}
+            }
+            .sheet(isPresented:$externalPreview){if let externalImport{OriginalSourceImportView(preview:externalImport,repository:repository){result in sources=result.records}}}
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
             .onChange(of:scenePhase){_,value in
                 if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
@@ -82,7 +91,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         TabView(selection:$section){
             ForEach(ReaderSection.allCases){item in
                 NavigationStack{destination(item)}
-                    .tabItem{Image(item.icon+(item==section ? "_s":"_e")).accessibilityLabel(item.title)}.tag(item)
+                    .tabItem{Label{Text(item.title)}icon:{Image(item.icon+(item==section ? "_s":"_e"))}}.tag(item)
             }
         }
     }

@@ -18,6 +18,11 @@ import SigmaCore
     @State private var sort:SearchResultSort = .relevance
     @State private var executedQuery=""
     @State private var query=""
+    @AppStorage("reader.ccssne.searchHistory") private var historyData=Data()
+    @State private var scopeSheet=false
+    @State private var showLog=false
+    private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
+    private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
     @State private var selected=Set<String>()
     @State private var allowPOST=false
     @State private var allowScript=false
@@ -46,15 +51,18 @@ import SigmaCore
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     var body:some View {
         List {
-            if switchFrom==nil { Section { NavigationLink("批量书源检测"){SourceCheckView(records:records,transport:transport)} } }
-            Section("在线搜索") {
+            if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
+                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}};ForEach(history,id:\.self){term in Button{query=term;if canStart{confirming=true}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
+            }
+            if scopeSheet{Section("分组或书源") {
                 if switchFrom==nil && initialSourceID==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
-                TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}}.disabled(work != nil)
-                NavigationLink("选择可信书源（\(chosen.count)/12）") {
+                Button("选择全部（当前类型）"){selected=Set(eligible.map(\.id))}.disabled(work != nil)
+                ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in Button(name){selected=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))}.disabled(work != nil)}
+                NavigationLink("选择书源（\(chosen.count)）") {
                     List(eligible){source in
                         Button {
                             if selected.contains(source.id){selected.remove(source.id)}
-                            else if selected.count<12{selected.insert(source.id)}
+                            else{selected.insert(source.id)}
                         }label:{
                             HStack {
                                 VStack(alignment:.leading){Text(source.name);Text(URL(string:source.url).flatMap{HTTPSOrigin($0)}?.display ?? "").font(.caption).foregroundStyle(.secondary)}
@@ -73,6 +81,7 @@ import SigmaCore
                 if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
                 else {Button("搜索"){confirming=true}.disabled(!canStart)}
                 Text("仅访问你明确选择的同源 HTTPS 网站；默认匿名；开启登录会话后仅对声明登录地址的来源使用已有 Cookie。不自动请求封面。JS 默认离线；另行开启网络才允许 JS 规则发送同源匿名请求，不提供文件或登录凭证。").font(.caption).foregroundStyle(.secondary)
+            }
             }
             if total>0 {
                 Section("搜索进度") {
@@ -96,21 +105,39 @@ import SigmaCore
                             }else{Text("来源已停用或删除")}
                         }.navigationTitle(group.primary.name)
                     }label:{
-                        VStack(alignment:.leading,spacing:4){
-                            Text(group.primary.name).font(.headline)
-                            Text(group.primary.author).font(.caption).foregroundStyle(.secondary)
-                            Text("\(Set(group.editions.map(\.sourceID)).count) 个来源 · \(group.editions.count) 条版本").font(.caption)
+                        HStack(alignment:.top,spacing:12){
+                            ZStack{RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12));Text(group.primary.name).font(.caption2).multilineTextAlignment(.center).padding(4)}.frame(width:66,height:90)
+                            VStack(alignment:.leading,spacing:5){
+                                Text(group.primary.name).font(.system(size:16)).foregroundStyle(.primary)
+                                Text(group.primary.author).font(.caption)
+                                Text(group.primary.lastChapter).font(.caption).lineLimit(1)
+                                Text(group.primary.intro).font(.caption).lineLimit(2)
+                                Text("来源：\(Set(group.editions.map(\.sourceID)).count)").font(.caption2)
+                            }.foregroundStyle(.secondary)
                         }
                     }
                 }
             }
-        }.navigationTitle(switchFrom == nil ? "搜索":"查找其他书源")
+        }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.principal){TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}else{scopeSheet=true}}.disabled(work != nil)}
+            ToolbarItem(placement:.topBarTrailing){
+                Button{if work != nil{work?.cancel()}else if canStart{confirming=true}else{scopeSheet=true}}label:{Image(systemName:work != nil ? "stop.circle":"magnifyingglass")}
+            }
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                Toggle("精确搜索",isOn:$exact)
+                Button("分组或书源"){scopeSheet.toggle()}
+                Button("日志"){showLog=true}
+            }label:{Image(systemName:"ellipsis")}}
+        }
+        .sheet(isPresented:$showLog){NavigationStack{List(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}.navigationTitle("日志")}}
+        .onAppear{if selected.isEmpty,initialSourceID==nil{selected=Set(eligible.map(\.id))}}
         .task {if let old=switchFrom,query.isEmpty{query=old.title}}
         .task{if !initialized{initialized=true;if let id=initialSourceID,eligible.contains(where:{$0.id==id}){selected.insert(id)}}}
         .confirmationDialog("向所选可信书源发送关键词？",isPresented:$confirming,titleVisibility:.visible) {
             Button("开始搜索"){start()}
         }message:{Text("关键词将发送至 \(chosen.count) 个你选择的网站。仅在你确认来源可信且有权访问时继续。")}
-        .onChange(of:mediaType){_,_ in selected.removeAll();hits=[];outcomes=[];total=0;status=""}
+        .onChange(of:mediaType){_,_ in selected=Set(eligible.map(\.id));hits=[];outcomes=[];total=0;status=""}
         .onChange(of:eligible.map(\.id)){_,ids in selected.formIntersection(Set(ids))}
         .onDisappear{work?.cancel()}
     }
@@ -122,18 +149,23 @@ import SigmaCore
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login && ((try? LoginPolicy.session(for:source)) != nil),allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil))
         })
+        remember(keyword);scopeSheet=false
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         work=Task { @MainActor in
             defer{work=nil}
             do {
-                try await coordinator.search(sources:sources,keyword:keyword,permissions:permissions,allowScript:script){result in
+                for offset in stride(from:0,to:sources.count,by:12){
+                    try Task.checkCancellation()
+                    let batch=Array(sources.dropFirst(offset).prefix(12))
+                    try await coordinator.search(sources:batch,keyword:keyword,permissions:permissions,allowScript:script){result in
                     await MainActor.run {
                         guard !Task.isCancelled else { return }
                         outcomes.append(result)
                         hits.append(contentsOf:result.hits)
                         status="已完成 \(outcomes.count)/\(total) 个书源"
                     }
+                }
                 }
                 status="搜索结束 · \(hits.count) 条结果"
             }catch is CancellationError{status="搜索已取消，保留已完成结果"}
