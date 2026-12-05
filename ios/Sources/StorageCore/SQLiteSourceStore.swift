@@ -592,6 +592,37 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    public func setShelfCanUpdate(ids:Set<String>,enabled:Bool)throws{
+        guard !ids.isEmpty,ids.count<=4096 else{throw StorageError("Invalid shelf selection")}
+        try withDatabase{db in try transaction(db){
+            for id in ids.sorted(){
+                let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+                }
+                guard let current else{throw ReadingStateError.conflict}
+                var fields=current.fields;fields["canUpdate"] = .bool(enabled)
+                try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                    try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                }
+            }
+        }}
+    }
+    public func renameShelfGroup(_ old:String,to new:String?)throws{
+        guard !old.isEmpty else{throw StorageError("Invalid shelf group")}
+        let target=try ShelfQuery.validatedGroups(new.map{[$0]} ?? [])
+        try withDatabase{db in try transaction(db){
+            let books=try statement(db,"SELECT payload FROM library_books"){stmt in try readRecords(db,stmt,as:LibraryRecord.self)}
+            for book in books where book.shelfGroups.contains(old){
+                let groups=book.shelfGroups.flatMap{$0==old ? target:[$0]}
+                let updated=try ShelfQuery.updatingGroups(book,groups:groups,change:.replace)
+                try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                    try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,book.id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                }
+            }
+        }}
+    }
     public func deleteShelf(ids:Set<String>)throws{
         guard !ids.isEmpty else{return}
         try withDatabase{db in try transaction(db){
@@ -837,6 +868,8 @@ public actor SourceRepository {
     public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{try store.saveOffline(value,chapter:chapter,job:job)}
     public func clearOffline(bookID:String,removeContent:Bool)throws{try store.clearOffline(bookID:bookID,removeContent:removeContent)}
     public func editShelf(bookID:String,title:String,author:String,group:String)throws{try store.editShelf(bookID:bookID,title:title,author:author,group:group)}
+    public func setShelfCanUpdate(ids:Set<String>,enabled:Bool)throws{try store.setShelfCanUpdate(ids:ids,enabled:enabled)}
+    public func renameShelfGroup(_ old:String,to new:String?)throws{try store.renameShelfGroup(old,to:new)}
     public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}
     public func moveShelf(ids:Set<String>,group:String)throws{try store.moveShelf(ids:ids,group:group)}
     public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change)}

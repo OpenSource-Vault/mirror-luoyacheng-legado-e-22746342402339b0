@@ -9,6 +9,7 @@ import BookSearchCore
 import WebLoginCore
 import ContentCore
 import LocalBookCore
+import UniformTypeIdentifiers
 
 @MainActor struct BookDetailView:View {
     let hit:SearchHit
@@ -176,6 +177,14 @@ import LocalBookCore
     @State private var layoutSheet=false
     @State private var localChoice=false
     @State private var groupSheet=false
+    @State private var shelfImport=false
+    @State private var shelfExport=false
+    @State private var shelfFile=SourceJSONFile()
+    @State private var clearCacheConfirm=false
+    @AppStorage("reader.ccssne.shelf.groups") private var groupData=Data()
+    @State private var groupEditor:String?
+    @State private var groupName=""
+    @State private var groupEditing=false
     @State private var group:String?=nil
     @State private var selection=Set<String>()
     @State private var selecting=false
@@ -212,11 +221,17 @@ import LocalBookCore
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
             .sheet(isPresented:$groupSheet){NavigationStack{List{
-                Button("全部"){group=nil;groupSheet=false}
-                Button("未分组"){group="";groupSheet=false}
-                ForEach(groupNames,id:\.self){name in Button(name){group=name;groupSheet=false}}
-                Button("书架管理"){selecting=true;groupSheet=false}
-            }.navigationTitle("分组管理").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){groupSheet=false}}}}}
+                ForEach(groupNames,id:\.self){name in
+                    HStack{Text(name);Spacer();Button("编辑"){groupEditor=name;groupName=name;groupEditing=true}.buttonStyle(.borderless)
+                        Menu{Button("删除",role:.destructive){renameGroup(name,to:nil)}}label:{Image(systemName:"ellipsis")}}
+                }.onMove{from,to in var names=groupNames;names.move(fromOffsets:from,toOffset:to);saveGroups(names)}
+            }.navigationTitle("分组管理").toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("关闭"){groupSheet=false}}
+                ToolbarItem(placement:.topBarTrailing){Button{groupEditor=nil;groupName="";groupEditing=true}label:{Image(systemName:"plus")}}
+            }.alert("分组名称",isPresented:$groupEditing){TextField("名称",text:$groupName);Button("确定"){renameGroup(groupEditor,to:groupName)};Button("取消",role:.cancel){}}}}
+            .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
+            .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
+            .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
             .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
             .sheet(item:$details,onDismiss:{Task{await reload()}}){book in NavigationStack{SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}
             .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
@@ -267,11 +282,16 @@ import LocalBookCore
             Divider()
             if selecting{
                 HStack{
-                    Button("全选"){selection.formUnion(visible.map(\.id))}
+                    Button(Set(visible.map(\.id)).isSubset(of:selection) && !visible.isEmpty ? "取消全选":"全选"){let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}
                     Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
                     Spacer()
                     Button("分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
                     Button("删除",role:.destructive){deleting=true}.disabled(selection.isEmpty)
+                    Menu{
+                        Button("允许更新"){setSelectedUpdate(true)}
+                        Button("禁止更新"){setSelectedUpdate(false)}
+                        Button("清除缓存"){clearCacheConfirm=true}
+                    }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
                 }.padding(.horizontal,12).padding(.vertical,8)
             }
             if columns>=3 && !selecting{
@@ -302,7 +322,26 @@ import LocalBookCore
                 .fixedSize(horizontal:true,vertical:false).padding(.top,9)
         }.buttonStyle(.plain)
     }
-    private var groupNames:[String]{Array(Set(books.flatMap(\.shelfGroups))).sorted()}
+    private var groupNames:[String]{
+        let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
+        var seen=Set<String>();return (stored+Array(Set(books.flatMap(\.shelfGroups))).sorted()).filter{seen.insert($0).inserted}
+    }
+    private func saveGroups(_ names:[String]){groupData=(try? JSONEncoder().encode(names)) ?? Data()}
+    private func renameGroup(_ old:String?,to raw:String?){
+        let name=raw?.trimmingCharacters(in:.whitespacesAndNewlines)
+        if let name, name.isEmpty || name.utf8.count>256 || name.contains(",") || name.contains("，"){error="分组名称无效";return}
+        if let name,name != old,groupNames.contains(name){error="分组已存在";return}
+        Task{@MainActor in
+            do{
+                let names=groupNames
+                if let old{try await repository.renameShelfGroup(old,to:name)}
+                saveGroups(old.map{previous in names.flatMap{$0==previous ? (name.map{[$0]} ?? []):[$0]}} ?? (names+(name.map{[$0]} ?? [])))
+                if group==old{group=name};await reload()
+            }catch{self.error=error.localizedDescription}
+        }
+    }
+    private func setSelectedUpdate(_ enabled:Bool){let ids=selection;Task{@MainActor in do{try await repository.setShelfCanUpdate(ids:ids,enabled:enabled);await reload()}catch{self.error=error.localizedDescription}}}
+    private func clearSelectedCache(){let ids=selection;Task{@MainActor in do{for id in ids{try await repository.clearOffline(bookID:id,removeContent:true)};await reload()}catch{self.error=error.localizedDescription}}}
     private var filterSection:some View{
         Section{
             Picker("分组",selection:$group){
@@ -361,6 +400,8 @@ import LocalBookCore
             NavigationLink("缓存/导出"){jobList}
             Button("分组管理"){groupSheet=true}
             Button("书架布局"){layoutSheet=true}
+            Button("导出书架"){do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}
+            Button("导入书架"){shelfImport=true}
             NavigationLink("阅读历史"){historyList}
             Button("自动更新设置"){autoRefreshSettings=true}
             NavigationLink("日志"){DiagnosticsView()}

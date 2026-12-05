@@ -42,6 +42,25 @@ final class BookShelfTests:XCTestCase {
         try store.changeShelfGroups(ids:["a"],groups:["旧组"],change:.remove)
         XCTAssertEqual(try store.book(id:"a")?.shelfGroups,["新组"])
     }
+    func testOriginalShelfExchangeAndGroupRename()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("a"),"name":.string("书"),"author":.string("作者"),"intro":.string("简介"),"durChapterPos":.integer(12)])
+        try store.addBookWithChapters(book,chapters:[ChapterRecord(fields:["bookUrl":.string("a"),"url":.string("one"),"index":.integer(0)])])
+        try store.changeShelfGroups(ids:["a"],groups:["旧组","保留"],change:.replace)
+        try store.renameShelfGroup("旧组",to:"新组")
+        try store.setShelfCanUpdate(ids:["a"],enabled:false)
+        let result=try XCTUnwrap(store.book(id:"a"))
+        XCTAssertEqual(result.shelfGroups,["新组","保留"])
+        XCTAssertEqual(result.characterOffset,12)
+        XCTAssertEqual(result.fields["canUpdate"],.bool(false))
+        XCTAssertThrowsError(try store.setShelfCanUpdate(ids:["a","missing"],enabled:true))
+        XCTAssertEqual(try store.book(id:"a")?.fields["canUpdate"],.bool(false))
+        let data=try OriginalShelfEntry.encode([result])
+        XCTAssertEqual(try OriginalShelfEntry.decode(data),[OriginalShelfEntry(name:"书",author:"作者",intro:"简介")])
+        XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("bookUrl"))
+    }
     func testForegroundRefreshDuePolicy()throws{
         let now=Date(timeIntervalSince1970:100_000)
         let a=LibraryRecord(fields:["bookUrl":.string("a")])
