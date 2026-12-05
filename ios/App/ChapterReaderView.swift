@@ -100,6 +100,21 @@ import LocalBookCore
     private var layout:OriginalReaderLayout{preferences.layout}
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
+        let toolbarLayer=readerToolbar(readerCanvas)
+        let layer0= navigationSheets(toolbarLayer)
+        let layer1= selectionSheets(layer0)
+        let layer2= settingsSheets(layer1)
+        let layer3= readerToolSheets(layer2)
+        let layer4= automaticReading(layer3)
+        let layer5= contentSheets(layer4)
+        let layer6= directorySheet(layer5)
+        let layer7= bookmarkAndAccess(layer6)
+        let layer8= initializeReader(layer7)
+        let layer9= layoutObservers(layer8)
+        let layer10= cleanupObservers(layer9)
+        return layer10
+    }
+    private var readerCanvas:some View{
         VStack(spacing:12){
             if let content,let rendered,pages.indices.contains(page){
                 if layout.headerVisible{tipBar(header:true)}
@@ -151,6 +166,9 @@ import LocalBookCore
         .persistentSystemOverlays(layout.hideStatusBar && !readerMenuVisible ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible{originalReadMenu}}
+    }
+    private func readerToolbar<V:View>(_ view:V)->some View{
+        view
         .toolbar{
             if source != nil{
                 ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)}
@@ -174,18 +192,33 @@ import LocalBookCore
                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
             }
         }label:{Image(systemName:"ellipsis.circle")}}}
+    }
+    private func navigationSheets<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
         .sheet(isPresented:$rechapterSheet){if let currentBook{OriginalTXTRechapterView(book:currentBook,repository:repository){new,items in rechapterSheet=false;onRechapter?(new,items)}}}
         .sheet(isPresented:$switchSheet){if let currentBook{NavigationStack{BookSearchView(records:switchSources,repository:repository,transport:transport,switchFrom:currentBook,onSwitched:{new,items,nextSource in switchSheet=false;onSwitched?(new,items,nextSource)})}}}
         .sheet(isPresented:$editingContent){if let content{OriginalChapterEditView(title:currentBook?.chapterEdits[chapter?.url ?? ""]?.title ?? originalContent?.title ?? content.title,text:currentBook?.chapterEdits[chapter?.url ?? ""]?.text ?? originalContent?.text ?? content.text,hasEdit:currentBook?.chapterEdits[chapter?.url ?? ""] != nil){edit in saveChapterEdit(edit)}}}
+
+    }
+    private func selectionSheets<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:$lookupSheet){OriginalDictionaryLookupView(word:lookupWord)}
         .alert("摘录笔记",isPresented:$noteSelection){TextField("笔记",text:$selectedNote);Button("保存"){saveInlineAnnotation()};Button("取消",role:.cancel){selectedExcerpt=nil}}
         .alert("添加替换规则",isPresented:$selectedCleanup){TextField("替换为（留空删除）",text:$selectionReplacement);Button("保存"){addSelectedCleanup()};Button("取消",role:.cancel){}}
         .sheet(isPresented:$settings){OriginalReaderBehaviorView(preferences:$preferences)}
+
+    }
+    private func settingsSheets<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
+
+    }
+    private func readerToolSheets<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
         .sheet(isPresented:$annotationSheet){
             if let content,let chapter,let digest{
@@ -194,6 +227,10 @@ import LocalBookCore
                 }
             }
         }
+
+    }
+    private func automaticReading<V:View>(_ view:V)->some View{
+        view
         .task(id:autoReading){
             guard autoReading else{return}
             while !Task.isCancelled{
@@ -212,6 +249,10 @@ import LocalBookCore
                 }else{autoReading=false;return}
             }
         }
+
+    }
+    private func contentSheets<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
         .sheet(isPresented:$speechSheet){if let content{SpeechReaderView(text:content.text,start:anchor){offset in
             anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
@@ -219,6 +260,10 @@ import LocalBookCore
         }}}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
+
+    }
+    private func directorySheet<V:View>(_ view:V)->some View{
+        view
         .sheet(isPresented:$directory){NavigationStack{VStack(spacing:0){
             Picker("目录",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented).padding(8)
             List{
@@ -232,18 +277,26 @@ import LocalBookCore
                 Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{HStack{Text(item.title);Spacer();if item.url==chapter?.url{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}}}.disabled(work != nil)}}
             }
             }.listStyle(.plain).searchable(text:$directoryQuery,prompt:"搜索目录")
-        }.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
+        }.navigationTitle("目录").toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
                 Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
                 Button("取消",role:.cancel){editingBookmark=nil}
             }
         }}
+
+    }
+    private func bookmarkAndAccess<V:View>(_ view:V)->some View{
+        view
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
             Button("加载静态规则"){grantedNetwork=true;grantedScript=false;loadNetwork()}
             Button("允许 JS 并加载"){grantedNetwork=true;grantedScript=true;loadNetwork(allowScript:true)}
         }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
+
+    }
+    private func initializeReader<V:View>(_ view:V)->some View{
+        view
         .task{
             guard !initialized else{return};initialized=true
             preferences=ReadingPreferences.decode(preferenceData)
@@ -263,12 +316,20 @@ import LocalBookCore
             }catch{saveError="读取进度失败"}
             readCache()
         }
+
+    }
+    private func layoutObservers<V:View>(_ view:V)->some View{
+        view
         .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
         .onChange(of:page){_,_ in inlineSelection=false;selectionRange=NSRange(location:0,length:0);if layout.pageSlider{sliderPosition=Double(page)}}
         .onChange(of:preferences){_,value in
             if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
             rebuild()
         }
+
+    }
+    private func cleanupObservers<V:View>(_ view:V)->some View{
+        view
         .onChange(of:replaceEnabled){_,_ in applyCleanup()}
         .onChange(of:removeDuplicateTitle){_,_ in applyCleanup()}
         .onChange(of:cleanup){_,value in
@@ -486,7 +547,7 @@ import LocalBookCore
         }.font(.subheadline).padding(12).background(.regularMaterial)
     }
     private func saveInlineAnnotation(){
-        guard let selectedExcerpt,let rendered,let chapter,let digest else{return}
+        guard let selectedExcerpt,let rendered,let chapter,let digest,selectedExcerpt.location>=0,selectedExcerpt.location<=rendered.length,selectedExcerpt.length<=rendered.length-selectedExcerpt.location else{return}
         let quote=(rendered.string as NSString).substring(with:selectedExcerpt)
         let pos=ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:selectedExcerpt.location,contentDigest:digest)
         let item=ReadingAnnotation(position:pos,length:selectedExcerpt.length,quote:quote,note:selectedNote)

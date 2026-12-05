@@ -36,3 +36,5 @@
 第十四批（待编译）：复用 CCSSNE readConfig.json 六套原始日夜颜色、themeConfig.json 四套原版主题；十四张原始阅读背景 JPG 直接复用同一 Git blob，加入阅读背景选择及透明度渲染、共用排版开关。微信读书主要排版字段接入；其余原版完整样式序列化、导入导出、自定义背景文件和封面配置尚未等效。修复仅存正文编辑无原始缓存时恢复显示错误。用户启动图标不动。第十三/十四批尚需 CI 和真机验收；不发布、不宣称80%完成。
 
 第十五批（待编译）：对照 CCSSNE AnalyzeByJSoup.ElementsSingle 实现常见 legacy 索引：.n、!n、负数、[] 选择/排除、含端点区间/步长/逆序及 children 逐父节点链；增加受限在线验证和回归测试。TXT 阅读器增加重新选择编码/目录规则、解析预览和原子替换本地目录，原始文件保留，相同 UTF-16 文本按绝对位置迁移可验证书签、摘录与进度；编码改变且存在笔记、跨新章节摘录或已有正文修改时拒绝替换，不丢数据；无法验证进度时回章首。仍非完整 Java Jsoup/正则或 JS 兼容；文本选择、原版网页服务等待后续。第十三至十五批集中 E 验收，不发行。启动图标不变。
+
+第十六批：第十三至十五批 CI 47525978832 的 Swift 测试通过，模拟器编译失败（ChapterReaderView.swift:102 SwiftUI body 类型检查超时）；重构为独立 canvas、toolbar、11 组生命周期与弹窗方法，不移除功能，目录增加逆序按钮，摘录增加范围校验。Web 服务对照原 HttpServer/ReturnData 实现 /getBookSources、/getBookSource、/getRssSources、/getRssSource、/getBookshelf、/getChapterList、/getBookContent 原路径及返回结构，正文额外授权仅已保存的当前章；保留回环监听、Bearer、前台生命周期，不自动开放局域网、写接口或 WebSocket；与原版完整 Web 前端仍不同。启动图标不变。本轮仅编译验收，不发行。

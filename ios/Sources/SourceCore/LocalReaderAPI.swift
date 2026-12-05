@@ -19,7 +19,8 @@ public struct LocalReaderSnapshot:Sendable{
     public let sharedSources:[SourceDocument]
     public let sharedBooks:[LibraryRecord]
     public let sharedChapters:[String:[ChapterRecord]]
-    public init(sources:Int,feeds:Int,books:Int,sharedSources:[SourceDocument]=[],sharedBooks:[LibraryRecord]=[],sharedChapters:[String:[ChapterRecord]]=[:]){self.sources=sources;self.feeds=feeds;self.books=books;self.sharedSources=Array(sharedSources.prefix(50));self.sharedBooks=Array(sharedBooks.prefix(20));self.sharedChapters=sharedChapters}
+    public let sharedContent:[String:[Int:String]]
+    public init(sources:Int,feeds:Int,books:Int,sharedSources:[SourceDocument]=[],sharedBooks:[LibraryRecord]=[],sharedChapters:[String:[ChapterRecord]]=[:],sharedContent:[String:[Int:String]]=[:]){self.sharedContent=sharedContent;self.sources=sources;self.feeds=feeds;self.books=books;self.sharedSources=Array(sharedSources.prefix(50));self.sharedBooks=Array(sharedBooks.prefix(20));self.sharedChapters=sharedChapters}
     var object:[String:Int]{["sources":sources,"feeds":feeds,"books":books]}
 }
 /// Read-only HTTP/JSON-RPC. Source data is exposed only for individual
@@ -64,7 +65,30 @@ public enum LocalReaderAPI{
                           let json=try? JSONSerialization.jsonObject(with:bytes) else{return response("413 Payload Too Large")}
                     return response("200 OK",json)
                 }
+                func original<T:Encodable>(_ value:T)->Data{
+                    guard let bytes=try? JSONEncoder().encode(value),bytes.count<=256*1024,let json=try? JSONSerialization.jsonObject(with:bytes,options:[.fragmentsAllowed]) else{return response("413 Payload Too Large")}
+                    return response("200 OK",["isSuccess":true,"errorMsg":"","data":json])
+                }
+                func originalError(_ reason:String)->Data{response("200 OK",["isSuccess":false,"errorMsg":reason,"data":NSNull()])}
                 switch route.path{
+                case "/getBookSources","/getRssSources":
+                    guard parameters.isEmpty else{return originalError("参数错误")}
+                    let kind:SourceKind=route.path=="/getBookSources" ? .book:.rss
+                    let values=snapshot.sharedSources.filter{$0.kind==kind}.map(\.fields)
+                    return values.isEmpty ? originalError("源列表为空或未授权"):original(values)
+                case "/getBookSource","/getRssSource":
+                    let kind:SourceKind=route.path=="/getBookSource" ? .book:.rss
+                    guard parameters.count==1,parameters.first?.name=="url",let url=parameters.first?.value,let source=snapshot.sharedSources.first(where:{$0.kind==kind && $0.url==url}) else{return originalError("未找到已授权源")}
+                    return original(source.fields)
+                case "/getBookshelf":
+                    guard parameters.isEmpty else{return originalError("参数错误")}
+                    return original(snapshot.sharedBooks.map(\.fields))
+                case "/getChapterList":
+                    guard parameters.count==1,parameters.first?.name=="url",let url=parameters.first?.value,snapshot.sharedBooks.contains(where:{$0.id==url}),let chapters=snapshot.sharedChapters[url] else{return originalError("未找到已授权书籍")}
+                    return original(chapters.map(\.fields))
+                case "/getBookContent":
+                    guard parameters.count==2,let url=parameters.first(where:{$0.name=="url"})?.value,let raw=parameters.first(where:{$0.name=="index"})?.value,let index=Int(raw),index>=0,snapshot.sharedBooks.contains(where:{$0.id==url}),snapshot.sharedChapters[url]?.contains(where:{$0.index==index})==true,let text=snapshot.sharedContent[url]?[index] else{return originalError("正文未缓存或未授权")}
+                    return original(text)
                 case "/bookSources/query","/rssSources/query":
                     guard parameters.isEmpty else{return response("400 Bad Request")}
                     let kind:SourceKind=route.path=="/bookSources/query" ? .book:.rss
