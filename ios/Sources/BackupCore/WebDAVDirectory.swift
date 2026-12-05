@@ -13,7 +13,7 @@ public struct WebDAVDirectory:Sendable{
     private let authorization:String?
     public init(address:String,username:String="",password:String="")throws{
         guard address.utf8.count<=8192,let url=URL(string:address),HTTPSOrigin(url) != nil,
-              url.path.hasSuffix("/"),url.query==nil,url.fragment==nil,
+              URLComponents(url:url,resolvingAgainstBaseURL:false)?.percentEncodedPath.hasSuffix("/")==true,url.query==nil,url.fragment==nil,
               !username.contains(":"),username.utf8.count<=1024,password.utf8.count<=4096,
               !username.contains("\r"),!username.contains("\n"),!password.contains("\r"),!password.contains("\n"),
               !username.isEmpty || password.isEmpty else{throw WebDAVError.invalid}

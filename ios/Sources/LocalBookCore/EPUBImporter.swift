@@ -159,20 +159,28 @@ public enum EPUBImporter{
             return item
         }
         guard !ordered.isEmpty,ordered.count<=2048 else{throw EPUBError.limit}
-        var labels:[String:String]=[:]
+        var labels:[String:String]=[:],anchors:[String:[String:String]]=[:]
+        func addLabel(_ href:String,base:String,title:String){
+            guard let path=try? EPUBArchive.resolve(href,relativeTo:base),!title.isEmpty else{return}
+            let label=String(title.prefix(200))
+            if labels[path]==nil{labels[path]=label}
+            if let fragment=href.split(separator:"#",maxSplits:1,omittingEmptySubsequences:false).dropFirst().first,
+               let key=String(fragment).removingPercentEncoding,!key.isEmpty,key.utf8.count<=256,anchors[path,default:[:]].count<256,anchors[path]?[key]==nil{
+                anchors[path,default:[:]][key]=label
+            }
+        }
         if let nav=items.values.first(where:{$0.properties.split(separator:" ").contains("nav")}),
            let bytes=try? zip.read(nav.path,limit:512*1024),let raw=String(data:bytes,encoding:.utf8),
            !raw.uppercased().contains("<!ENTITY"),!raw.uppercased().contains(" SYSTEM "),!raw.uppercased().contains(" PUBLIC "),
            let doc=try? Kanna.HTML(html:raw,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING])){
             for a in doc.css("nav a"){
-                if let href=a["href"],let path=try? EPUBArchive.resolve(href,relativeTo:nav.path),let title=a.text,!title.isEmpty,labels[path]==nil{labels[path]=String(title.prefix(200))}
+                if let href=a["href"],let title=a.text{addLabel(href,base:nav.path,title:title)}
             }
         }
         if let id=spine.attrs["toc"],let ncx=items[id],let root=try? XMLTree.parse(zip.read(ncx.path,limit:2*1024*1024)){
             for point in root.all("navPoint"){
                 if let href=point.children.first(where:{$0.name=="content"})?.attrs["src"],
-                   let path=try? EPUBArchive.resolve(href,relativeTo:ncx.path),
-                   let label=point.children.first(where:{$0.name=="navLabel"})?.text,!label.isEmpty,labels[path]==nil{labels[path]=String(label.prefix(200))}
+                   let label=point.children.first(where:{$0.name=="navLabel"})?.text{addLabel(href,base:ncx.path,title:label)}
             }
         }
         let hash=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined(),id="reader-local://epub/"+hash
@@ -201,13 +209,36 @@ public enum EPUBImporter{
             let doc=try Kanna.HTML(html:html,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
             let heading=doc.css("h1,h2,h3,title").first?.text
             let label=String((labels[item.path] ?? heading ?? "第 \(chapters.count+1) 章").prefix(200))
+            // Split only when distinct TOC anchors correspond to top-level body
+            // blocks and all body nodes can be serialized; retain leading content.
+            // Nested anchors remain in the original unsplit spine document.
+            var fragments:[(String,String)]=[(label,html)]
+            if let names=anchors[item.path],names.count>=2{
+                let nodes=Array(doc.xpath("//body/node()"))
+                let markers=nodes.enumerated().compactMap{index,node -> (Int,String)? in
+                    guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
+                    return (index,name)
+                }
+                if markers.count>=2,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
+                    var parts:[(String,String)]=[]
+                    for i in markers.indices{
+                        let start=i==0 ? 0:markers[i].0
+                        let end=i+1<markers.count ? markers[i+1].0:nodes.count
+                        let fragment="<html><body>"+nodes[start..<end].compactMap(\.toHTML).joined()+"</body></html>"
+                        parts.append((markers[i].1,fragment))
+                    }
+                    if parts.allSatisfy({$0.1.utf8.count<=512*1024}){fragments=parts}
+                }
+            }
+            for (label,fragment) in fragments{
+            let fragmentDoc=try Kanna.HTML(html:fragment,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
             var images:[String]=[]
-            for image in doc.css("img"){
+            for image in fragmentDoc.css("img"){
                 if let src=image["src"],let path=try? EPUBArchive.resolve(src,relativeTo:item.path){
                     if let key=asset(path),!images.contains(key){images.append(key)}
                 }else{skipped+=1}
             }
-            var text=try PlainChapterText.fromHTML(html)
+            var text=try PlainChapterText.fromHTML(fragment)
             if text.isEmpty {
                 guard !images.isEmpty else{continue}
                 text="（本章为插图，请打开章节图片。）"
@@ -220,6 +251,7 @@ public enum EPUBImporter{
                 let fields:[String:JSONValue]=["bookUrl":.string(id),"url":.string(url),"index":.integer(Int64(chapters.count)),
                     "title":.string(offset==0 ? label:"\(label)（续 \(offset)）"),"readerImageAssets":.array(images.map{.string($0)})]
                 chapters.append(ChapterRecord(fields:fields));bodies[url]=section.text
+            }
             }
         }
         guard !chapters.isEmpty else{throw EPUBError.invalid}

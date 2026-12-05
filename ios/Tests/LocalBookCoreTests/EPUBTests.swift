@@ -42,6 +42,17 @@ final class EPUBTests:XCTestCase{
         XCTAssertNotNil(value.book.localCoverAsset)
         XCTAssertEqual(value.assets.count,1)
     }
+    func testMultipleTopLevelTOCAnchors()throws{
+        var f=files()
+        f["OPS/nav.xhtml"]=Data(#"<html><body><nav><a href="Text/a.xhtml#one">第一节</a><a href="Text/a.xhtml#two">第二节</a></nav></body></html>"#.utf8)
+        f["OPS/Text/a.xhtml"]=Data(#"<html><body><p id="one">甲</p><p id="two">乙</p><img src="../Images/cover.png"/></body></html>"#.utf8)
+        let value=try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file")
+        XCTAssertEqual(value.chapters.map(\.title),["第一节","第二节"])
+        XCTAssertEqual(value.bodies[value.chapters[0].url],"甲")
+        XCTAssertEqual(value.bodies[value.chapters[1].url],"乙")
+        XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
+        XCTAssertEqual(value.chapters[1].localImageAssets.count,1)
+    }
     func testEPUB2NCX()throws{
         let value=try EPUBImporter.prepare(data:archive(files(epub3:false)),fallbackTitle:"file")
         XCTAssertEqual(value.chapters.map(\.title),["目录名称"])

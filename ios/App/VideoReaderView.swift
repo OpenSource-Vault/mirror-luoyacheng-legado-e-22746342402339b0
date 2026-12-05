@@ -57,7 +57,7 @@ import VideoCore
                 TimedTextPanel(time:seconds,track:$comments,formats:[.json])
                 chapterControls
                 Text(message).font(.caption)
-                Text("同源完整 MP4/MOV，最多 24 MiB；字幕与定时评论仅本次会话，不联网，不支持直播、HLS 或付费内容。").font(.caption).foregroundStyle(.secondary)
+                Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，不支持直播、HLS 或付费内容。").font(.caption).foregroundStyle(.secondary)
             }.padding()
         }.navigationTitle("视频")
         .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
@@ -117,7 +117,14 @@ import VideoCore
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
-                let bytes=try await VideoLoader(transport:transport).load(plan)
+                let loaded=try await VideoLoader(transport:transport).loadWithTrack(plan)
+                let bytes=loaded.data
+                if let track=loaded.track{
+                    let data=Data(track.utf8)
+                    if let parsed=try? TimedText(data:data,format:.json){comments=parsed}
+                    else if let parsed=try? TimedText(data:data,format:.vtt){captions=parsed}
+                    else if let parsed=try? TimedText(data:data,format:.srt){captions=parsed}
+                }
                 try Task.checkCancellation()
                 let url=FileManager.default.temporaryDirectory.appendingPathComponent("reader-video-"+UUID().uuidString+".mp4")
                 temporary=url;try bytes.write(to:url,options:.atomic)

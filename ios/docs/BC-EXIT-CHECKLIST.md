@@ -47,3 +47,6 @@ CI #67（b89923b，47492384582）确认 Swift tests、XcodeGen、模拟器及 AR
 
 
 CI #69（f85d6fd，47496479800）确认 238/238 tests、XcodeGen、模拟器和 ARM64 编译全部通过。补正文真实请求地址与缓存键隔离回归、书架分卷标题不可当作正文打开。按用户最新指令启动 D 开发，属于开发顺序调整，不等于 B/C 验收或系统差异豁免；B/C 未关闭项作为跨阶段阻塞清单继续维护，完整发行前仍需全部验收。D04 新增受限 RSS/Atom 分页（标准 next 链接及静态 ruleNextPage、同源 HTTPS、最多4页/200篇、循环/跨域拒绝、失败不覆盖旧缓存），新增分页和预算测试。新提交待阶段 CI，不发行。
+
+
+CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化 invalid）；Foundation URL.path 可能去掉末尾斜杠，改用 URLComponents.percentEncodedPath 判断。B03 对照 JsExtensions.kt 加入本地 hex ZIP getZipByteArrayContent（只读单条、CRC、64KiB、拒绝路径穿越；网络 ZIP/RAR/7z 仍待）。C05 EPUB2/3 目录多锚点映射，支持同一 spine 文档顶层锚点分章节，分配各段图片，保留前置文本；嵌套锚点与完整样式仍待。D02/D03 对照 BookContent.kt，支持静态 subContent 内联歌词/弹幕或同源 HTTPS 文本副文，256KiB；失败不阻断音视频，取消停止；音频 LRC、视频已有 JSON/VTT/SRT 格式，未兼容所有弹幕协议。新增回归测试，本批统一 CI，F 仍锁定。保留全部 B/C/D/E 真实差分与设备验收。

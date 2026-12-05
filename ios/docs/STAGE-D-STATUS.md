@@ -30,3 +30,6 @@ CI #73（859723e，47503838488）完整通过。D04 新增明确授权的响应�
 
 
 E02 本机 loopback 127.0.0.1:18765 只读 HTTP/JSON-RPC MCP（临时随机 Bearer、限制4连接/16KiB/5秒、拒绝 Origin，离开页面/后台关闭，仅聚合计数，未验真机客户端）；E03 URL Scheme 白名单四栏导航与打开书架 AppIntent；E04 AES-256-GCM 加密备份（600000轮 PBKDF2-HMAC-SHA256、随机盐/nonce、密码不保存、完整性检查、WebDAV 密文回读）及测试；E05 自动任务总暂停、兼容页说明；D01 手工授权匿名图片 CDN、3072像素缩略图、无跨域凭据、保留大小限制。CI #74 已通过；#75 单测通过、构建尚待最终；本批统一 CI。未实现 HLS/流媒体、后台系统调度、完整原版 Web/MCP 与 ReaderProvider、全量迁移/设置同步及真机；不得标记全量完成。
+
+
+CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化 invalid）；Foundation URL.path 可能去掉末尾斜杠，改用 URLComponents.percentEncodedPath 判断。B03 对照 JsExtensions.kt 加入本地 hex ZIP getZipByteArrayContent（只读单条、CRC、64KiB、拒绝路径穿越；网络 ZIP/RAR/7z 仍待）。C05 EPUB2/3 目录多锚点映射，支持同一 spine 文档顶层锚点分章节，分配各段图片，保留前置文本；嵌套锚点与完整样式仍待。D02/D03 对照 BookContent.kt，支持静态 subContent 内联歌词/弹幕或同源 HTTPS 文本副文，256KiB；失败不阻断音视频，取消停止；音频 LRC、视频已有 JSON/VTT/SRT 格式，未兼容所有弹幕协议。新增回归测试，本批统一 CI，F 仍锁定。保留全部 B/C/D/E 真实差分与设备验收。

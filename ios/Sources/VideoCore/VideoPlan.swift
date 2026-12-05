@@ -12,6 +12,7 @@ public struct VideoPlan:Sendable{
     public let permission:SearchPermission
     public let request:SourceRequest
     private let rule:String?
+    private let subRule:String?
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission)throws{
         guard source.kind == .book,source.enabled,source.bookType == .video,book.isVideo,
               source.url==book.origin,chapter.bookURL==book.id,
@@ -19,15 +20,16 @@ public struct VideoPlan:Sendable{
               let url=URL(string:chapter.requestURL) else{throw SearchFailure.unsupported}
         let rules:[String:JSONValue]
         if case .object(let fields)=source.fields["ruleContent"]{rules=fields}else{rules=[:]}
-        for key in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs","subContent"]{
+        for key in ["nextContentUrl","webJs","sourceRegex","replaceRegex","imageDecode","payAction","callBackJs"]{
             if let value=rules[key],value != .null,value != .string(""){throw SearchFailure.unsupported}
         }
         let content=rules["content"]?.string ?? ""
         if content.isEmpty{rule=nil}else{try OnlineSelector.validate(content,list:false);rule=content}
+        if let raw=rules["subContent"]?.string,!raw.isEmpty{try OnlineSelector.validate(raw,list:false);subRule=raw}else{subRule=nil}
         self.source=source;self.permission=permission
         request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
     }
-    public var needsManifest:Bool{rule != nil}
+    public var needsManifest:Bool{rule != nil || subRule != nil}
     public func videoRequest(_ response:SourceResponse?=nil)throws->SourceRequest{
         guard let rule else{return request}
         guard let response,permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
@@ -37,6 +39,24 @@ public struct VideoPlan:Sendable{
         guard values.count==1,let value=values.first,value.utf8.count<=8192,!value.contains("\n"),
               let url=URL(string:value,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
         return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+    }
+    public func subContent(_ response:SourceResponse?,using transport:any BookPageTransport)async throws->String?{
+        guard let subRule else{return nil}
+        guard let response,permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
+        let raw=try response.text()
+        guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
+        let result=try RuleEngine().strings(subRule,in:raw).joined(separator:"\n").trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !result.isEmpty else{return nil}
+        if result.lowercased().hasPrefix("http://") || result.lowercased().hasPrefix("https://"){
+            guard result.utf8.count<=8192,!result.contains("\n"),let url=URL(string:result),permission.origin.allows(url) else{throw SearchFailure.permission}
+            let request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+            let side=try await transport.fetchPage(request,source:source,permission:permission)
+            guard permission.origin.allows(side.url),(200..<300).contains(side.status),side.data.count<=256*1024 else{throw SearchFailure.invalidResponse}
+            let text=try side.text();guard text.utf8.count<=256*1024 else{throw SearchFailure.limit}
+            return text
+        }
+        guard result.utf8.count<=256*1024 else{throw SearchFailure.limit}
+        return result
     }
     public func videoData(_ response:SourceResponse)throws->Data{
         let mime=response.contentType?.split(separator:";").first?.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() ?? ""
@@ -50,12 +70,17 @@ public struct VideoPlan:Sendable{
 public struct VideoLoader:Sendable{
     let transport:any BookPageTransport & VideoFileTransport
     public init(transport:any BookPageTransport & VideoFileTransport){self.transport=transport}
-    public func load(_ plan:VideoPlan)async throws->Data{
+    public func load(_ plan:VideoPlan)async throws->Data{try await loadWithTrack(plan).data}
+    public func loadWithTrack(_ plan:VideoPlan)async throws->(data:Data,track:String?){
         let response=plan.needsManifest ? try await transport.fetchPage(plan.request,source:plan.source,permission:plan.permission):nil
         try Task.checkCancellation()
         let data=try await transport.fetchVideo(plan.videoRequest(response),source:plan.source,permission:plan.permission)
         try Task.checkCancellation()
-        return try plan.videoData(data)
+        let bytes=try plan.videoData(data)
+        let track:String?
+        do{track=try await plan.subContent(response,using:transport)}catch is CancellationError{throw CancellationError()}catch{track=nil}
+        try Task.checkCancellation()
+        return (bytes,track)
     }
 }
 /// Conservative ISO BMFF subset: require embedded media, reject reference movies,

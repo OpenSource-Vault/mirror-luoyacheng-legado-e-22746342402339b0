@@ -2,6 +2,7 @@
 import Foundation
 import CoreFoundation
 import CryptoKit
+import ZIPFoundation
 
 public enum JavaUtilityError: Error { case invalidInput, unsupportedEncoding, unsupportedFlags, limitExceeded, unknownMethod }
 
@@ -75,6 +76,31 @@ public enum JavaUtilities {
             result.append(a*16+b)
         }
         return result
+    }
+    /// Upstream getZipByteArrayContent supports a hex-encoded archive or a URL.
+    /// This pure helper implements the local hex case without extracting files.
+    public static func zipContent(_ hex:String,path:String)throws->Data{
+        guard !path.isEmpty,path.utf8.count<=2048,!path.hasPrefix("/"),!path.contains("\\"),!path.contains(":"),
+              !path.contains("\0"),path.split(separator:"/",omittingEmptySubsequences:false).allSatisfy({!$0.isEmpty && $0 != "." && $0 != ".."}) else{throw JavaUtilityError.invalidInput}
+        let raw=try unhex(hex)
+        let archive=try Archive(data:raw,accessMode:.read)
+        var match:Entry?,count=0
+        for entry in archive{
+            count+=1;guard count<=1024 else{throw JavaUtilityError.limitExceeded}
+            if entry.path==path{
+                guard match==nil,entry.type == .file,entry.uncompressedSize<=UInt64(64*1024) else{throw JavaUtilityError.invalidInput}
+                match=entry
+            }
+        }
+        guard let match else{throw JavaUtilityError.invalidInput}
+        var data=Data()
+        let crc=try archive.extract(match){chunk in
+            try Task.checkCancellation()
+            guard chunk.count<=64*1024-data.count else{throw JavaUtilityError.limitExceeded}
+            data.append(chunk)
+        }
+        guard crc==match.checksum,data.count==Int(match.uncompressedSize) else{throw JavaUtilityError.invalidInput}
+        return data
     }
     public static func formEncode(_ text: String, charset: String = "UTF-8") throws -> String {
         let data = try bytes(text,charset:charset)

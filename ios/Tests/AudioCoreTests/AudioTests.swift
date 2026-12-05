@@ -7,11 +7,24 @@ import NetworkCore
 import BookSearchCore
 
 final class AudioTests:XCTestCase{
-    private func plan(rule:String="$.audio",paid:Bool=false)throws->AudioPlan{
-        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":1,"ruleContent":["content":rule]]))[0]
+    private func plan(rule:String="$.audio",paid:Bool=false,sub:String?=nil)throws->AudioPlan{
+        var rules=["content":rule];if let sub{rules["subContent"]=sub}
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":1,"ruleContent":rules]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(1)])
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"isPay":.bool(paid)])
         return try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))))
+    }
+    func testAudioSubContent()async throws{
+        let plan=try plan(sub:"$.lyrics")
+        let response=SourceResponse(data:Data(#"{"audio":"/track.mp3","lyrics":"[00:01.00]一"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let transport=LyricFixture()
+        let lyrics=try await plan.subContent(response,using:transport)
+        XCTAssertEqual(lyrics,"[00:01.00]一")
+        let remote=SourceResponse(data:Data(#"{"lyrics":"https://example.test/lyrics"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let text=try await plan.subContent(remote,using:transport)
+        XCTAssertEqual(text,"[00:02.00]二")
+        let bad=SourceResponse(data:Data(#"{"lyrics":"https://other.test/lyrics"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        do{_ = try await plan.subContent(bad,using:transport);XCTFail("unapproved origin")}catch{}
     }
     func testStaticAndDirect()throws{
         let plan=try plan()
@@ -69,5 +82,12 @@ final class AudioTests:XCTestCase{
         let detail=try BookDetailPlan(source:source,hit:hit,permission:permission)
         let book=try detail.parseInfo(SourceResponse(data:Data(#"{"name":"听书","toc":"/toc"}"#.utf8),url:detail.request.url,status:200,contentType:"application/json",charset:nil))
         XCTAssertTrue(book.isAudio);XCTAssertFalse(book.isTextBook)
+    }
+}
+
+private struct LyricFixture:BookPageTransport{
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        guard permission.allows(request),request.url.path=="/lyrics" else{throw SearchFailure.permission}
+        return SourceResponse(data:Data("[00:02.00]二".utf8),url:request.url,status:200,contentType:"text/plain; charset=utf-8",charset:nil)
     }
 }

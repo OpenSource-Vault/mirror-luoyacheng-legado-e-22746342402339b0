@@ -129,3 +129,6 @@ E02 本机 loopback 127.0.0.1:18765 只读 HTTP/JSON-RPC MCP（临时随机 Bear
 
 
 CI #75/#76 已完整成功（模拟器与 ARM64）。本轮 E01 共享前台/后台任务执行器，加入 SwiftUI BGAppRefreshTask、系统授权开关（默认关闭）、最近到期计算和前后台互斥、每次后台最多1项；iOS 调度非精确闹钟，仍须真机。E04 WebDAV PROPFIND Depth:1 目录备份列表（同源直接子文件，拒绝跨域、XML DTD、非备份后缀，选择后手动下载预览）。对照上游 AutoTaskSchedulePolicy.kt、AppWebDav.kt、ReaderProviderRoutes.kt、McpToolServer.kt：原版 Cron、脚本任务、按书同步、远程书籍、Web/MCP 写操作与调试、ReaderProvider 16 条路径尚未全等效。B/C/D/E 所有未验收项继续阻塞 F，用户明确要求等效验收后再进 F。此批统一 CI，不发行。
+
+
+CI #77 失败于 BackupTests.testDAVDirectoryListing（WebDAVDirectory 初始化 invalid）；Foundation URL.path 可能去掉末尾斜杠，改用 URLComponents.percentEncodedPath 判断。B03 对照 JsExtensions.kt 加入本地 hex ZIP getZipByteArrayContent（只读单条、CRC、64KiB、拒绝路径穿越；网络 ZIP/RAR/7z 仍待）。C05 EPUB2/3 目录多锚点映射，支持同一 spine 文档顶层锚点分章节，分配各段图片，保留前置文本；嵌套锚点与完整样式仍待。D02/D03 对照 BookContent.kt，支持静态 subContent 内联歌词/弹幕或同源 HTTPS 文本副文，256KiB；失败不阻断音视频，取消停止；音频 LRC、视频已有 JSON/VTT/SRT 格式，未兼容所有弹幕协议。新增回归测试，本批统一 CI，F 仍锁定。保留全部 B/C/D/E 真实差分与设备验收。

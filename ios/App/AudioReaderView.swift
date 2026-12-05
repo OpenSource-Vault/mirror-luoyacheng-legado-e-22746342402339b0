@@ -202,7 +202,9 @@ import VideoCore
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
-                let data=try await AudioLoader(transport:transport).load(plan)
+                let loaded=try await AudioLoader(transport:transport).loadWithTrack(plan)
+                let data=loaded.data
+                if let track=loaded.track{lyrics=try? TimedText(data:Data(track.utf8),format:.lrc)}
                 try Task.checkCancellation()
                 let hash=AudioPlan.digest(data)
                 try player.prepare(data,offset:priorDigest==hash ? prior:0)

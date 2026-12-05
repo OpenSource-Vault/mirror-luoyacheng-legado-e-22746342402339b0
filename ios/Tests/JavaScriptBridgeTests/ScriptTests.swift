@@ -3,6 +3,7 @@ import Foundation
 import JavaScriptRuntime
 import JavaScriptBridge
 import JavaCompat
+import ZIPFoundation
 import SigmaCore
 
 final class ScriptTests:XCTestCase {
@@ -34,6 +35,18 @@ final class ScriptTests:XCTestCase {
         let runtime=ScriptRuntime()
         let value=try await runtime.evaluate(#"[java.base64Decode(java.base64Encode("中文")),java.hexEncodeToString("abc"),java.encodeURI("a &中"),java.bytesToStr(java.strToBytes("阅读"))]"#,utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array([.string("中文"),.string("616263"),.string("a+%26%E4%B8%AD"),.string("阅读")]))
+    }
+    func testLocalZIPBridge()async throws{
+        let archive=try Archive(accessMode:.create),data=Data("abc".utf8)
+        try archive.addEntry(with:"dir/a.txt",type:.file,uncompressedSize:Int64(data.count),compressionMethod:.none){position,size in
+            let start=Int(position);return data.subdata(in:start..<min(start+size,data.count))
+        }
+        let hex=JavaUtilities.hex(try XCTUnwrap(archive.data))
+        XCTAssertEqual(try JavaUtilities.zipContent(hex,path:"dir/a.txt"),data)
+        XCTAssertThrowsError(try JavaUtilities.zipContent(hex,path:"../a.txt"))
+        XCTAssertThrowsError(try JavaUtilities.zipContent(hex,path:"missing"))
+        let result=try await ScriptRuntime().evaluate("java.bytesToStr(java.getZipByteArrayContent('"+hex+"','dir/a.txt'))",utilities:JavaUtilityBridge())
+        XCTAssertEqual(result,.string("abc"))
     }
     func testChapterNumberContract()async throws{
         let result=try await ScriptRuntime().evaluate(#"['前言','第１２章 标题','第十二章 标题','第一千零二十五章','第一千二章','第一零二五章','第未知章','第一章 第二章',null].map(x=>java.toNumChapter(x))"#,utilities:JavaUtilityBridge())
