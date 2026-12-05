@@ -26,3 +26,5 @@
 优先顺序：先恢复同一提交的 CI → 真实书源与规则对照（P0）→ 原版 Web、RSS/主题/备份剩余实现 → 全量页面/交互及真机验收 → 再决定正式发行。详见 CCSSNE-PARITY-ACCEPTANCE.md。此表是当前已知阻塞，不是已经完成全量盘点后的穷尽清单。
 
 B10 更新：47540530229 已完成但失败，第二十三批字符串分隔符错误已解决；真实失败项为 `AdvancedRuleTests.testBoundedCSSAttributePredicates`，返回 [] 而非 /42。第二十五批将允许的 CSS 属性选择统一为受限 XPath 编译与执行，验证/执行共享语法，保留原网络安全边界。新增属性存在、等值、子节点、legacy 索引及拒绝非法语法回归；必须等待同一提交 CI，不能将修复提交视为通过。
+
+B01/B02 契约盘点第一版：见 [CCSSNE-BRIDGE-CONTRACTS.md](CCSSNE-BRIDGE-CONTRACTS.md)。按固定上游三个 Kotlin 文件逐方法索引、三处显式 iOS 桥接同名匹配和现有测试入口；同名不是等效，未匹配不是确定缺失。待 B10 通过后按重载和真实双端输出逐项推进，不扩大网络授权。
