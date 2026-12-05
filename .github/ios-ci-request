@@ -1,2 +1,2 @@
 E
-E1 candidate: require real book/login transport leases, generation-scoped shared quota, reader/media and revocation observers, no E2E, no release.
+E1 validation: correct registry fixture, migrate RSS and explicit host downloads, revoke disabled/deleted sources. Infrastructure only; no E2E; no release.

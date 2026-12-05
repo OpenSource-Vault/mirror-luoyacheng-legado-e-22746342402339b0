@@ -95,7 +95,9 @@ import NetworkCore
         let request=try importRequest(raw)
         guard let origin=HTTPSOrigin(request.url),limit>0 else{throw NetworkError.invalidURL}
         let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:limit,loginOrigin:origin)
-        let response=try await client.perform(request)
+        let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+        let lease=try grants.grant(sourceKey:"import:"+UUID().uuidString,origin:origin,expiresAt:Date().addingTimeInterval(120))
+        let response=try await client.performAuthorized(request,authorization:lease)
         guard origin.allows(response.url) else{throw NetworkError.invalidURL}
         return response.data
     }

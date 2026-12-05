@@ -17,7 +17,28 @@ private actor FeedPagingFixture:BookPageTransport{
     }
     func visited()->[String]{paths}
 }
+private actor RevokingFeedFixture:BookPageTransport{
+    let store:SourceAuthorizationStore
+    var count=0
+    init(_ store:SourceAuthorizationStore){self.store=store}
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        guard permission.authorization != nil,permission.allows(request) else{throw SearchFailure.permission}
+        count+=1
+        try store.revoke(sourceKey:source.id)
+        return SourceResponse(data:Data("<feed><link rel='next' href='/two'/><entry><id>1</id><title>one</title></entry></feed>".utf8),url:request.url,status:200,contentType:"application/xml",charset:nil)
+    }
+    func visits()->Int{count}
+}
 final class FeedTests:XCTestCase{
+    func testRevokedFeedResponseNeverReturnsArticlesOrNextPage()async throws{
+        let source=try source(),store=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let lease=try store.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let plan=try FeedPlan(source:source,authorization:lease),fixture=RevokingFeedFixture(store)
+        do{_=try await plan.load(using:fixture);XCTFail("revoked response must be discarded")}catch SearchFailure.permission{}
+        let count=await fixture.visits()
+        XCTAssertEqual(count,1)
+    }
     private func source(_ raw:String = #"{"sourceUrl":"https://example.test/feed.xml","sourceName":"订阅"}"#)throws->SourceDocument{try SourceCodec.decode(Data(raw.utf8))[0]}
     private func parse(_ plan:FeedPlan,_ text:String)throws->[FeedArticle]{
         try plan.parse(SourceResponse(data:Data(text.utf8),url:plan.request.url,status:200,contentType:"application/xml",charset:nil))

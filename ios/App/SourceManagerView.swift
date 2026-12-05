@@ -332,7 +332,10 @@ struct SourceJSONFile:FileDocument {
         .confirmationDialog("删除所选来源？",isPresented:$deleteConfirmation,titleVisibility:.visible) {
             Button("删除 \(selection.count) 条",role:.destructive){
                 let ids=selection
-                perform { records=try await repository.delete(ids:ids);selection.removeAll() }
+                perform {
+                    for id in ids{try loginRegistry.authorizationStore.revoke(sourceKey:id)}
+                    records=try await repository.delete(ids:ids);selection.removeAll()
+                }
             }
         } message:{Text(kind == .rss ? "删除订阅源将同时永久删除该源已保存的文章、已读记录与收藏，保留 Keychain 登录会话。":"删除定义及脚本变量，不删除书架书籍或 Keychain 登录会话。需要清除登录时，请先在来源详情中退出本地会话。")}
         .alert(groupAdd ? "添加分组":"移除分组",isPresented:$groupDialog) {
@@ -363,7 +366,10 @@ struct SourceJSONFile:FileDocument {
             }.buttonStyle(.borderless).accessibilityLabel("选择 "+source.name)
             Text(source.name).font(.system(size:16)).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                 .contentShape(Rectangle()).onTapGesture{selecting=true;if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}}
-            Toggle("",isOn:Binding(get:{source.enabled},set:{value in perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))}}))
+            Toggle("",isOn:Binding(get:{source.enabled},set:{value in perform{
+                if !value{try loginRegistry.authorizationStore.revoke(sourceKey:source.id)}
+                records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))
+            }}))
                 .labelsHidden().fixedSize().accessibilityLabel("启用 "+source.name)
             Button{structuredEditor=EditorTarget(original:source)}label:{Image(systemName:"pencil").frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
             Menu{
@@ -409,7 +415,10 @@ struct SourceJSONFile:FileDocument {
     }
     private func patch(_ value:SourceMetadataPatch) {
         let ids=selection
-        perform{records=try await repository.patch(ids:ids,patch:value)}
+        perform{
+            if value.enabled == false{for id in ids{try loginRegistry.authorizationStore.revoke(sourceKey:id)}}
+            records=try await repository.patch(ids:ids,patch:value)
+        }
     }
     private func perform(_ action:@escaping @MainActor () async throws->Void) {
         guard !busy else{return};busy=true
@@ -468,6 +477,10 @@ struct SourceJSONFile:FileDocument {
                         if source.enabled,LoginFormContract.supportsScriptLogin(source),let policy=try? LoginPolicy.session(for:source){NavigationLink("脚本登录（同源 Cookie）"){ScriptLoginView(source:source,policy:policy,registry:loginRegistry)}}
                         if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
                         if source.enabled,let policy=try? LoginPolicy.session(for:source){NavigationLink("手动认证令牌"){ManualSourceCredentialView(policy:policy,registry:loginRegistry)}}
+                        Button("撤销当前联网授权",role:.destructive){
+                            do{try loginRegistry.authorizationStore.revoke(sourceKey:sourceID)}
+                            catch{self.error="授权撤销失败"}
+                        }
                         Text("启用仅表示本地管理状态，不会自动访问网站或执行脚本。").font(.footnote)
                     }
                 }.disabled(busy)
@@ -483,7 +496,10 @@ struct SourceJSONFile:FileDocument {
         guard !busy else{return};busy=true
         Task { @MainActor in
             defer{busy=false}
-            do{records=try await repository.patch(ids:[sourceID],patch:value)}catch{self.error=error.localizedDescription}
+            do{
+                if value.enabled == false{try loginRegistry.authorizationStore.revoke(sourceKey:sourceID)}
+                records=try await repository.patch(ids:[sourceID],patch:value)
+            }catch{self.error=error.localizedDescription}
         }
     }
 }

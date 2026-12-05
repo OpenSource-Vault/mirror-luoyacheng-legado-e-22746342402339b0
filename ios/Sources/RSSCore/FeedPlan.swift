@@ -17,9 +17,9 @@ public struct FeedPlan:Sendable{
     public let request:SourceRequest
     private let rules:[String:String]
     public let categoryID:String?
-    public init(source:SourceDocument,allowScript:Bool=false,category:OriginalFeedCategory?=nil)throws{
+    public init(source:SourceDocument,allowScript:Bool=false,category:OriginalFeedCategory?=nil,authorization:SourceAuthorizationLease?=nil)throws{
         guard source.kind == .rss,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
-        let grant=SearchPermission(sourceID:source.id,origin:origin).grantingScript(allowScript)
+        let grant=SearchPermission(sourceID:source.id,origin:origin,authorization:authorization).grantingScript(allowScript)
         if let header=source.fields["header"]?.string,OnlineRuleSession.isScript(header){throw SearchFailure.unsupported}
         // Only response-local script rules; no injected scripts or login.
         for name in ["loginUrl","loginCheckJs","injectJs","preloadJs","startHtml","startJs","shouldOverrideUrlLoading"]{
@@ -156,10 +156,12 @@ public struct FeedPlan:Sendable{
         var current=request,visited=Set<URL>(),seen=Set<String>(),result:[FeedArticle]=[]
         for page in 1...4{
             try Task.checkCancellation()
+            guard permission.allows(current) else{throw SearchFailure.permission}
             let key=canonical(current.url)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
             let response=try await transport.fetchPage(current,source:source,permission:permission)
             try Task.checkCancellation()
+            guard permission.allows(current) else{throw SearchFailure.permission}
             let actual=canonical(response.url)
             if actual != key,!visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
             let parsed:(articles:[FeedArticle],next:String?)
@@ -168,6 +170,7 @@ public struct FeedPlan:Sendable{
                 guard result.count<200 else{throw SearchFailure.limit}
                 result.append(article)
             }
+            guard permission.allows(current) else{throw SearchFailure.permission}
             guard let raw=parsed.next,!raw.isEmpty else{return result}
             guard raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:response.url)?.absoluteURL,
                   permission.origin.allows(url) else{throw SearchFailure.permission}

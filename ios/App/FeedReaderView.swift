@@ -5,6 +5,7 @@ import StorageCore
 import BookSearchCore
 import WebLoginCore
 import RSSCore
+import NetworkCore
 
 @MainActor struct FeedReaderView:View{
     @Binding var sources:[SourceDocument]
@@ -221,9 +222,12 @@ import RSSCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let plan=try FeedPlan(source:source,allowScript:allowScript,category:selectedCategory)
+                guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                let plan=try FeedPlan(source:source,allowScript:allowScript,category:selectedCategory,authorization:lease)
                 let values=try await plan.load(using:transport)
                 try Task.checkCancellation()
+                guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                 try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
                 await reload();message="已刷新 \(values.count) 篇"
             }catch is CancellationError{message="已取消"}catch{message="刷新失败：订阅格式、静态规则或网络不支持"}
@@ -235,12 +239,19 @@ import RSSCore
         work=Task{@MainActor in
             defer{work=nil}
             var success=0,failed=0
+            let leases=Dictionary(uniqueKeysWithValues:selected.compactMap{source -> (String,SourceAuthorizationLease)? in
+                guard let url=URL(string:source.url),let origin=HTTPSOrigin(url),
+                      let lease=try? transport.authorize(sourceID:source.id,origin:origin,purpose:.detail) else{return nil}
+                return (source.id,lease)
+            })
             for source in selected{
                 do{
                     try Task.checkCancellation()
-                    let plan=try FeedPlan(source:source)
+                    guard let lease=leases[source.id],lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                    let plan=try FeedPlan(source:source,authorization:lease)
                     let values=try await plan.load(using:transport)
                     try Task.checkCancellation()
+                    guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                     try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
                     success+=1
                 }catch is CancellationError{break}catch{failed+=1}
@@ -303,8 +314,12 @@ import RSSCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let body=try await OriginalFeedContentPlan(source:source,article:article,allowScript:allowScript).load(using:transport)
-                try Task.checkCancellation();article=try await repository.saveFeedBody(expected:source,id:article.id,link:article.link,body:body);message="正文已更新"
+                guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+                let body=try await OriginalFeedContentPlan(source:source,article:article,allowScript:allowScript,authorization:lease).load(using:transport)
+                try Task.checkCancellation()
+                guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                article=try await repository.saveFeedBody(expected:source,id:article.id,link:article.link,body:body);message="正文已更新"
             }catch is CancellationError{}catch{message=error.localizedDescription}
         }
     }

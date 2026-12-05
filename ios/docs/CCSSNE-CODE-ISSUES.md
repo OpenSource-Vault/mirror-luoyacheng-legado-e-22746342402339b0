@@ -86,3 +86,11 @@ CI #97（9e67e13）已全绿。新回归：StageBTests.testDerivedAuthorizationA
 - 新增 testGenerationInvalidationPublishedAndLateSubscriptionRejected，扩展 testRevokedLoginLeaseRejectsCookiesAndRequests 验证不发新请求也清除 vault；修正 testRealTransportRejectsNilForeignExpiredAndRevokedLease 使用同一 store 可推进时钟，真实过期与撤销、外部 store、错误源分别验证。候选未执行。CI #100 已全绿，#99 UI 编译修复得到确认；本轮仅基础设施，无 E2E。
 
 候选验证策略：专用 legado-E-iOS-e1-validation 分支仅阶段 E，禁止 F 和发行；保持已验证 b6451c8 开发基线，先执行候选单测、模拟器及 ARM64 构建。验证分支新增的 CI 入口不降低正式发布门禁。
+
+## C27–C29：候选 CI 修复及 RSS/用户操作迁移
+
+- #101 328项测试，327通过，1失败：StageBTests.testAuthenticatedTransportRequiresRegistry 原来不带租约，因此先被新入口拒绝为 authorizationDenied，未到 registry 检查。修复用同一 transport 明确签发 login lease 后验证缺失 registry 的旧断言，不放宽生产门禁。
+- C27 FeedPlan/OriginalFeedContentPlan 及 FeedReaderView 单源、批量、正文刷新传递确认租约，响应、解析、保存前复查。新增 FeedTests.testRevokedFeedResponseNeverReturnsArticlesOrNextPage。缓存解析仍允许 nil，真实 transport 拒绝 nil。
+- C28 用户直接确认的朗读、网络导入、订阅读取、远程文件、书架 JSON 下载使用各自短时本地授权与 performAuthorized；这些非书源操作不共享书源代际，规则任务自动执行仍未迁移，禁止宣称全部出口无旁路。
+- C29 来源管理页禁用/删除前撤销源级代际，详情新增撤销操作，RSS 禁用/删除同样撤销。现有持久 Cookie 的文字提示需要与清理语义继续核对；源编辑/导入覆盖的自动撤销与持久凭据代际未关闭。
+- 候选待 CI #102（编号以实际运行结果为准）。E1 未关闭，E2 未开始，真实源 E2E 未执行。仅基础设施，无 E2E。

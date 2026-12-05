@@ -34,7 +34,10 @@ import WebLoginCore
                     }.buttonStyle(.plain).contextMenu{
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         Button("编辑"){editing=source}
-                        Button("禁用源"){change{try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:false))}}
+                        Button("禁用源"){change{
+                            try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
+                            return try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:false))
+                        }}
                         Button("删除",role:.destructive){deleting=source}
                     }
                 }
@@ -50,7 +53,10 @@ import WebLoginCore
             ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}label:{Image(systemName:"gearshape")}}
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
-        .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}}message:{Text("同时删除该源缓存和收藏："+(deleting?.name ?? ""))}
+        .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{
+            try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
+            return try await repository.delete(ids:[source.id])
+        };deleting=nil}}}message:{Text("同时删除该源缓存和收藏："+(deleting?.name ?? ""))}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{sources=try await action()}catch{self.error=error.localizedDescription}}}

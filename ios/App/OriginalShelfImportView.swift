@@ -68,7 +68,10 @@ private actor ShelfHitCollector{
         guard work==nil,let url=URL(string:raw),let origin=HTTPSOrigin(url) else{status="请输入 HTTPS 地址或 JSON";return}
         work=Task{@MainActor in
             defer{work=nil}
-            do{let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:4*1024*1024,loginOrigin:origin).perform(SourceRequest(url:url))
+            do{
+                let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+                let lease=try grants.grant(sourceKey:"shelf-import:"+UUID().uuidString,origin:origin,expiresAt:Date().addingTimeInterval(120))
+                let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:4*1024*1024,loginOrigin:origin).performAuthorized(SourceRequest(url:url),authorization:lease)
                 try Task.checkCancellation();try prepare(response.data)
             }catch is CancellationError{}catch{status=error.localizedDescription}
         }

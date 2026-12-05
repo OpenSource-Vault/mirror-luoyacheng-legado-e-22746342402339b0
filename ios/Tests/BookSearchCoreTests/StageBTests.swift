@@ -354,8 +354,10 @@ final class StageBTests:XCTestCase{
     func testAuthenticatedTransportRequiresRegistry()async throws{
         let source=try self.source()
         let grant=try permission(source)
-        let plan=try SearchPlan(source:source,keyword:"x",permission:SearchPermission(sourceID:source.id,origin:grant.origin,allowLogin:true))
-        do{_ = try await AnonymousSearchTransport().fetch(plan);XCTFail("missing registry must not send request")}
+        let transport=AnonymousSearchTransport()
+        let lease=try transport.authorize(sourceID:source.id,origin:grant.origin,allowLogin:true)
+        let plan=try SearchPlan(source:source,keyword:"x",permission:SearchPermission(sourceID:source.id,origin:grant.origin,allowLogin:true,authorization:lease))
+        do{_ = try await transport.fetch(plan);XCTFail("missing registry must not send request")}
         catch let failure as SearchFailure{XCTAssertEqual(failure.errorDescription,SearchFailure.permission.errorDescription)}
     }
     func testScriptSearchDetailAndTOC()async throws{
