@@ -48,3 +48,5 @@ CI 47477066007（0a2579a）集成成功。631ef75 的字体/书签/自动更新 
 C02：对照固定上游 BookContent.kt，新增有界纯 ##pattern##replacement 全文替换（单页或合并后一次执行，拒绝非有界表达式、空匹配、输出膨胀，缓存版本 v3）；正文/标题/分页链接共享响应会话，注入 page 与下一章 URL。新增跨页合并替换、变量共享、单页及拒绝回归。contentBatch/java.cacheContent、WebView、完整字体映射仍待；未宣称 C 完整验收。
 
 CI 47485880342（35241aa）：224/224 Swift tests 与 XcodeGen、模拟器、ARM64 全通过。C02/C07 新增显式授权的普通书源 contentBatch 和 java.cacheContent：1–20章/批、同源匿名 GET/HEAD、6请求、15秒、4MiB回存总量；仅本批章节对象或唯一URL，拒绝数字、付费/卷名、跨域、未授权。成功脚本后逐章 CAS 入库，未回存走静态单章，异常停止；原版即时回存、重复URL目录、独立 mainJs getContentBatch、多段脚本仍有差异。新增回归，待CI。
+
+CI 47486961295（3519510）：测试编译因 ## 与 Swift raw string 分隔符冲突而失败，未完成测试或构建。已改为 JSONSerialization 构造测试数据。补独立 JS config.maxBatchSize/getContentBatch 配对（整数>1、上限20），以明确授权运行，缺失回存按单章 getContent 兜底；脚本异常仍停止，暂存/逐章 CAS 保护不变。待统一 CI。

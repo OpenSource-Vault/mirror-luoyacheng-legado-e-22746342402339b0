@@ -24,7 +24,10 @@ final class OfflineTests:XCTestCase{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
         let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
-        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","contentBatch":"@js:java.cacheContent(result[0], '正文广告'); true","maxBatchSize":2,"replaceRegex":"##广告##"}}"#.utf8))[0]
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:[
+            "bookSourceUrl":"https://example.test",
+            "ruleContent":["content":"$.body","contentBatch":"@js:java.cacheContent(result[0], '正文广告'); true","maxBatchSize":2,"replaceRegex":"##广告##"]
+        ]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
         let chapters=["one","three"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
         try store.addBookWithChapters(book,chapters:chapters)
@@ -36,6 +39,41 @@ final class OfflineTests:XCTestCase{
         XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[0].url)?.text,"正文")
         let requests=await fixture.history()
         XCTAssertEqual(requests,["/three"])
+    }
+    func testMainBatchImportAndSingleFallback()async throws{
+        let program="""
+        const config={bookSourceUrl:'https://example.test',bookSourceName:'fixture',maxBatchSize:2};
+        function search(){return []}
+        function getChapters(){return []}
+        function getContent(chapter,book){return '单章:'+chapter.title}
+        function getContentBatch(chapters,book){java.cacheContent(chapters[0],'批量:'+chapters[0].title)}
+        """
+        let preview=try await MainSourceEngine.inspect(program)
+        XCTAssertEqual(BatchChapterLoader.size(for:preview),2)
+        XCTAssertFalse(preview.enabled)
+        var fields=preview.fields;fields["enabled"] = .bool(true);fields["bookSourceEnabled"] = .bool(true)
+        let source=SourceDocument(kind:.book,fields:fields)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapters=["one","two"].enumerated().map{i,n in ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/"+n),"index":.integer(Int64(i)),"title":.string(n)])}
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let fixture=Fixture(),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        try await OfflineDownloader(repository:repo,transport:fixture,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:true){_ in}
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[0].url)?.text,"批量:one")
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapters[1].url)?.text,"单章:two")
+        let requests=await fixture.history();XCTAssertTrue(requests.isEmpty)
+        for invalid in [
+            program.replacingOccurrences(of:"maxBatchSize:2",with:"maxBatchSize:1"),
+            program.replacingOccurrences(of:"maxBatchSize:2",with:"maxBatchSize:2.5"),
+            program.replacingOccurrences(of:",maxBatchSize:2",with:""),
+            program.replacingOccurrences(of:"function getContentBatch",with:"function otherBatch")
+        ]{
+            do{_ = try await MainSourceEngine.inspect(invalid);XCTFail("invalid pair")}catch{}
+        }
     }
     func testBatchRejectsInvalidIdentityAndPaidChapter()async throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","contentBatch":"java.cacheContent(result[0],'valid');java.cacheContent(0,'wrong')","maxBatchSize":3}}"#.utf8))[0]

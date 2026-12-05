@@ -13,7 +13,14 @@ import JavaScriptRuntime
 /// Stage callbacks until the script succeeds; durable writes use the existing job CAS.
 public struct BatchChapterLoader:Sendable{
     public static func size(for source:SourceDocument)->Int?{
-        guard !MainSourceEngine.isMain(source),case .object(let rules)=source.fields["ruleContent"],
+        if MainSourceEngine.isMain(source){
+            let size:Int?
+            if case .object(let rules)=source.fields["ruleContent"]{size=rules["maxBatchSize"]?.int ?? source.fields["maxBatchSize"]?.int}
+            else{size=source.fields["maxBatchSize"]?.int}
+            guard let size,size>1 else{return nil}
+            return min(size,20)
+        }
+        guard case .object(let rules)=source.fields["ruleContent"],
               let script=rules["contentBatch"]?.string,!script.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
               let size=rules["maxBatchSize"]?.int,size>0 else{return nil}
         return min(size,20)
@@ -26,8 +33,17 @@ public struct BatchChapterLoader:Sendable{
               book.origin==source.url,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               let size=Self.size(for:source),!chapters.isEmpty,chapters.count<=size,
-              Set(chapters.map(\.index)).count==chapters.count,Set(chapters.map(\.url)).count==chapters.count,
-              case .object(let rules)=source.fields["ruleContent"],let raw=rules["contentBatch"]?.string else{throw SearchFailure.permission}
+              Set(chapters.map(\.index)).count==chapters.count,Set(chapters.map(\.url)).count==chapters.count else{throw SearchFailure.permission}
+        let main=MainSourceEngine.isMain(source)
+        let rules:[String:JSONValue]
+        if case .object(let fields)=source.fields["ruleContent"]{rules=fields}else{rules=[:]}
+        let raw:String
+        if main{
+            raw="typeof getContentBatch === 'function' ? (getContentBatch(result,book), true) : false"
+        }else{
+            guard let rule=rules["contentBatch"]?.string else{throw SearchFailure.unsupported}
+            raw=rule
+        }
         for chapter in chapters{
             guard chapter.bookURL==book.id,chapter.index>=0,chapter.fields["isVip"] != .bool(true),
                   chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
@@ -45,7 +61,12 @@ public struct BatchChapterLoader:Sendable{
         if script.lowercased().hasPrefix("<js>"){
             guard script.lowercased().hasSuffix("</js>"),!String(script.dropFirst(4).dropLast(5)).lowercased().contains("</js>") else{throw SearchFailure.unsupported}
         }
-        let library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)
+        var library=try await InlineSourceLibrary.resolveAuthorized(source,permission:permission,transport:transport)
+        if main{
+            guard let program=source.fields["mainJs"]?.string,program.utf8.count<=128*1024 else{throw SearchFailure.limit}
+            library += "\n;\n"+program
+            guard library.utf8.count<=128*1024 else{throw SearchFailure.limit}
+        }
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:6),transport:BatchTransport(source:source,permission:permission,transport:transport),baseURL:tocBase)
         let bridge=BatchCallback(chapters:chapters,base:tocBase,origin:permission.origin,replacement:replacement,network:network)
         let allowed:Set<String>=["title","url","bookUrl","index","isVolume","tag","baseUrl"]

@@ -59,14 +59,18 @@ public actor OfflineDownloader{
                 }
             }
         }
-        // Unreturned chapters fall back to the existing static single-chapter path.
+        // Main-source fallback requires the same explicit JS/network grant.
+        // Ordinary sources retain the existing static single-chapter path.
+        let singlePermission=allowBatchScript && MainSourceEngine.isMain(source)
+            ? SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true):permission
+        // Unreturned chapters fall back to the single-chapter path.
         // Never retry an exceptional batch automatically.
         // Serial requests, using the same source rate gate and explicit permission.
         for chapter in selected where !stored.contains(chapter.url){
             try Task.checkCancellation()
             guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
             do{
-                let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:permission,knownChapters:chapters)
+                let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:singlePermission,knownChapters:chapters)
                 let value=try await loader.load(plan)
                 try Task.checkCancellation()
                 try await repository.saveOffline(OfflineChapter(title:value.title,text:value.text),chapter:chapter,job:job)

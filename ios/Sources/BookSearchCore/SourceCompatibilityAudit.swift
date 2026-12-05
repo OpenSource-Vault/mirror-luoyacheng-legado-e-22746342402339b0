@@ -24,7 +24,12 @@ public enum SourceCompatibilityAudit{
             let origin=URL(string:source.url).flatMap{HTTPSOrigin($0)}
             if origin==nil{findings.append("非受支持 HTTPS 来源或非URL标识")}
             if source.bookType != .text{findings.append("非文本类型，另行功能验收")}
-            if MainSourceEngine.isMain(source){findings.append("独立 mainJs，需要脚本授权与实测")}
+            if MainSourceEngine.isMain(source){
+                findings.append("独立 mainJs，需要脚本授权与实测")
+                if source.fields["maxBatchSize"] != nil || source.fields["ruleContent"] != nil{
+                    findings.append("独立 JS 批量声明：需运行时核实函数与数量")
+                }
+            }
             if !(source.fields["loginUrl"]?.string ?? "").isEmpty || !(source.fields["loginUi"]?.string ?? "").isEmpty{findings.append("含登录配置")}
             if let header=source.fields["header"]?.string,OnlineRuleSession.isScript(header){findings.append("动态请求头")}
             if let lib=source.fields["jsLib"]?.string,!lib.isEmpty{

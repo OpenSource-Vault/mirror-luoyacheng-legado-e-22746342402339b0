@@ -110,3 +110,5 @@ CI 47482566651（dddb148）：219/220 tests，唯一失败 StageBTests.testSelec
 CI 47484842885（adb5e82）：222/222 tests、XcodeGen、模拟器及 ARM64 全通过。新增正文规则审计 title/subContent/replaceRegex 和显式记录尚不支持的 webJs/sourceRegex/imageDecode/payAction/callBackJs/contentBatch，避免静态检查漏报。正文单页各字段及分页链接使用同一 response-local JS 会话，传入 page 与 nextChapterUrl。
 
 B07 审计新增批量正文授权提示，非法 maxBatchSize 或不支持类型继续报告。未完成原版全部接口。
+
+独立 JS 书源离线导入检查新增 maxBatchSize 与 getContentBatch 配对校验；原版动态运行时完整性仍待实测。

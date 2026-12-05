@@ -31,6 +31,11 @@ public enum MainSourceEngine {
           if (!c || typeof c !== 'object' || Array.isArray(c)) throw Error('Missing config');
           if (typeof search !== 'function' || typeof getChapters !== 'function' || typeof getContent !== 'function') throw Error('Missing required functions');
           if (c.exploreUrl && typeof explore !== 'function') throw Error('Missing explore');
+          const hasBatchSize = Object.prototype.hasOwnProperty.call(c, 'maxBatchSize');
+          const hasBatch = typeof getContentBatch === 'function';
+          if (hasBatchSize !== hasBatch ||
+              (hasBatchSize && (!Number.isSafeInteger(c.maxBatchSize) || c.maxBatchSize <= 1 || c.maxBatchSize > 2147483647)))
+            throw Error('Invalid batch declaration');
           return c;
         })()
         """,library:script)
@@ -38,6 +43,9 @@ public enum MainSourceEngine {
               let raw=fields["bookSourceUrl"]?.string,let url=URL(string:raw),HTTPSOrigin(url) != nil else{throw SearchFailure.invalidResponse}
         guard fields["bookSourceType"] == nil || fields["bookSourceType"] == .integer(0) else{throw SearchFailure.unsupported}
         for key in ["ruleSearch","ruleExplore","ruleBookInfo","ruleToc","ruleContent","ruleReview"]{fields.removeValue(forKey:key)}
+        if let size=fields["maxBatchSize"]?.int,size>1{
+            fields["ruleContent"] = .object(["maxBatchSize":.integer(Int64(min(size,20)))])
+        }
         if case .array=fields["exploreUrl"]{fields["exploreUrl"] = .string(String(decoding:try JSONEncoder().encode(fields["exploreUrl"]!),as:UTF8.self))}
         fields["mainJs"] = .string(script)
         fields["enabled"] = .bool(false)

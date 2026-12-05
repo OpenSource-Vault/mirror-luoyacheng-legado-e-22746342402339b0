@@ -38,7 +38,7 @@ import OfflineCore
             if let source,let size=BatchChapterLoader.size(for:source){
                 Section("批量正文"){
                     Toggle("允许书源批量 JS（同源匿名 GET）",isOn:$allowBatchScript).disabled(work != nil)
-                    Text("每批最多 \(size) 章，最多6次脚本请求。脚本失败即停止；未返回章节按静态规则下载。").font(.caption)
+                    Text("每批最多 \(size) 章，最多6次脚本请求。脚本失败即停止；未返回章节使用单章规则（独立 JS 源沿用已授权脚本）。").font(.caption)
                 }
             }
             Section("新建任务"){
