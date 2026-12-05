@@ -53,6 +53,11 @@ public enum RuleTaskSchedule{
             return a==b ? $0.id.uuidString<$1.id.uuidString:a<b
         }.prefix(max(0,min(3,limit))))
     }
+    public static func nextDue(_ tasks:[ScheduledRuleTask],at now:Date)->Date?{
+        tasks.filter{$0.enabled && $0.valid}.map{task in
+            max(now,task.lastAttempt?.addingTimeInterval(Double(task.intervalHours)*3600) ?? now)
+        }.min()
+    }
     public static func claim(_ id:UUID,in tasks:inout [ScheduledRuleTask],at now:Date)->ScheduledRuleTask?{
         guard let index=tasks.firstIndex(where:{$0.id==id}),tasks[index].due(at:now) else{return nil}
         tasks[index].lastAttempt=now;tasks[index].result="已开始；若意外退出将在下个周期重试"

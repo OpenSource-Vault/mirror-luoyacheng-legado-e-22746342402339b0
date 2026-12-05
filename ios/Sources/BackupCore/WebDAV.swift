@@ -61,6 +61,11 @@ public actor WebDAVClient{
         guard let http=response as? HTTPURLResponse,http.url==request.url,data.count<=limit else{throw WebDAVError.invalid}
         return (http.statusCode,data)
     }
+    public func list(_ directory:WebDAVDirectory)async throws->[WebDAVBackupEntry]{
+        let (status,data)=try await send(directory.request(),limit:1024*1024)
+        guard status==207 else{throw WebDAVError.refused(status)}
+        return try directory.parse(data)
+    }
     public func probe(_ endpoint:WebDAVEndpoint)async throws->Bool{
         let (status,_)=try await send(endpoint.request(method:"HEAD"),limit:4096)
         if status==404{return false}

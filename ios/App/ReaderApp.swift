@@ -9,10 +9,11 @@ import NetworkCore
 import BookSearchCore
 import ContentCore
 import DiagnosticsCore
+import BackgroundTasks
 
 @main
 struct ReaderApp:App{
-    var body:some Scene{WindowGroup{RootView()}}
+    var body:some Scene{WindowGroup{RootView()}.backgroundTask(.appRefresh(RuleTaskRunner.identifier)){await RuleTaskRunner.shared.background()}}
 }
 private enum ReaderSection:String,CaseIterable,Identifiable{
     case shelf,discover,feeds,profile
@@ -29,6 +30,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("reader.ruleTasks.v1") private var taskData=Data()
     @AppStorage("reader.ruleTasks.paused.v1") private var tasksPaused=false
+    @AppStorage("reader.ruleTasks.background.v1") private var backgroundTasks=false
     @AppStorage("reader.openShelfIntent.v1") private var shelfIntent=""
     @AppStorage("reader.rulesub.catalog.v1") private var ruleCatalogData=Data()
     @AppStorage("reader.appearance.v1") private var appearance:AppAppearance = .system
@@ -50,7 +52,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .id(generation)
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
-            .task{await load()}
+            .task{await load();RuleTaskRunner.shared.schedule()}
             .task(id:scenePhase){await runForegroundTasks()}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json]){result in
                 Task{@MainActor in await importSource(result)}
@@ -60,7 +62,13 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             }message:{Text(status ?? "")}
             .onOpenURL{url in if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}}
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
-            .onChange(of:scenePhase){_,value in if value == .active,!shelfIntent.isEmpty{section = .shelf;shelfIntent=""}}
+            .onChange(of:scenePhase){_,value in
+                if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
+                if value == .background{RuleTaskRunner.shared.schedule()}
+            }
+            .onChange(of:taskData){_,_ in RuleTaskRunner.shared.schedule()}
+            .onChange(of:tasksPaused){_,_ in RuleTaskRunner.shared.schedule()}
+            .onChange(of:backgroundTasks){_,_ in RuleTaskRunner.shared.schedule()}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
     }
@@ -164,41 +172,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private func runForegroundTasks()async{
         guard scenePhase == .active else{return}
         while !Task.isCancelled{
-            if !busy,!tasksPaused,let tasks=try? RuleTaskSchedule.decode(taskData){
-                for candidate in RuleTaskSchedule.due(tasks,at:Date()){
-                    if Task.isCancelled || scenePhase != .active || tasksPaused{break}
-                    await runRuleTask(candidate.id)
-                }
+            if !busy,!tasksPaused,await RuleTaskRunner.shared.runDue(){
+                if let current=try? await repository.load(){sources=current}
             }
             do{try await Task.sleep(nanoseconds:30_000_000_000)}catch{return}
         }
-    }
-    private func runRuleTask(_ id:UUID)async{
-        guard var tasks=try? RuleTaskSchedule.decode(taskData),
-              let claimed=RuleTaskSchedule.claim(id,in:&tasks,at:Date()),
-              let encoded=try? RuleTaskSchedule.encode(tasks) else{return}
-        taskData=encoded
-        var result="执行失败",success=false
-        do{
-            let catalog=try RuleSubscriptionCatalog.decode(ruleCatalogData)
-            guard catalog.contains(where:{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}),
-                  let url=URL(string:claimed.url),let origin=HTTPSOrigin(url) else{throw SourceEditError.invalid}
-            try Task.checkCancellation()
-            let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
-            let response=try await client.perform(SourceRequest(url:url))
-            guard origin.allows(response.url) else{throw NetworkError.invalidURL}
-            let docs=try SourceCodec.decode(response.data)
-            guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
-            try Task.checkCancellation()
-            guard !tasksPaused,let current=try RuleTaskSchedule.decode(taskData).first(where:{$0.id==id}),
-                  current.enabled,current.lastAttempt==claimed.lastAttempt,
-                  (try RuleSubscriptionCatalog.decode(ruleCatalogData)).contains(where:{$0.id==claimed.subscriptionID && $0.url==claimed.url && $0.type==claimed.type}) else{throw CancellationError()}
-            let imported=try await repository.importPreview(docs,mode:.keepExisting)
-            sources=try await repository.load()
-            result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条";success=true
-        }catch is CancellationError{result="已取消或停用"}catch{result="失败：订阅已删除、格式或网络不支持"}
-        if var current=try? RuleTaskSchedule.decode(taskData),RuleTaskSchedule.finish(claimed,in:&current,at:Date(),result:result,success:success),
-           let data=try? RuleTaskSchedule.encode(current){taskData=data}
     }
     private func importSource(_ result:Result<URL,Error>)async{
         guard !busy else{return}

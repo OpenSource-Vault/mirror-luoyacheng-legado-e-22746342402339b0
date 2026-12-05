@@ -17,3 +17,6 @@ B/C/D 剩余功能不豁免；全部验收后才允许正式发行。仅集中�
 
 
 E02 本机 loopback 127.0.0.1:18765 只读 HTTP/JSON-RPC MCP（临时随机 Bearer、限制4连接/16KiB/5秒、拒绝 Origin，离开页面/后台关闭，仅聚合计数，未验真机客户端）；E03 URL Scheme 白名单四栏导航与打开书架 AppIntent；E04 AES-256-GCM 加密备份（600000轮 PBKDF2-HMAC-SHA256、随机盐/nonce、密码不保存、完整性检查、WebDAV 密文回读）及测试；E05 自动任务总暂停、兼容页说明；D01 手工授权匿名图片 CDN、3072像素缩略图、无跨域凭据、保留大小限制。CI #74 已通过；#75 单测通过、构建尚待最终；本批统一 CI。未实现 HLS/流媒体、后台系统调度、完整原版 Web/MCP 与 ReaderProvider、全量迁移/设置同步及真机；不得标记全量完成。
+
+
+CI #75/#76 已完整成功（模拟器与 ARM64）。本轮 E01 共享前台/后台任务执行器，加入 SwiftUI BGAppRefreshTask、系统授权开关（默认关闭）、最近到期计算和前后台互斥、每次后台最多1项；iOS 调度非精确闹钟，仍须真机。E04 WebDAV PROPFIND Depth:1 目录备份列表（同源直接子文件，拒绝跨域、XML DTD、非备份后缀，选择后手动下载预览）。对照上游 AutoTaskSchedulePolicy.kt、AppWebDav.kt、ReaderProviderRoutes.kt、McpToolServer.kt：原版 Cron、脚本任务、按书同步、远程书籍、Web/MCP 写操作与调试、ReaderProvider 16 条路径尚未全等效。B/C/D/E 所有未验收项继续阻塞 F，用户明确要求等效验收后再进 F。此批统一 CI，不发行。

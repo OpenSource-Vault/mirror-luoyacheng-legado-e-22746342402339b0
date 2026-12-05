@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+import BackgroundTasks
+import SourceCore
+import StorageCore
+import NetworkCore
+import DiagnosticsCore
+
+@MainActor final class RuleTaskRunner{
+    static let identifier="org.opensourcevault.legado.reader.rule-refresh"
+    static let shared=RuleTaskRunner()
+    private let defaults=UserDefaults.standard
+    private let repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
+    private var running=false
+    private var tasks:[ScheduledRuleTask]?{try? RuleTaskSchedule.decode(defaults.data(forKey:"reader.ruleTasks.v1") ?? Data())}
+    private var paused:Bool{defaults.bool(forKey:"reader.ruleTasks.paused.v1")}
+    private var backgroundEnabled:Bool{defaults.bool(forKey:"reader.ruleTasks.background.v1")}
+    func schedule(){
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:Self.identifier)
+        guard backgroundEnabled,!paused,let tasks,let due=RuleTaskSchedule.nextDue(tasks,at:Date()) else{return}
+        let request=BGAppRefreshTaskRequest(identifier:Self.identifier)
+        request.earliestBeginDate=max(due,Date().addingTimeInterval(15*60))
+        do{try BGTaskScheduler.shared.submit(request);defaults.set("已向 iOS 提交后台刷新请求",forKey:"reader.ruleTasks.backgroundStatus.v1")}
+        catch{defaults.set("iOS 未接受后台请求；保留前台补跑",forKey:"reader.ruleTasks.backgroundStatus.v1")}
+    }
+    func background()async{
+        guard backgroundEnabled,!paused else{return}
+        _=await runDue(background:true)
+        schedule()
+    }
+    func runDue(background:Bool=false)async->Bool{
+        guard !running,!paused,(!background || backgroundEnabled),let tasks else{return false}
+        running=true;defer{running=false}
+        var changed=false
+        for item in RuleTaskSchedule.due(tasks,at:Date(),limit:background ? 1:3){
+            if Task.isCancelled || paused || (background && !backgroundEnabled){break}
+            if await execute(item.id,background:background){changed=true}
+        }
+        return changed
+    }
+    private func catalogContains(_ task:ScheduledRuleTask)->Bool{
+        guard let values=try? RuleSubscriptionCatalog.decode(defaults.data(forKey:"reader.rulesub.catalog.v1") ?? Data()) else{return false}
+        return values.contains{$0.id==task.subscriptionID && $0.url==task.url && $0.type==task.type}
+    }
+    private func persist(_ tasks:[ScheduledRuleTask])throws{
+        defaults.set(try RuleTaskSchedule.encode(tasks),forKey:"reader.ruleTasks.v1")
+    }
+    private func execute(_ id:UUID,background:Bool)async->Bool{
+        guard !paused,(!background || backgroundEnabled),var values=tasks,
+              let claimed=RuleTaskSchedule.claim(id,in:&values,at:Date()) else{return false}
+        do{try persist(values)}catch{return false}
+        var result="执行失败",success=false
+        do{
+            guard catalogContains(claimed),let url=URL(string:claimed.url),let origin=HTTPSOrigin(url) else{throw SourceEditError.invalid}
+            try Task.checkCancellation()
+            let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
+            let response=try await client.perform(SourceRequest(url:url))
+            guard origin.allows(response.url) else{throw NetworkError.invalidURL}
+            let docs=try SourceCodec.decode(response.data)
+            guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
+            try Task.checkCancellation()
+            guard !paused,(!background || backgroundEnabled),catalogContains(claimed),
+                  let current=tasks?.first(where:{$0.id==id}),current.enabled,current.lastAttempt==claimed.lastAttempt else{throw CancellationError()}
+            let imported=try await repository.importPreview(docs,mode:.keepExisting)
+            result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条";success=true
+        }catch is CancellationError{result="已取消或停用"}catch{result="失败：订阅已删除、格式或网络不支持"}
+        if var current=tasks,RuleTaskSchedule.finish(claimed,in:&current,at:Date(),result:result,success:success){try? persist(current)}
+        return success
+    }
+}

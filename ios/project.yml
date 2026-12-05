@@ -63,8 +63,11 @@ targets:
             CFBundleURLSchemes:
               - legado-reader
         NSCameraUsageDescription: 用于扫描用户选择的书源二维码，不保存摄像头画面。
+        BGTaskSchedulerPermittedIdentifiers:
+          - org.opensourcevault.legado.reader.rule-refresh
         UIBackgroundModes:
           - audio
+          - fetch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.opensourcevault.legado.reader

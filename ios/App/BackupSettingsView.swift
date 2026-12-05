@@ -27,6 +27,8 @@ private struct BackupFile:FileDocument{
     @State private var work:Task<Void,Never>?
     @State private var message=""
     @State private var address=""
+    @State private var directoryAddress=""
+    @State private var remoteBackups:[WebDAVBackupEntry]=[]
     @State private var username=""
     @State private var password=""
     @State private var encryptionPassword=""
@@ -78,12 +80,19 @@ private struct BackupFile:FileDocument{
             TextField("HTTPS 完整 .readerbackup 文件地址",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("用户名",text:$username).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("密码或应用专用密码",text:$password)
+            TextField("HTTPS 备份目录（以 / 结尾）",text:$directoryAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("列出云端备份"){run{
+                remoteBackups=[]
+                let directory=try WebDAVDirectory(address:directoryAddress.trimmingCharacters(in:.whitespacesAndNewlines),username:username,password:password)
+                remoteBackups=try await client.list(directory);message="找到 \(remoteBackups.count) 个备份"
+            }}
+            ForEach(remoteBackups){item in Button{address=item.url.absoluteString}label:{VStack(alignment:.leading){Text(item.name);Text(item.modified).font(.caption)}}}
             Button("检查文件地址"){run{
                 let exists=try await client.probe(endpoint());message=exists ? "文件存在，可下载":"服务器返回 404；未验证写权限"
             }}
             Button("上传新备份并回读校验"){confirmUpload=true}
             Button("下载备份并预览"){run{let data=try await client.download(endpoint());try await prepare(data)}}
-            Text("需支持 HTTPS GET/HEAD/PUT 及 If-None-Match。请使用新文件名；不保存凭据，无自动同步、目录创建或文件覆盖。").font(.caption)
+            Text("需支持 HTTPS GET/HEAD/PUT 及 If-None-Match；目录列表使用 PROPFIND。请使用新文件名；不保存凭据，无自动同步、目录创建或文件覆盖。").font(.caption)
         }.disabled(busy)
     }
     private func previewSection(_ value:BackupPreview)->some View{

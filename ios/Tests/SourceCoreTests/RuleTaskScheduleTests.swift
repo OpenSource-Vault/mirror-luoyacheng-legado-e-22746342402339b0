@@ -21,6 +21,17 @@ final class RuleTaskScheduleTests:XCTestCase{
         tasks[0].enabled=false
         XCTAssertTrue(RuleTaskSchedule.due(tasks,at:next.addingTimeInterval(21600)).isEmpty)
     }
+    func testNextDueAfterClaim()throws{
+        let now=Date(timeIntervalSince1970:10000)
+        let record=RuleSubscriptionRecord(name:"a",url:"https://example.test/r",type:0)
+        var tasks=[ScheduledRuleTask(subscription:record,intervalHours:6,enabled:true)]
+        XCTAssertEqual(RuleTaskSchedule.nextDue(tasks,at:now),now)
+        let id=tasks[0].id
+        _=RuleTaskSchedule.claim(id,in:&tasks,at:now)
+        XCTAssertEqual(RuleTaskSchedule.nextDue(tasks,at:now),now.addingTimeInterval(21600))
+        tasks[0].enabled=false
+        XCTAssertNil(RuleTaskSchedule.nextDue(tasks,at:now))
+    }
     func testBoundsAndDuplicateSubscription()throws{
         let record=RuleSubscriptionRecord(name:"fixture",url:"https://example.test/rules",type:1)
         let a=ScheduledRuleTask(subscription:record,enabled:true)

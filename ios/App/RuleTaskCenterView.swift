@@ -6,6 +6,8 @@ import NetworkCore
 @MainActor struct RuleTaskCenterView:View{
     @Binding var data:Data
     @AppStorage("reader.rulesub.catalog.v1") private var catalogData=Data()
+    @AppStorage("reader.ruleTasks.background.v1") private var backgroundEnabled=false
+    @AppStorage("reader.ruleTasks.backgroundStatus.v1") private var backgroundStatus=""
     @State private var selection:UUID?
     @State private var interval=24
     @State private var message=""
@@ -18,8 +20,13 @@ import NetworkCore
     }
     var body:some View{
         Form{
-            Section("前台自动任务"){
-                Text("仅在应用处于前台时检查到期任务。启用后会访问已保存的 HTTPS 订阅地址，只新增缺失来源，不覆盖已有配置、不运行脚本。退出应用后不会按时执行。").font(.caption)
+            Section("系统后台刷新"){
+                Toggle("允许 iOS 后台刷新",isOn:$backgroundEnabled)
+                Text("默认关闭。开启后允许已启用的订阅在 iOS 分配的后台时间执行；每次最多1项。系统不保证具体时间，强制退出后可能不运行。").font(.caption)
+                if !backgroundStatus.isEmpty{Text(backgroundStatus).font(.caption)}
+            }
+            Section("自动任务"){
+                Text("前台检查到期任务；可独立授权系统后台刷新。启用后访问已保存的 HTTPS 订阅地址，只新增缺失来源，不覆盖已有配置、不运行脚本。").font(.caption)
                 if tasks.isEmpty{Text("暂无任务").foregroundStyle(.secondary)}
                 ForEach(tasks){task in
                     VStack(alignment:.leading,spacing:6){

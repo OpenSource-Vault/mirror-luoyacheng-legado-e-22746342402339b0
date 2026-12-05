@@ -75,6 +75,16 @@ final class BackupTests:XCTestCase{
         XCTAssertThrowsError(try EncryptedBackup.open(altered,password:password))
         XCTAssertThrowsError(try EncryptedBackup.seal(raw,password:"short"))
     }
+    func testDAVDirectoryListing()throws{
+        let directory=try WebDAVDirectory(address:"https://example.test/dav/",username:"u",password:"p")
+        XCTAssertEqual(directory.request().httpMethod,"PROPFIND")
+        XCTAssertEqual(directory.request().value(forHTTPHeaderField:"Depth"),"1")
+        let xml=#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/one.readerbackup</d:href><d:propstat><d:prop><d:getcontentlength>12</d:getcontentlength><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>https://evil.test/dav/two.readerbackup</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/other/three.readerbackup</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
+        let entries=try directory.parse(Data(xml.utf8))
+        XCTAssertEqual(entries.map(\.name),["one.readerbackup"])
+        XCTAssertEqual(entries.first?.size,12)
+        XCTAssertThrowsError(try directory.parse(Data("<!DOCTYPE x><x/>".utf8)))
+    }
     func testDAVRequests()throws{
         let endpoint=try WebDAVEndpoint(address:"https://example.test/dav/one.readerbackup",username:"u",password:"p")
         let request=try endpoint.request(method:"PUT",data:Data([1]))
