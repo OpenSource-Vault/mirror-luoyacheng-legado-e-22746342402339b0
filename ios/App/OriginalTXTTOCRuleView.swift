@@ -3,12 +3,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import LocalBookCore
+import NetworkCore
 
 @MainActor struct OriginalTXTTOCRuleView:View{
     @AppStorage(OriginalTXTTOCRule.storageKey) private var data=Data()
     @State private var selection=Set<Int64>()
     @State private var editor:OriginalTXTTOCRule?
     @State private var importing=false
+    @State private var network=false
+    @State private var qr=false
+    @State private var address=""
+    @State private var help=false
+    @State private var work:Task<Void,Never>?
     @State private var exporting=false
     @State private var file=SourceJSONFile()
     @State private var delete=false
@@ -35,8 +41,10 @@ import LocalBookCore
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("本地导入"){importing=true}
+                Button("网络导入"){address="";network=true}
+                Button("二维码导入"){qr=true}
                 Button("导入默认规则"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
-                Button("导出"){export(rules)}
+                Button("帮助"){help=true}
             }label:{Image(systemName:"ellipsis")}}
         }
         .safeAreaInset(edge:.bottom){
@@ -64,9 +72,30 @@ import LocalBookCore
                 persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(Data(contentsOf:url))))
             }catch{self.error=error.localizedDescription}
         }
+        .alert("网络导入",isPresented:$network){TextField("JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
+        .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
+        .alert("帮助",isPresented:$help){Button("确定"){} }message:{Text("目录规则以正则表达式识别 TXT 章节标题；启用的规则用于新导入书籍自动分章。")}
+        .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial)}}
+        .onDisappear{work?.cancel()}
         .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"txtTocRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
         .confirmationDialog("删除选中规则？",isPresented:$delete,titleVisibility:.visible){Button("删除",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
         .alert("TXT 目录规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+    }
+    private func importText(_ raw:String){
+        let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value.hasPrefix("{") || value.hasPrefix("["){
+            do{persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(Data(value.utf8))))}catch{self.error=error.localizedDescription}
+            return
+        }
+        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效规则或 HTTPS 地址";return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:1024*1024,loginOrigin:origin).perform(SourceRequest(url:url))
+                try Task.checkCancellation()
+                persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(response.data)))
+            }catch is CancellationError{}catch{self.error=error.localizedDescription}
+        }
     }
     private func persist(_ rules:[OriginalTXTTOCRule]){do{data=try JSONEncoder().encode(rules)}catch{self.error=error.localizedDescription}}
     private func save(_ rule:OriginalTXTTOCRule){persist(OriginalTXTTOCRule.merged(rules,[rule]))}

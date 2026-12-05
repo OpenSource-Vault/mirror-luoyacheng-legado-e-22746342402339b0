@@ -12,6 +12,7 @@ import NetworkCore
     @State private var editor:OriginalDictionaryRule?
     @State private var importing=false
     @State private var online=false
+    @State private var qr=false
     @State private var address=""
     @State private var exporting=false
     @State private var exportFile=SourceJSONFile()
@@ -38,6 +39,7 @@ import NetworkCore
             ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("本地导入"){importing=true}
                 Button("网络导入"){address="";online=true}
+                Button("二维码导入"){qr=true}
                 Button("导入默认规则"){persist(OriginalDictionaryRule.merged(rules,OriginalDictionaryRule.defaults))}
                 Button("帮助"){help=true}
             }label:{Image(systemName:"ellipsis")}}
@@ -69,6 +71,7 @@ import NetworkCore
             }catch{self.error=error.localizedDescription}
         }
         .alert("网络导入",isPresented:$online){TextField("规则 JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
+        .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"dictRules.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
         .confirmationDialog("删除选中字典？",isPresented:$deleting,titleVisibility:.visible){Button("删除",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
         .alert("字典规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}

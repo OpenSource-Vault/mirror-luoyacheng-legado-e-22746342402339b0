@@ -25,6 +25,12 @@ import CoreText
     @State private var preferences=ReadingPreferences()
     @State private var settings=false
     @State private var readerMenuVisible=false
+    @State private var interfaceSheet=false
+    @State private var cacheSheet=false
+    @State private var directoryTab=0
+    @State private var directoryReverse=false
+    @State private var directoryQuery=""
+    @State private var readerBrightness:Double=0.5
     @State private var directory=false
     @State private var bookmarkSheet=false
     @State private var textToolsSheet=false
@@ -99,7 +105,7 @@ import CoreText
                 Text(message.isEmpty ? "尚未加载正文":message).multilineTextAlignment(.center)
                 Spacer()
             }
-            if readerMenuVisible || content==nil{HStack{
+            if content==nil{HStack{
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
@@ -112,14 +118,15 @@ import CoreText
         }.padding(CGFloat(preferences.validated.margin)).foregroundStyle(Color(cgColor:palette.foreground)).background(Color(cgColor:palette.background).ignoresSafeArea()).navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
         .toolbar(readerMenuVisible || content==nil ? .visible:.hidden,for:.navigationBar)
         .toolbar(.hidden,for:.tabBar)
-        .safeAreaInset(edge:.bottom){if readerMenuVisible{HStack{
-            Button("目录",systemImage:"list.bullet"){directory=true}
-            Spacer();Button("听书",systemImage:"speaker.wave.2"){speechSheet=true}.disabled(content==nil)
-            Spacer();Button("设置",systemImage:"gearshape"){settings=true}
-            Spacer();Button("关闭",systemImage:"xmark"){readerMenuVisible=false}
-        }.font(.caption).padding(12).background(.regularMaterial)}}
+        .overlay(alignment:.bottom){if readerMenuVisible{originalReadMenu}}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("阅读设置",systemImage:"textformat.size"){settings=true}
+            if source != nil{
+                Button("刷新"){refresh=true;confirming=true}.disabled(work != nil)
+                if book.isTextBook{Button("离线缓存"){cacheSheet=true}.disabled(work != nil)}
+            }
+            Button("添加书签"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
+            Button("替换净化"){cleanupSheet=true}
+            Button("阅读设置"){settings=true}
             if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
             if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
@@ -129,6 +136,8 @@ import CoreText
         }label:{Image(systemName:"ellipsis.circle")}}}
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
         .sheet(isPresented:$settings){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences)}
+        .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
         .sheet(isPresented:$textToolsSheet){ReaderTextToolsView(book:book,chapters:chapters,repository:repository,onlineSource:source,transport:transport,cache:cache){target in jump(to:target)}}
         .sheet(isPresented:$annotationSheet){
@@ -142,7 +151,7 @@ import CoreText
             guard autoReading else{return}
             while !Task.isCancelled{
                 do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
-                guard autoReading,scenePhase == .active,!settings,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,dictionarySelection==nil,!confirming,work==nil,content != nil else{autoReading=false;return}
+                guard autoReading,scenePhase == .active,!settings,!interfaceSheet,!cacheSheet,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,dictionarySelection==nil,!confirming,work==nil,content != nil else{autoReading=false;return}
                 if page+1<pages.count{turn(1)}
                 else if preferences.controls.crossChapter,chapters.indices.contains(position+1){
                     let next=chapters[position+1]
@@ -163,16 +172,20 @@ import CoreText
         }}}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
-        .sheet(isPresented:$directory){NavigationStack{List{
-            Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
+        .sheet(isPresented:$directory){NavigationStack{VStack(spacing:0){
+            Picker("目录",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented).padding(8)
+            List{
+            if directoryTab==1{Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
                     .swipeActions{
                         Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}
                         Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
                     }
-            }}
-            Section("章节目录"){ForEach(chapters,id:\.url){item in Button(item.title){jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}.disabled(work != nil)}}
-        }.navigationTitle("目录与书签").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
+            }}}else{
+                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{HStack{Text(item.title);Spacer();if item.url==chapter?.url{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}}}.disabled(work != nil)}}
+            }
+            }.listStyle(.plain).searchable(text:$directoryQuery,prompt:"搜索目录")
+        }.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
                 Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
@@ -214,6 +227,41 @@ import CoreText
         .onChange(of:scheme){_,_ in rebuild()}
         .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
         .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel()}
+    }
+    private var directoryChapters:[ChapterRecord]{
+        let filtered=chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}
+        return directoryReverse ? Array(filtered.reversed()):filtered
+    }
+    private var originalReadMenu:some View{
+        VStack(spacing:10){
+            HStack(spacing:18){
+                Spacer()
+                Button{readerMenuVisible=false;textToolsSheet=true}label:{Image(systemName:"magnifyingglass")}
+                Button{readerMenuVisible=false;performMenu(.autoPage)}label:{Image(systemName:autoReading ? "pause.circle":"play.circle")}
+                Button{readerMenuVisible=false;cleanupSheet=true}label:{Image(systemName:"arrow.left.arrow.right")}
+                Button{preferences.theme=preferences.theme == .dark ? .paper:.dark}label:{Image(systemName:"circle.lefthalf.filled")}
+            }.font(.title3)
+            HStack{
+                Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.disabled(position==0 || work != nil)
+                Slider(value:Binding(get:{Double(position)},set:{value in
+                    let index=min(max(0,Int(value.rounded())),max(0,chapters.count-1))
+                    if index != position,chapters.indices.contains(index),work==nil{
+                        let target=chapters[index]
+                        jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
+                    }
+                }),in:0...Double(max(1,chapters.count-1)),step:1).disabled(chapters.count<2 || work != nil)
+                Button("下一章"){readerMenuVisible=false;changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
+            }.font(.caption)
+            HStack{
+                menuControl("目录","list.bullet"){readerMenuVisible=false;directory=true}
+                menuControl("朗读","speaker.wave.2"){readerMenuVisible=false;speechSheet=true}.disabled(content==nil)
+                menuControl("界面","textformat.size"){readerMenuVisible=false;interfaceSheet=true}
+                menuControl("设置","gearshape"){readerMenuVisible=false;settings=true}
+            }
+        }.padding(14).background(.regularMaterial)
+    }
+    private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
+        Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title2);Text(title).font(.caption)}.frame(maxWidth:.infinity)}.buttonStyle(.plain)
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}

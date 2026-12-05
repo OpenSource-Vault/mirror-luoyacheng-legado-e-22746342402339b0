@@ -84,26 +84,26 @@ import SigmaCore
             }
             }
             if total>0 {
-                Section("搜索进度") {
+                Section{
                     ProgressView(value:Double(outcomes.count),total:Double(total))
                     Text(status).font(.caption)
-                    ForEach(outcomes.filter{$0.error != nil},id:\.sourceID){ result in
-                        VStack(alignment:.leading){Text(result.sourceName);Text(result.error ?? "").font(.caption).foregroundStyle(.secondary)}
-                    }
+
                 }
             }
-            Section("搜索结果（\(groups.count) 本 / \(hits.count) 条原始结果）") {
+            if !executedQuery.isEmpty{Section{
                 Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
                 if hits.isEmpty{Text("暂无结果").foregroundStyle(.secondary)}
                 ForEach(groups){group in
                     NavigationLink {
-                        List(group.editions){hit in
+                        if let primary=records.first(where:{$0.id==group.primary.sourceID && $0.enabled}),switchFrom==nil{
+                            BookDetailView(hit:group.primary,source:primary,transport:transport,repository:repository)
+                        }else{List(group.editions){hit in
                             if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
                                 NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom)}label:{
                                     VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
                                 }
                             }else{Text("来源已停用或删除")}
-                        }.navigationTitle(group.primary.name)
+                        }.navigationTitle(group.primary.name)}
                     }label:{
                         HStack(alignment:.top,spacing:12){
                             ZStack{RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12));Text(group.primary.name).font(.caption2).multilineTextAlignment(.center).padding(4)}.frame(width:66,height:90)
@@ -117,6 +117,7 @@ import SigmaCore
                         }
                     }
                 }
+            }
             }
         }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)
         .toolbar{
