@@ -24,6 +24,30 @@ final class ManagedSourcesTests:XCTestCase {
             XCTAssertEqual(try SourceCodec.decode(SourceCodec.encode(store.load())),records)
         }
     }
+    func testFilePreviewSelectionPersistence()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let url=folder.appendingPathComponent("sources.json")
+        let db=folder.appendingPathComponent("db.sqlite")
+        let docs=(0..<464).map{index in
+            SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://fixture.test/\(index)"),"bookSourceName":.string("书源\(index)"),"jsLib":.string(String(repeating:"x",count:14500))])
+        }
+        try SourceCodec.encode(docs).write(to:url)
+        let repository=SourceRepository(store:SQLiteSourceStore(file:db))
+        let preview=try await repository.previewSourceFile(url,kind:.book)
+        XCTAssertEqual(preview.initiallySelected.count,464)
+        let before=try await repository.load()
+        XCTAssertTrue(before.isEmpty)
+        let selected=try preview.selected(preview.initiallySelected,keepName:false,keepGroup:false,keepEnable:false)
+        let result=try await repository.importPreview(selected,mode:.replaceExisting)
+        XCTAssertEqual(result.inserted,464)
+        let reopened=SourceRepository(store:SQLiteSourceStore(file:db))
+        let persisted=try await reopened.load()
+        XCTAssertEqual(persisted,docs)
+        let again=try await reopened.previewSourceFile(url,kind:.book)
+        XCTAssertTrue(again.initiallySelected.isEmpty)
+    }
     func testImportConflictModes()throws{
         try withStore{store in
             let old=try decode(#"{"bookSourceUrl":"a","bookSourceName":"old"}"#)

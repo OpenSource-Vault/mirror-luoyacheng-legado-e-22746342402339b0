@@ -10,3 +10,5 @@
 
 
 第二批：依据原 activity_main.xml 的 unlabeled 底栏与 ic_bottom_*_e/s 原矢量路径，转为 iOS SVG 模板资源（八个原始状态图形，不是 SF Symbols）；发现页改为源列表、展开分类、独立分类书籍页；订阅页按原四列/50dp 图标/13sp 标题与收藏/分组/设置入口（网络图标仍待移植，现为占位）；全局书签实际读取及删除；网络直接 JSON 书源接入相同选择预览。仍未等效：系统导航尺寸/颜色、RSS 原图标、发现 Flexbox 精确布局、书架/编辑/阅读器/执行核心，网络 sourceUrls 聚合等。未触发 CI，不发行。
+
+第三批（待编译、待真机验证）：对照原 ImportBookSourceDialog.kt 的可编辑 CodeDialog，导入预览中允许修改单个 JSON 并重新比较；网络导入识别 sourceUrls、支持 #requestWithoutUA、确认后逐个获取，累计 32 MiB、最多 64 个地址、仍限制 HTTPS 同源重定向且不传 Cookie（区别于 Android）；分组筛选互斥。新增合成 464 条文件→预览→SQLite→重新打开的集成回归及清单/编辑测试。此次未核验用户真实文件、未完成全部 UI 或规则执行；不发布。二维码、文件内 sourceUrls、其余原版入口、全部阅读器与高级功能仍需对照。禁止将本次提交称为完整移植。

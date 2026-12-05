@@ -9,6 +9,8 @@ import StorageCore
     let repository:SourceRepository
     let onSave:(ManagedImportResult)->Void
     @State private var selection=Set<String>()
+    @State private var editedPreview:OriginalSourceImport?
+    private var activePreview:OriginalSourceImport{editedPreview ?? preview}
     @AppStorage("reader.importKeepName") private var keepName=false
     @AppStorage("reader.importKeepGroup") private var keepGroup=false
     @AppStorage("reader.importKeepEnable") private var keepEnable=false
@@ -21,7 +23,7 @@ import StorageCore
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         NavigationStack{
-            List(preview.rows){row in
+            List(activePreview.rows){row in
                 HStack(spacing:8){
                     Button{toggle(row.id)}label:{
                         HStack(spacing:12){
@@ -46,8 +48,8 @@ import StorageCore
             }
             .safeAreaInset(edge:.bottom){
                 HStack{
-                    Button((selection.count==preview.rows.count ? "取消全选":"全选")+" (\(selection.count)/\(preview.rows.count))"){
-                        selection=selection.count==preview.rows.count ? []:Set(preview.rows.map(\.id))
+                    Button((selection.count==activePreview.rows.count ? "取消全选":"全选")+" (\(selection.count)/\(activePreview.rows.count))"){
+                        selection=selection.count==activePreview.rows.count ? []:Set(activePreview.rows.map(\.id))
                     }
                     Spacer()
                     Button("取消"){dismiss()}
@@ -55,18 +57,23 @@ import StorageCore
                 }.padding(16).background(Color(uiColor:.systemBackground)).disabled(busy)
             }
             .sheet(item:$inspected){row in
-                NavigationStack{ScrollView{Text((try? row.incoming.editableJSON()) ?? "").font(.system(.footnote,design:.monospaced)).textSelection(.enabled).padding()}.navigationTitle(row.incoming.name).navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){inspected=nil}}}}
+                OriginalImportCodeEditor(row:row){document in
+                    let current=try await repository.load()
+                    editedPreview=try activePreview.replacing(row.id,with:document,current:current)
+                    if selection.remove(row.id) != nil{selection.insert(document.id)}
+                    inspected=nil
+                }
             }
             .alert("自定义书源分组",isPresented:$groupDialog){TextField("分组名称",text:$group);Button("追加分组"){appendGroup=true};Button("替换分组"){appendGroup=false};Button("取消",role:.cancel){group=""}}
             .alert("导入失败",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
             .overlay{if busy{ProgressView("正在导入…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
             .disabled(busy)
-            .onAppear{selection=preview.initiallySelected}
+            .onAppear{selection=activePreview.initiallySelected}
         }.interactiveDismissDisabled(busy)
     }
     private func toggle(_ id:String){if selection.contains(id){selection.remove(id)}else{selection.insert(id)}}
     private func toggleState(_ state:ImportSourceState){
-        let ids=Set(preview.rows.filter{$0.state==state}.map(\.id))
+        let ids=Set(activePreview.rows.filter{$0.state==state}.map(\.id))
         if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
     }
     private func save(){
@@ -74,10 +81,41 @@ import StorageCore
         Task{@MainActor in
             defer{busy=false}
             do{
-                let docs=try preview.selected(selection,keepName:keepName,keepGroup:keepGroup,keepEnable:keepEnable,group:group,appendGroup:appendGroup)
+                let docs=try activePreview.selected(selection,keepName:keepName,keepGroup:keepGroup,keepEnable:keepEnable,group:group,appendGroup:appendGroup)
                 let result=try await repository.importPreview(docs,mode:.replaceExisting)
                 onSave(result);dismiss()
             }catch{message=error.localizedDescription}
         }
+    }
+}
+
+// The original CodeDialog permits editing before import; nothing is persisted
+// until the parent selection is confirmed.
+@MainActor private struct OriginalImportCodeEditor:View{
+    let row:ImportSourceRow
+    let onSave:(SourceDocument) async throws->Void
+    @State private var raw=""
+    @State private var busy=false
+    @State private var error:String?
+    @Environment(\.dismiss) private var dismiss
+    var body:some View{
+        NavigationStack{
+            TextEditor(text:$raw).font(.system(.footnote,design:.monospaced))
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .padding(8).navigationTitle(row.incoming.name).navigationBarTitleDisplayMode(.inline)
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
+                    ToolbarItem(placement:.confirmationAction){Button("保存"){
+                        busy=true
+                        Task{@MainActor in
+                            defer{busy=false}
+                            do{try await onSave(SourceDocument.parseSingle(raw,kind:row.incoming.kind))}
+                            catch{self.error=error.localizedDescription}
+                        }
+                    }.disabled(busy)}
+                }
+                .alert("格式错误",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+                .task{raw=(try? row.incoming.editableJSON()) ?? ""}
+        }.interactiveDismissDisabled(busy)
     }
 }

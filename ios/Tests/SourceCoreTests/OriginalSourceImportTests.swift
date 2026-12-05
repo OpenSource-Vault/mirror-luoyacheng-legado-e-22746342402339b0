@@ -17,6 +17,19 @@ final class OriginalSourceImportTests:XCTestCase{
         XCTAssertEqual(selected.first?.groups,["旧组","新组"])
         XCTAssertEqual(selected.first?.enabled,false)
     }
+    func testManifestAndEditablePreview()throws{
+        let manifest=Data(#"{"sourceUrls":["https://example.test/a","https://example.test/a","https://example.test/b#requestWithoutUA"]}"#.utf8)
+        XCTAssertEqual(try OriginalSourceManifest.urls(in:manifest),["https://example.test/a","https://example.test/b#requestWithoutUA"])
+        XCTAssertNil(try OriginalSourceManifest.urls(in:Data(#"[{"bookSourceUrl":"a"}]"#.utf8)))
+        XCTAssertThrowsError(try OriginalSourceManifest.urls(in:Data(#"{"sourceUrls":[1]}"#.utf8)))
+        let docs=try SourceCodec.decode(Data(#"[{"bookSourceUrl":"a","bookSourceName":"A"},{"bookSourceUrl":"b"}]"#.utf8))
+        let plan=try OriginalSourceImport(incoming:docs,current:[],kind:.book)
+        let edited=try SourceDocument.parseSingle(#"{"bookSourceUrl":"c","bookSourceName":"C"}"#,kind:.book)
+        let result=try plan.replacing(docs[0].id,with:edited,current:[])
+        XCTAssertEqual(result.rows.map{$0.incoming.url},["c","b"])
+        XCTAssertThrowsError(try plan.replacing(docs[0].id,with:docs[1],current:[]))
+        XCTAssertEqual(try result.selected([edited.id],keepName:false,keepGroup:false,keepEnable:false),[edited])
+    }
     func testLargeSourceCollectionAndBOM()throws{
         let docs=(0..<464).map{index in SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test/\(index)"),"bookSourceName":.string("测试\(index)"),"jsLib":.string(String(repeating:"a",count:index<3 ? 272000:13000))])}
         let data=try SourceCodec.encode(docs)

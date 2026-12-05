@@ -21,6 +21,11 @@ public struct OriginalSourceImport:Sendable{
         let existing=Dictionary(uniqueKeysWithValues:SourceStore.merge([],current).map{($0.id,$0)})
         rows=items.map{ImportSourceRow(incoming:$0,current:existing[$0.id])}
     }
+    public func replacing(_ id:String,with document:SourceDocument,current:[SourceDocument])throws->OriginalSourceImport{
+        guard let row=rows.first(where:{$0.id==id}),row.incoming.kind==document.kind else{throw SourceEditError.missing}
+        guard !rows.contains(where:{$0.id != id && $0.id==document.id}) else{throw SourceEditError.duplicate}
+        return try OriginalSourceImport(incoming:rows.map{$0.id==id ? document:$0.incoming},current:current,kind:document.kind)
+    }
     public var initiallySelected:Set<String>{Set(rows.filter{$0.state != .existing}.map(\.id))}
     public func selected(_ ids:Set<String>,keepName:Bool,keepGroup:Bool,keepEnable:Bool,group:String="",appendGroup:Bool=false)throws->[SourceDocument]{
         guard !ids.isEmpty,ids.isSubset(of:Set(rows.map(\.id))) else{throw SourceEditError.emptySelection}
@@ -40,5 +45,22 @@ public struct OriginalSourceImport:Sendable{
             let groups=appendGroup ? (doc.groups+[group]).joined(separator:","):group
             return try doc.updating(SourceMetadataPatch(groups:groups))
         }
+    }
+}
+
+// Original association import accepts either source definitions or a sourceUrls
+// manifest. Parse only; downloading remains a separately bounded UI operation.
+public enum OriginalSourceManifest {
+    public static func urls(in data:Data)throws->[String]? {
+        guard data.count<=32*1024*1024 else{throw SourceImportError.tooLarge}
+        guard let root=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let raw=root["sourceUrls"] else{return nil}
+        guard let list=raw as? [String],!list.isEmpty,list.count<=64 else{throw SourceEditError.invalid}
+        var seen=Set<String>()
+        return try list.map{value in
+            let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !trimmed.isEmpty,trimmed.utf8.count<=8192 else{throw SourceEditError.invalid}
+            return trimmed
+        }.filter{seen.insert($0).inserted}
     }
 }

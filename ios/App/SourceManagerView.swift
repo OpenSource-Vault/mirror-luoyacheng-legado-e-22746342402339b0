@@ -26,6 +26,7 @@ struct SourceJSONFile:FileDocument {
     var transport:AnonymousSearchTransport?=nil
     @State private var keyword=""
     @State private var group:SourceGroupFilter = .all
+    private func selectGroup(_ value:SourceGroupFilter = .all,enabled state:SourceEnabledFilter = .all,discovery:Int=0,login:Bool=false){group=value;enabled=state;discoveryFilter=discovery;loginFilter=login;checkFilter="全部"}
     @State private var enabled:SourceEnabledFilter = .all
     @State private var sort:SourceSort = .original
     @State private var selection=Set<String>()
@@ -232,15 +233,15 @@ struct SourceJSONFile:FileDocument {
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
-                    Button("全部"){group = .all;enabled = .all;discoveryFilter=0;loginFilter=false}
+                    Button("全部"){selectGroup()}
                     Button("分组管理"){selecting=true;groupText="";groupDialog=true}
-                    Button("已启用"){enabled = .enabled}
-                    Button("未启用"){enabled = .disabled}
-                    Button("需要登录"){loginFilter=true}
-                    Button("未分组"){group = .ungrouped}
-                    Button("启用发现"){discoveryFilter=1}
-                    Button("未启用发现"){discoveryFilter=2}
-                    ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self){name in Button(name){group = .named(name)}}
+                    Button("已启用"){selectGroup(enabled:.enabled)}
+                    Button("未启用"){selectGroup(enabled:.disabled)}
+                    Button("需要登录"){selectGroup(login:true)}
+                    Button("未分组"){selectGroup(.ungrouped)}
+                    Button("启用发现"){selectGroup(discovery:1)}
+                    Button("未启用发现"){selectGroup(discovery:2)}
+                    ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self){name in Button(name){selectGroup(.named(name))}}
                 }label:{Image(systemName:"square.stack")}
             }
             ToolbarItem(placement:.topBarTrailing){

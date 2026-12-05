@@ -17,6 +17,8 @@ import NetworkCore
     @State private var preview:[SourceDocument]=[]
     @State private var originalPreview:OriginalSourceImport?
     @State private var showOriginalPreview=false
+    @State private var pendingManifest:[String]=[]
+    @State private var confirmManifest=false
     @State private var replace=false
     @State private var work:Task<Void,Never>?
     @State private var saving=false
@@ -27,13 +29,13 @@ import NetworkCore
                 Section("在线书源 JSON 地址"){
                     TextField("https://",text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .disabled(work != nil || saving || passphrase != nil)
-                        .onChange(of:address){_,_ in preview=[]}
+                        .onChange(of:address){_,_ in preview=[];originalPreview=nil;pendingManifest=[];pendingManifest=[]}
                     Button("获取并预览"){load()}.disabled(work != nil || saving || address.isEmpty)
                     if work != nil{Button("取消请求",role:.cancel){work?.cancel()}}
                     if let passphrase{Text("口令类型："+passphrase.kind.title+"；只导入匹配类型的 JSON。").font(.caption)}
-                    Text("仅访问明确输入的 HTTPS 地址；不运行脚本，拒绝跨站重定向。单次最多 8 MiB。").font(.caption)
+                    Text("支持书源 JSON 和 sourceUrls 集合；集合地址确认后获取，不执行脚本。单文件及集合累计上限 32 MiB。").font(.caption)
                 }
-                if originalKind != nil,let originalPreview{Button("导入书源（\(originalPreview.rows.count) 条）"){showOriginalPreview=true}}
+                if let originalPreview{Button("导入书源（\(originalPreview.rows.count) 条）"){showOriginalPreview=true}}
                 if originalKind == nil,!preview.isEmpty{
                     Section("预览 · \(preview.count) 条"){
                         ForEach(Array(preview.prefix(50).enumerated()),id:\.offset){item in
@@ -46,6 +48,10 @@ import NetworkCore
                 }
             }.navigationTitle("网络导入")
                 .sheet(isPresented:$showOriginalPreview){if let originalPreview{OriginalSourceImportView(preview:originalPreview,repository:repository){result in onSave(result);dismiss()}}}
+                .confirmationDialog("获取集合中的 \(pendingManifest.count) 个书源地址？",isPresented:$confirmManifest,titleVisibility:.visible){
+                    Button("确定"){loadManifest()}
+                    Button("取消",role:.cancel){pendingManifest=[]}
+                }message:{Text("将依次访问集合列出的 HTTPS 地址，不发送 Cookie 或登录信息。")}
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
                 .alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving).onDisappear{work?.cancel()}
@@ -54,15 +60,17 @@ import NetworkCore
     private func load(){
         let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)
         if let passphrase,passphrase.isExpired() || passphrase.url != raw || passphrase.kind.sourceKind==nil{error="口令已过期、地址改变或类型暂不支持";return}
-        guard raw.utf8.count<=8192,let url=URL(string:raw),let origin=HTTPSOrigin(url) else{error="请输入有效 HTTPS 地址";return}
+        guard raw.utf8.count<=8192,(try? importRequest(raw)) != nil else{error="请输入有效 HTTPS 地址";return}
         preview=[];originalPreview=nil
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
-                let response=try await client.perform(SourceRequest(url:url))
-                guard origin.allows(response.url) else{throw NetworkError.invalidURL}
-                let documents=try await Task.detached{try SourceCodec.decode(response.data)}.value
+                let data=try await download(raw)
+                if passphrase == nil,let urls=try OriginalSourceManifest.urls(in:data){
+                    for url in urls{_ = try importRequest(url)}
+                    pendingManifest=urls;confirmManifest=true;return
+                }
+                let documents=try await Task.detached{try SourceCodec.decode(data)}.value
                 try Task.checkCancellation()
                 let filtered=passphrase?.kind.sourceKind.map{kind in documents.filter{$0.kind==kind}} ?? documents
                 guard !filtered.isEmpty else{throw SourceEditError.invalid}
@@ -71,6 +79,43 @@ import NetworkCore
                     showOriginalPreview=true
                 }else{preview=filtered}
             }catch is CancellationError{}catch{self.error="无法读取有效书源 JSON；请检查地址、权限和格式。"}
+        }
+    }
+    private func importRequest(_ raw:String)throws->SourceRequest{
+        let marker="#requestWithoutUA"
+        let noUA=raw.hasSuffix(marker)
+        let address=noUA ? String(raw.dropLast(marker.count)):raw
+        guard let url=URL(string:address),HTTPSOrigin(url) != nil else{throw NetworkError.invalidURL}
+        return SourceRequest(url:url,headers:noUA ? ["User-Agent":"null"]:[:])
+    }
+    private func download(_ raw:String,limit:Int=32*1024*1024)async throws->Data{
+        let request=try importRequest(raw)
+        guard let origin=HTTPSOrigin(request.url),limit>0 else{throw NetworkError.invalidURL}
+        let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:limit,loginOrigin:origin)
+        let response=try await client.perform(request)
+        guard origin.allows(response.url) else{throw NetworkError.invalidURL}
+        return response.data
+    }
+    private func loadManifest(){
+        let addresses=pendingManifest;pendingManifest=[]
+        guard !addresses.isEmpty,work == nil else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                var documents:[SourceDocument]=[]
+                var remaining=32*1024*1024
+                for address in addresses{
+                    try Task.checkCancellation()
+                    let data=try await download(address,limit:remaining)
+                    remaining-=data.count
+                    let batch=try await Task.detached{try SourceCodec.decode(data)}.value
+                    documents.append(contentsOf:batch)
+                }
+                try Task.checkCancellation()
+                let kind=originalKind ?? .book
+                originalPreview=try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind)
+                showOriginalPreview=true
+            }catch is CancellationError{}catch{self.error="集合导入失败：\(error.localizedDescription)"}
         }
     }
     private func save(){
