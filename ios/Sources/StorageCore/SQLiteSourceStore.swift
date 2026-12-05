@@ -781,7 +781,7 @@ extension SQLiteSourceStore {
             var merged=incoming.map{article -> FeedArticle in
                 var item=article
                 if let prior=lookup[item.id]{
-                    item.isRead=prior.isRead;item.favorite=prior.favorite
+                    item.isRead=prior.isRead;item.favorite=prior.favorite;item.favoriteGroup=prior.favoriteGroup
                     if item.link==prior.link{item.detailBody=prior.detailBody}
                     let memberships=Set((item.categoryIDs ?? [])+(prior.categoryIDs ?? []))
                     if !memberships.isEmpty{item.categoryIDs=memberships.sorted()}
@@ -813,9 +813,27 @@ extension SQLiteSourceStore {
             var articles=try feedRows(db,sourceID:sourceID)
             guard let i=articles.firstIndex(where:{$0.id==id}) else{throw SourceEditError.missing}
             if let read{articles[i].isRead=read}
-            if let favorite{articles[i].favorite=favorite}
+            if let favorite{articles[i].favorite=favorite;if !favorite{articles[i].favoriteGroup=nil}}
             guard articles.filter(\.favorite).count<=200 else{throw StorageError("RSS favorite limit")}
             try writeFeed(db,sourceID:sourceID,articles:articles)
+        }}
+    }
+    public func moveFeedFavorite(sourceID:String,id:String,group:String)throws{
+        let name=group.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard FeedArticle.validFavoriteGroup(name) else{throw StorageError("Invalid RSS favorite group")}
+        try withDatabase{db in try transaction(db){
+            var items=try feedRows(db,sourceID:sourceID)
+            guard let index=items.firstIndex(where:{$0.id==id && $0.favorite}) else{throw SourceEditError.missing}
+            items[index].favoriteGroup=name;try writeFeed(db,sourceID:sourceID,articles:items)
+        }}
+    }
+    public func clearFeedFavoriteGroup(_ group:String?)throws{
+        try withDatabase{db in try transaction(db){
+            let all=try statement(db,"SELECT payload FROM rss_articles"){stmt in try readRecords(db,stmt,as:[FeedArticle].self)}
+            for var items in all{guard let sourceID=items.first?.sourceID else{continue};try Task.checkCancellation()
+                for i in items.indices where items[i].favorite && (group==nil || items[i].resolvedFavoriteGroup==group){items[i].favorite=false;items[i].favoriteGroup=nil}
+                try writeFeed(db,sourceID:sourceID,articles:items)
+            }
         }}
     }
     public func clearFeedFavorites(sourceIDs:Set<String>)throws{
@@ -997,6 +1015,8 @@ public actor SourceRepository {
     public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil)throws{try store.mergeFeed(expected:expected,incoming:incoming,categoryID:categoryID)}
     public func saveFeedBody(expected:SourceDocument,id:String,link:String?,body:String)throws->FeedArticle{try store.saveFeedBody(expected:expected,id:id,link:link,body:body)}
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}
+    public func moveFeedFavorite(sourceID:String,id:String,group:String)throws{try store.moveFeedFavorite(sourceID:sourceID,id:id,group:group)}
+    public func clearFeedFavoriteGroup(_ group:String?)throws{try store.clearFeedFavoriteGroup(group)}
     public func clearFeedFavorites(sourceIDs:Set<String>)throws{try store.clearFeedFavorites(sourceIDs:sourceIDs)}
     public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{try store.clearFeed(sourceID:sourceID,keepFavorites:keepFavorites)}
     public func offlineJob(bookID:String)throws->OfflineJob?{try store.offlineJob(bookID:bookID)}

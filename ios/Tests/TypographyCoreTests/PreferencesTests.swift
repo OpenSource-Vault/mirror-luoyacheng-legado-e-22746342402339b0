@@ -30,6 +30,17 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(value)).layout.animation,.simulation)
         XCTAssertEqual(OriginalPageAnimation.allCases.count,5)
     }
+    func testOriginalStyleExchangeRoundTrip()throws{
+        let raw=Data(#"[{"name":"样式","bgStr":"#ffc0edc6","bgStrNight":"#000000","textColor":"#0b0b0b","textColorNight":"#ADADAD","textSize":24,"paragraphIndent":"　　","paddingLeft":22,"pageAnim":2,"tipHeaderLeft":7}]"#.utf8)
+        let style=try XCTUnwrap(OriginalStyleExchange.decode(raw).first)
+        let prefs=try style.applying(to:ReadingPreferences(),shareLayout:false)
+        XCTAssertEqual(prefs.customBackground,"C0EDC6");XCTAssertEqual(prefs.fontSize,24)
+        XCTAssertEqual(prefs.layout.left,22);XCTAssertEqual(prefs.layout.animation,.simulation);XCTAssertEqual(prefs.layout.header[0],.book)
+        let captured=try OriginalStyleExchange.Style.capture(prefs,name:"另存")
+        XCTAssertEqual(try OriginalStyleExchange.decode(OriginalStyleExchange.encode([captured])),[captured])
+        XCTAssertEqual(try captured.applying(to:ReadingPreferences(),shareLayout:true).fontSize,20)
+        XCTAssertThrowsError(try OriginalStyleExchange.decode(Data(#"{"name":"外部","bgType":2,"bgStr":"/tmp/image.jpg"}"#.utf8)))
+    }
     func testFontSizeRepagination()throws{
         let raw=String(repeating:"中文阅读测试。新的段落。\n",count:200)
         let size=CGSize(width:250,height:350)

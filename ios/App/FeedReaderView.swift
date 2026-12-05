@@ -29,6 +29,9 @@ import RSSCore
     @State private var layoutMode=0
     @State private var favoriteClear=false
     @State private var favoriteClearAll=false
+    @State private var movingFavorite:FeedArticle?
+    @State private var favoriteGroupName=""
+    private var favoriteGroups:[String]{Array(Set(articles.filter(\.favorite).map(\.resolvedFavoriteGroup))).sorted()}
     @State private var initialPrompt=false
     @State private var showHistory=false
     @State private var categories:[OriginalFeedCategory]=[]
@@ -41,6 +44,7 @@ import RSSCore
     private var selected:SourceDocument?{feeds.first{$0.id==sourceID}}
     private var groups:[String]{SourceQuery.groups(in:sources,kind:.rss)}
     private var visible:[FeedArticle]{
+        if initialFilter=="favorite"{return articles.filter{a in a.favorite && (group.map{a.resolvedFavoriteGroup==$0} ?? true) && (keyword.isEmpty || a.title.localizedCaseInsensitiveContains(keyword) || a.displayBody.localizedCaseInsensitiveContains(keyword))}}
         let ids=Set(feeds.filter{source in (group.map{source.groups.contains($0)} ?? true) && (sourceID==nil || source.id==sourceID)}.map(\.id))
         return articles.filter{a in
             ids.contains(a.sourceID) && (initialSourceID==nil || a.belongs(to:selectedCategory?.id)) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) && (!showHistory || a.isRead) &&
@@ -65,7 +69,7 @@ import RSSCore
             if initialFilter=="favorite"{
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("全部"){group=nil}
-                    ForEach(groups,id:\.self){name in Button(name){group=name}}
+                    ForEach(favoriteGroups,id:\.self){name in Button(name){group=name}}
                 }label:{Image(systemName:"folder")}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("删除选中分组",role:.destructive){favoriteClearAll=false;favoriteClear=true}.disabled(group==nil)
@@ -90,6 +94,7 @@ import RSSCore
             }
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
+        .alert("移动收藏分组",isPresented:Binding(get:{movingFavorite != nil},set:{if !$0{movingFavorite=nil}})){TextField("分组名称",text:$favoriteGroupName);Button("保存"){if let item=movingFavorite{moveFavorite(item)}};Button("取消",role:.cancel){movingFavorite=nil}}
         .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
         .sheet(isPresented:$adding){addView}
         .confirmationDialog("允许离线 JS 计算订阅分类？",isPresented:$categoryConfirm,titleVisibility:.visible){Button("加载分类"){loadDynamicCategories()}}message:{Text("只执行分类脚本，不允许脚本联网。")}
@@ -99,7 +104,7 @@ import RSSCore
         .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0));loadCategories(prompt:false)};Task{await reload();if !initialPrompt,selected?.enabled==true,selectedCategory != nil,visible.isEmpty{initialPrompt=true;confirmation=true}}}
         .onChange(of:sources){_,_ in
             if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
-            if let group,!groups.contains(group){self.group=nil}
+            if let group,initialFilter != "favorite",!groups.contains(group){self.group=nil}
             loadCategories(prompt:false);Task{await reload()}
         }
         .onDisappear{work?.cancel()}
@@ -156,6 +161,7 @@ import RSSCore
     }
     private func articleLink(_ article:FeedArticle)->some View{
         NavigationLink{FeedArticleView(article:article,repository:repository,source:feeds.first{$0.id==article.sourceID},transport:transport,loginRegistry:loginRegistry)}label:{articleRow(article)}
+            .contextMenu{if article.favorite{Button("移动分组"){favoriteGroupName=article.resolvedFavoriteGroup;movingFavorite=article}}}
             .swipeActions{
                 Button(article.favorite ? "取消收藏":"收藏"){change(article,favorite:!article.favorite)}.tint(.orange)
                 Button(article.isRead ? "未读":"已读"){change(article,read:!article.isRead)}.tint(.blue)
@@ -167,8 +173,12 @@ import RSSCore
         Task{@MainActor in do{sources=try await repository.save(SourceDocument(kind:.rss,fields:fields),expected:source);layoutMode=value}catch{message=error.localizedDescription}}
     }
     private func clearFavorites(){
-        let ids=Set(feeds.filter{source in favoriteClearAll || (group.map{source.groups.contains($0)} ?? false)}.map(\.id))
-        Task{@MainActor in do{try await repository.clearFeedFavorites(sourceIDs:ids);await reload()}catch{message=error.localizedDescription}}
+        let target=favoriteClearAll ? nil:group
+        Task{@MainActor in do{try await repository.clearFeedFavoriteGroup(target);await reload();if let group,!favoriteGroups.contains(group){self.group=nil}}catch{message=error.localizedDescription}}
+    }
+    private func moveFavorite(_ article:FeedArticle){
+        let name=favoriteGroupName;movingFavorite=nil
+        Task{@MainActor in do{try await repository.moveFeedFavorite(sourceID:article.sourceID,id:article.id,group:name);await reload()}catch{message=error.localizedDescription}}
     }
     private func articleRow(_ article:FeedArticle)->some View{
         VStack(alignment:.leading,spacing:4){

@@ -133,6 +133,20 @@ final class FeedTests:XCTestCase{
         XCTAssertEqual(try store.feedArticles().filter{$0.belongs(to:planA.categoryID)}.count,0)
         XCTAssertEqual(try store.feedArticles().filter{$0.belongs(to:planB.categoryID)}.count,2)
     }
+    func testIndependentFavoriteGroupPersistsAcrossRefresh()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),src=try source()
+        _=try store.merge([src])
+        let items=try parse(FeedPlan(source:src),"<rss><channel><item><guid>1</guid><title>甲</title></item><item><guid>2</guid><title>乙</title></item></channel></rss>")
+        try store.mergeFeed(expected:src,incoming:items)
+        for item in items{try store.setFeedState(sourceID:src.id,id:item.id,read:nil,favorite:true)}
+        try store.moveFeedFavorite(sourceID:src.id,id:items[0].id,group:"资料")
+        try store.mergeFeed(expected:src,incoming:items)
+        XCTAssertEqual(try store.feedArticles().first?.resolvedFavoriteGroup,"资料")
+        try store.clearFeedFavoriteGroup("资料")
+        XCTAssertEqual(try store.feedArticles().filter(\.favorite).map(\.id),[items[1].id])
+    }
     func testPersistenceFavoritesAndSourceDeletion()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
