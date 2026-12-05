@@ -88,3 +88,14 @@ public enum ShelfRefreshPolicy{
         }.prefix(limit))
     }
 }
+
+/// Explicit reading history for books still on the shelf. Last known position
+/// is authoritative; books never opened do not appear in the history.
+public enum ShelfReadingHistory{
+    public static func entries(_ books:[LibraryRecord],limit:Int=500)->[LibraryRecord]{
+        guard (1...500).contains(limit) else{return []}
+        return Array(books.filter{$0.shelfRecent>0 && $0.readingPosition != nil}.sorted{
+            $0.shelfRecent==$1.shelfRecent ? $0.id<$1.id:$0.shelfRecent>$1.shelfRecent
+        }.prefix(limit))
+    }
+}

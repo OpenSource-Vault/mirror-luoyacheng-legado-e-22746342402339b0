@@ -77,7 +77,7 @@ public actor OnlineRuleSession {
               baseURL.map({permission.origin.allows($0)}) ?? true,input.utf8.count<=512*1024 else{throw SearchFailure.permission}
         let stages=try Self.stages(rule,list:list,permission:permission)
         if stages.count==1,case .selector(let selector)=stages[0]{
-            return list ? try RuleEngine().elements(selector,in:input) : try RuleEngine().strings(selector,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
+            return list ? try RuleEngine().elements(rule,in:input) : try RuleEngine().strings(selector,in:input,baseURL:baseURL,resolveURLs:resolveURLs)
         }
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         if library==nil{

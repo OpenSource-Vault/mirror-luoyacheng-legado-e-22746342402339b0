@@ -42,6 +42,8 @@ public struct ScriptVariables: Codable, Equatable, Sendable {
     public var source:[String:String]
     public var books:[String:[String:String]]
     public var chapters:[String:[String:String]]
+    // Independent BaseSource variable, not a magic key in the named map.
+    public var sourceVariable:String?
     public init(source:[String:String]=[:],books:[String:[String:String]]=[:],chapters:[String:[String:String]]=[:]) {
         self.source=source;self.books=books;self.chapters=chapters
     }
@@ -68,11 +70,27 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?) {
         self.variables=variables;self.context=context;self.downstream=downstream
     }
-    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable"]+(downstream?.additionalMethods ?? []) }
+    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
+        if name=="getVariable" || name=="putVariable"{
+            lock.lock();defer{lock.unlock()}
+            if name=="getVariable"{
+                guard args.isEmpty else{return ScriptEnvelope.fail("Invalid variable call")}
+                return ScriptEnvelope.ok(.string(variables.sourceVariable ?? ""))
+            }
+            guard args.count==1 else{return ScriptEnvelope.fail("Invalid variable call")}
+            var next=variables
+            if args[0] == .null{next.sourceVariable=nil}
+            else{
+                guard let value=args[0].string,value.utf8.count<=64*1024 else{return ScriptEnvelope.fail("Invalid variable value")}
+                next.sourceVariable=value
+            }
+            guard let data=try? JSONEncoder().encode(next),data.count<=512*1024 else{return ScriptEnvelope.fail("Variable quota")}
+            variables=next;return ScriptEnvelope.ok(.null)
+        }
         if !["get","put","getSourceVariable","putSourceVariable"].contains(name) || (name=="get" && args.count>=2) {
             if let downstream,downstream.additionalMethods.contains(name) { return downstream.invoke(request,control:control) }
             return pure.invoke(request,control:control)

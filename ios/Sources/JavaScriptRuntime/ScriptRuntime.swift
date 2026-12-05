@@ -210,7 +210,14 @@ public actor ScriptRuntime {
           delete globalThis[name];
       }
       if (typeof java !== 'undefined' && typeof java.get === 'function' && typeof source !== 'undefined' && source && typeof source === 'object') {
-        Object.defineProperties(source,{get:{value:k=>java.getSourceVariable(k)},put:{value:(k,v)=>java.putSourceVariable(k,v)}});
+        Object.defineProperties(source,{
+          get:{value:k=>java.getSourceVariable(k)},
+          put:{value:(k,v)=>java.putSourceVariable(k,v)},
+          getVariable:{value:()=>java.getVariable()},
+          putVariable:{value:v=>java.putVariable(v===undefined?null:v)},
+          setVariable:{value:v=>java.putVariable(v===undefined?null:v)},
+          getKey:{value:()=>source.bookSourceUrl ?? source.sourceUrl ?? ''}
+        });
       }
     })()
     """

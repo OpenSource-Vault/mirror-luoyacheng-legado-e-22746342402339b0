@@ -215,6 +215,7 @@ import LocalBookCore
                 Text("作者").tag(ShelfSort.author)
                 Text("最近阅读").tag(ShelfSort.recent)
             }
+            NavigationLink("阅读历史"){historyList}
             if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){jobList}}
             if selecting{
                 Button("选择当前列表"){selection.formUnion(visible.map(\.id))}
@@ -223,6 +224,25 @@ import LocalBookCore
                 Button("删除所选 \(selection.count) 本",role:.destructive){deleting=true}.disabled(selection.isEmpty)
             }
         }
+    }
+    private var historyList:some View{
+        List{
+            let history=ShelfReadingHistory.entries(books)
+            if history.isEmpty{Text("暂无阅读记录").foregroundStyle(.secondary)}
+            ForEach(history){book in
+                NavigationLink{destination(book)}label:{
+                    VStack(alignment:.leading,spacing:5){
+                        Text(book.title).font(.headline)
+                        if let position=book.readingPosition{
+                            Text(position.chapterTitle).font(.subheadline)
+                            Text("第 \(position.chapterIndex+1) 章 · 字符位置 \(position.offset)").font(.caption)
+                        }
+                        Text(Date(timeIntervalSince1970:Double(book.shelfRecent)/1000),style:.date).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Text("显示仍在书架中的最近500本已读书籍。删除书籍会同时删除对应历史。").font(.caption).foregroundStyle(.secondary)
+        }.navigationTitle("阅读历史")
     }
     private var jobList:some View{
         List{

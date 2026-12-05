@@ -35,6 +35,17 @@ final class ScriptIntegrationTests:XCTestCase {
         let isolated=try await other.evaluate("java.get('x')",context:context)
         XCTAssertEqual(after,.string("chapter"));XCTAssertEqual(isolated,.string(""))
     }
+    func testSourceVariableContractAndRollback()async throws{
+        let session=SourceScriptSession(sourceID:"a",sharedScope:true)
+        let context=SourceScriptContext(source:["bookSourceUrl":.string("https://example.test")])
+        let initial=try await session.evaluate("source.putVariable('whole');source.put('named','entry');[source.getVariable(),source.get('named'),source.getKey()]",context:context)
+        XCTAssertEqual(initial,.array([.string("whole"),.string("entry"),.string("https://example.test")]))
+        do{_ = try await session.evaluate("source.setVariable('bad');throw Error('rollback')",context:context);XCTFail("expected rollback")}catch{}
+        let after=try await session.evaluate("source.getVariable()",context:context)
+        XCTAssertEqual(after,.string("whole"))
+        let cleared=try await session.evaluate("source.setVariable(null);[source.getVariable(),source.get('named')]",context:context)
+        XCTAssertEqual(cleared,.array([.string(""),.string("entry")]))
+    }
     func testOriginPolicyRejectsNondefaultPortsAndLocalNames() throws {
         for raw in ["https://example.test:444/","https://127.0.0.1/","https://device.local/","https://user@example.test/"] {
             let url=try XCTUnwrap(URL(string:raw))

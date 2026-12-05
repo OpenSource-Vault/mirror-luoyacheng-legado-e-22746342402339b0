@@ -57,6 +57,13 @@ final class BookShelfTests:XCTestCase {
         XCTAssertEqual(attempted.fields["readerLastAutoRefreshAttempt"],.integer(100_000))
         XCTAssertTrue(ShelfRefreshPolicy.due([attempted],now:now,intervalHours:6).isEmpty)
     }
+    func testReadingHistoryOnlyContainsBooksWithPosition()throws{
+        let base=LibraryRecord(fields:["bookUrl":.string("a"),"name":.string("A")])
+        let read=try base.updatingReading(position:ReadingPosition(chapterURL:"one",chapterIndex:0,chapterTitle:"一",offset:3))
+        let unopened=LibraryRecord(fields:["bookUrl":.string("b"),"durChapterTime":.integer(100)])
+        XCTAssertEqual(ShelfReadingHistory.entries([base,unopened,read]),[read])
+        XCTAssertTrue(ShelfReadingHistory.entries([read],limit:0).isEmpty)
+    }
     func testAtomicInsertAndNoOverwrite()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
