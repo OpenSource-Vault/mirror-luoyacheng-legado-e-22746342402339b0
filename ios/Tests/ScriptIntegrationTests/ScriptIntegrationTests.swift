@@ -100,6 +100,19 @@ final class ScriptIntegrationTests:XCTestCase {
         do { _=try await SourceScriptSession(sourceID:"a").evaluate("java.ajax('/a')",context:SourceScriptContext(),additional:network);XCTFail("expected denial") } catch {}
         let count=await fixture.count();XCTAssertEqual(count,0)
     }
+    func testRedactedNetworkDenialAndQuota() async throws {
+        let fixture=Fixture(),session=SourceScriptSession(sourceID:"a")
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base],maxRequests:1),transport:fixture,baseURL:base)
+        let value=try await session.evaluate("""
+        const errors=[];
+        for(const url of ['https://other.test/private?token=secret','/a','/b']){
+            try{java.ajax(url)}catch(e){errors.push(String(e.message))}
+        }
+        errors
+        """,context:SourceScriptContext(),additional:network)
+        XCTAssertEqual(value,.array([.string("NETWORK_DENIED"),.string("NETWORK_QUOTA")]))
+        let count=await fixture.count();XCTAssertEqual(count,1)
+    }
     func testAjaxConnectAndHeaders() async throws {
         let fixture=Fixture()
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)

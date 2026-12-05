@@ -202,3 +202,5 @@ iOS 实现对照：`50725bfc9d13c72e95e4e81538af4b2035f59933`。本清单是源�
 - 当前无法在真实 iPhone 或 Android 对照实例执行契约；需可运行的 Android 基准环境、iOS 构建与实际安装。开发侧承担实现与自动化测试，不要求用户交付秘密凭证。
 
 第二十六批：对照 AnalyzeRule NativeObject 分支，接入简单自有字段、标量、字符串列表和空规则返回；对照 JsExtensions.base64DecodeToByteArray 接入 null/blank，新增合成契约测试。保留 JSONPath 显式输入扩展，复杂 NativeObject、HTML4 unescape、对象类型、全部重载及真实 Android 差分仍未等效。B10 47543098512 已通过；本批待验收。
+
+第二十七批：新增机读入口清单 `CCSSNE-BRIDGE-CONTRACTS.json`（116 个所属类/方法组合、109 个去重方法名）；未逐重载核实者明确标记待核实。修正 encodeURI 的安全字符/连续字符段编码、UTF-16 字节序与 BOM、未知字符集返回空串；添加合成测试。网络桥接增加脱敏错误类别，不扩大授权。Android 实机差分及本批 CI 尚未完成。

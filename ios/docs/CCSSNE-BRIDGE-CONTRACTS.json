@@ -1,0 +1,1987 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "aa8819f383933923c4355801420e531aa80482f5",
+  "baseIOSCommit": "cbd167fd39200be1585192d422712bfce400d971",
+  "scope": "Lexical inventory; not runtime coverage. Empty overloads are unknown, not absent.",
+  "entries": [
+    {
+      "owner": "JsExtensions.kt",
+      "method": "ajax",
+      "upstreamDeclarations": [
+        {
+          "line": 93,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L93"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "ajaxAll",
+      "upstreamDeclarations": [
+        {
+          "line": 113,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L113"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "androidId",
+      "upstreamDeclarations": [
+        {
+          "line": 981,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L981"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "base64Decode",
+      "upstreamDeclarations": [
+        {
+          "line": 460,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L460"
+        },
+        {
+          "line": 464,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L464"
+        },
+        {
+          "line": 468,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L468"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "base64DecodeToByteArray",
+      "upstreamDeclarations": [
+        {
+          "line": 472,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L472"
+        },
+        {
+          "line": 479,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L479"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "base64Encode",
+      "upstreamDeclarations": [
+        {
+          "line": 486,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L486"
+        },
+        {
+          "line": 490,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L490"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "bytesToStr",
+      "upstreamDeclarations": [
+        {
+          "line": 449,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L449"
+        },
+        {
+          "line": 453,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L453"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "cacheFile",
+      "upstreamDeclarations": [
+        {
+          "line": 278,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L278"
+        },
+        {
+          "line": 286,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L286"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "connect",
+      "upstreamDeclarations": [
+        {
+          "line": 129,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L129"
+        },
+        {
+          "line": 145,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L145"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "deleteFile",
+      "upstreamDeclarations": [
+        {
+          "line": 609,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L609"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "downloadFile",
+      "upstreamDeclarations": [
+        {
+          "line": 322,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L322"
+        },
+        {
+          "line": 357,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L357"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "encodeURI",
+      "upstreamDeclarations": [
+        {
+          "line": 527,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L527"
+        },
+        {
+          "line": 535,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L535"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "signature-ok",
+      "overloads": [
+        {
+          "signature": "encodeURI(str: String): String",
+          "nullable": false
+        },
+        {
+          "signature": "encodeURI(str: String, enc: String): String",
+          "nullable": false
+        }
+      ],
+      "authorization": "none",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run",
+      "fixture": {
+        "test": "ScriptTests.testOriginalFormEncodingOverloads",
+        "inputs": [
+          "a 中+",
+          "a中 文",
+          "abc",
+          "é"
+        ],
+        "expected": [
+          "a+%E4%B8%AD%2B",
+          "a%4E%2D+%65%87",
+          "a%FE%FF%4E%2D+%FE%FF%65%87",
+          "a%2D%4E+%87%65",
+          "",
+          "%E9"
+        ],
+        "note": "Source-derived expectations; Android execution pending."
+      }
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "get",
+      "upstreamDeclarations": [
+        {
+          "line": 378,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L378"
+        }
+      ],
+      "iosEntry": "上下文桥接 / 网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "get7zByteArrayContent",
+      "upstreamDeclarations": [
+        {
+          "line": 780,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L780"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "get7zStringContent",
+      "upstreamDeclarations": [
+        {
+          "line": 717,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L717"
+        },
+        {
+          "line": 723,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L723"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getCookie",
+      "upstreamDeclarations": [
+        {
+          "line": 305,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L305"
+        },
+        {
+          "line": 309,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L309"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getFile",
+      "upstreamDeclarations": [
+        {
+          "line": 566,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L566"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getRarByteArrayContent",
+      "upstreamDeclarations": [
+        {
+          "line": 762,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L762"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getRarStringContent",
+      "upstreamDeclarations": [
+        {
+          "line": 700,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L700"
+        },
+        {
+          "line": 706,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L706"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getSource",
+      "upstreamDeclarations": [
+        {
+          "line": 85,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L85"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getTxtInFolder",
+      "upstreamDeclarations": [
+        {
+          "line": 659,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L659"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getVerificationCode",
+      "upstreamDeclarations": [
+        {
+          "line": 256,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L256"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getWebViewUA",
+      "upstreamDeclarations": [
+        {
+          "line": 555,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L555"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getZipByteArrayContent",
+      "upstreamDeclarations": [
+        {
+          "line": 734,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L734"
+        }
+      ],
+      "iosEntry": "工具桥接 / 网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "getZipStringContent",
+      "upstreamDeclarations": [
+        {
+          "line": 683,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L683"
+        },
+        {
+          "line": 689,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L689"
+        }
+      ],
+      "iosEntry": "工具桥接 / 网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "head",
+      "upstreamDeclarations": [
+        {
+          "line": 399,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L399"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "hexDecodeToByteArray",
+      "upstreamDeclarations": [
+        {
+          "line": 495,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L495"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "hexDecodeToString",
+      "upstreamDeclarations": [
+        {
+          "line": 500,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L500"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "hexEncodeToString",
+      "upstreamDeclarations": [
+        {
+          "line": 505,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L505"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "htmlFormat",
+      "upstreamDeclarations": [
+        {
+          "line": 543,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L543"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "importScript",
+      "upstreamDeclarations": [
+        {
+          "line": 264,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L264"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "log",
+      "upstreamDeclarations": [
+        {
+          "line": 954,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L954"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "logType",
+      "upstreamDeclarations": [
+        {
+          "line": 966,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L966"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "longToast",
+      "upstreamDeclarations": [
+        {
+          "line": 946,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L946"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "openUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 985,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L985"
+        },
+        {
+          "line": 990,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L990"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "post",
+      "upstreamDeclarations": [
+        {
+          "line": 420,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L420"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "queryBase64TTF",
+      "upstreamDeclarations": [
+        {
+          "line": 802,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L802"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "queryTTF",
+      "upstreamDeclarations": [
+        {
+          "line": 813,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L813"
+        },
+        {
+          "line": 857,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L857"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "randomUUID",
+      "upstreamDeclarations": [
+        {
+          "line": 977,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L977"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "readFile",
+      "upstreamDeclarations": [
+        {
+          "line": 581,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L581"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "readTxtFile",
+      "upstreamDeclarations": [
+        {
+          "line": 589,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L589"
+        },
+        {
+          "line": 598,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L598"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "replaceFont",
+      "upstreamDeclarations": [
+        {
+          "line": 867,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L867"
+        },
+        {
+          "line": 904,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L904"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "s2t",
+      "upstreamDeclarations": [
+        {
+          "line": 551,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L551"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "startBrowser",
+      "upstreamDeclarations": [
+        {
+          "line": 233,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L233"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "startBrowserAwait",
+      "upstreamDeclarations": [
+        {
+          "line": 241,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L241"
+        },
+        {
+          "line": 249,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L249"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "strToBytes",
+      "upstreamDeclarations": [
+        {
+          "line": 440,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L440"
+        },
+        {
+          "line": 444,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L444"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "t2s",
+      "upstreamDeclarations": [
+        {
+          "line": 547,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L547"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "timeFormat",
+      "upstreamDeclarations": [
+        {
+          "line": 523,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L523"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "timeFormatUTC",
+      "upstreamDeclarations": [
+        {
+          "line": 512,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L512"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "toast",
+      "upstreamDeclarations": [
+        {
+          "line": 938,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L938"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "toNumChapter",
+      "upstreamDeclarations": [
+        {
+          "line": 916,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L916"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "toURL",
+      "upstreamDeclarations": [
+        {
+          "line": 927,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L927"
+        },
+        {
+          "line": 931,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L931"
+        }
+      ],
+      "iosEntry": "工具桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "un7zFile",
+      "upstreamDeclarations": [
+        {
+          "line": 628,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L628"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "unArchiveFile",
+      "upstreamDeclarations": [
+        {
+          "line": 646,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L646"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "unrarFile",
+      "upstreamDeclarations": [
+        {
+          "line": 637,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L637"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "unzipFile",
+      "upstreamDeclarations": [
+        {
+          "line": 619,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L619"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "webView",
+      "upstreamDeclarations": [
+        {
+          "line": 170,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L170"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "webViewGetOverrideUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 207,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L207"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "JsExtensions.kt",
+      "method": "webViewGetSource",
+      "upstreamDeclarations": [
+        {
+          "line": 188,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/help/JsExtensions.kt#L188"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "ajax",
+      "upstreamDeclarations": [
+        {
+          "line": 819,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L819"
+        }
+      ],
+      "iosEntry": "网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "evalJS",
+      "upstreamDeclarations": [
+        {
+          "line": 774,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L774"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "get",
+      "upstreamDeclarations": [
+        {
+          "line": 754,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L754"
+        }
+      ],
+      "iosEntry": "上下文桥接 / 网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getElement",
+      "upstreamDeclarations": [
+        {
+          "line": 332,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L332"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getElements",
+      "upstreamDeclarations": [
+        {
+          "line": 367,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L367"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getParamSize",
+      "upstreamDeclarations": [
+        {
+          "line": 728,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L728"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getSource",
+      "upstreamDeclarations": [
+        {
+          "line": 812,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L812"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getString",
+      "upstreamDeclarations": [
+        {
+          "line": 250,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L250"
+        },
+        {
+          "line": 256,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L256"
+        },
+        {
+          "line": 263,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L263"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "getStringList",
+      "upstreamDeclarations": [
+        {
+          "line": 163,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L163"
+        },
+        {
+          "line": 170,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L170"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "makeUpRule",
+      "upstreamDeclarations": [
+        {
+          "line": 659,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L659"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "put",
+      "upstreamDeclarations": [
+        {
+          "line": 740,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L740"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "refreshTocUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 867,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L867"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "reGetBook",
+      "upstreamDeclarations": [
+        {
+          "line": 845,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L845"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "setBaseUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 98,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L98"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "setContent",
+      "upstreamDeclarations": [
+        {
+          "line": 84,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L84"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "setRedirectUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 105,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L105"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeRule.kt",
+      "method": "splitSourceRule",
+      "upstreamDeclarations": [
+        {
+          "line": 485,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt#L485"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "evalJS",
+      "upstreamDeclarations": [
+        {
+          "line": 348,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L348"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "get",
+      "upstreamDeclarations": [
+        {
+          "line": 382,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L382"
+        }
+      ],
+      "iosEntry": "上下文桥接 / 网络桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getBody",
+      "upstreamDeclarations": [
+        {
+          "line": 797,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L797"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getByteArray",
+      "upstreamDeclarations": [
+        {
+          "line": 562,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L562"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getByteArrayAwait",
+      "upstreamDeclarations": [
+        {
+          "line": 555,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L555"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getCharset",
+      "upstreamDeclarations": [
+        {
+          "line": 733,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L733"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getGlideUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 651,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L651"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getHeaderMap",
+      "upstreamDeclarations": [
+        {
+          "line": 780,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L780"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getInputStream",
+      "upstreamDeclarations": [
+        {
+          "line": 578,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L578"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getInputStreamAwait",
+      "upstreamDeclarations": [
+        {
+          "line": 571,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L571"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getJs",
+      "upstreamDeclarations": [
+        {
+          "line": 815,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L815"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getMethod",
+      "upstreamDeclarations": [
+        {
+          "line": 725,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L725"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getOrigin",
+      "upstreamDeclarations": [
+        {
+          "line": 741,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L741"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getResponse",
+      "upstreamDeclarations": [
+        {
+          "line": 533,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L533"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getResponseAwait",
+      "upstreamDeclarations": [
+        {
+          "line": 489,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L489"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getRetry",
+      "upstreamDeclarations": [
+        {
+          "line": 749,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L749"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getServerID",
+      "upstreamDeclarations": [
+        {
+          "line": 823,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L823"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getSource",
+      "upstreamDeclarations": [
+        {
+          "line": 664,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L664"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getStrResponse",
+      "upstreamDeclarations": [
+        {
+          "line": 476,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L476"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getStrResponseAwait",
+      "upstreamDeclarations": [
+        {
+          "line": 400,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L400"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getType",
+      "upstreamDeclarations": [
+        {
+          "line": 757,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L757"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getUserAgent",
+      "upstreamDeclarations": [
+        {
+          "line": 656,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L656"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getWebJs",
+      "upstreamDeclarations": [
+        {
+          "line": 807,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L807"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "getWebViewDelayTime",
+      "upstreamDeclarations": [
+        {
+          "line": 831,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L831"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "initUrl",
+      "upstreamDeclarations": [
+        {
+          "line": 140,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L140"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "isPost",
+      "upstreamDeclarations": [
+        {
+          "line": 660,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L660"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "put",
+      "upstreamDeclarations": [
+        {
+          "line": 373,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L373"
+        }
+      ],
+      "iosEntry": "上下文桥接",
+      "status": "name-only",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setBody",
+      "upstreamDeclarations": [
+        {
+          "line": 788,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L788"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setCharset",
+      "upstreamDeclarations": [
+        {
+          "line": 729,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L729"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setHeaders",
+      "upstreamDeclarations": [
+        {
+          "line": 772,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L772"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setJs",
+      "upstreamDeclarations": [
+        {
+          "line": 811,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L811"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setMethod",
+      "upstreamDeclarations": [
+        {
+          "line": 721,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L721"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setOrigin",
+      "upstreamDeclarations": [
+        {
+          "line": 737,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L737"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setRetry",
+      "upstreamDeclarations": [
+        {
+          "line": 745,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L745"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setServerID",
+      "upstreamDeclarations": [
+        {
+          "line": 819,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L819"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setType",
+      "upstreamDeclarations": [
+        {
+          "line": 753,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L753"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setWebJs",
+      "upstreamDeclarations": [
+        {
+          "line": 803,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L803"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "setWebViewDelayTime",
+      "upstreamDeclarations": [
+        {
+          "line": 827,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L827"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "upload",
+      "upstreamDeclarations": [
+        {
+          "line": 587,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L587"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    },
+    {
+      "owner": "AnalyzeUrl.kt",
+      "method": "useWebView",
+      "upstreamDeclarations": [
+        {
+          "line": 761,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L761"
+        },
+        {
+          "line": 768,
+          "url": "https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeUrl.kt#L768"
+        }
+      ],
+      "iosEntry": "未在这三处匹配",
+      "status": "unmatched",
+      "overloads": [],
+      "authorization": "unreviewed",
+      "androidExecution": "not-run",
+      "iosExecution": "not-run"
+    }
+  ]
+}

@@ -117,8 +117,26 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             }
             return ScriptEnvelope.ok(try responseValue(response))
         } catch {
-            // No URL, response body, or credential leaks in error messages.
-            return ScriptEnvelope.fail("Network denied, failed, cancelled or over budget")
+            // Stable, redacted categories; never interpolate underlying error text,
+            // request URL, response body, or credential values.
+            let code:String
+            switch error {
+            case ScriptNetworkError.denied:code="NETWORK_DENIED"
+            case ScriptNetworkError.quota:code="NETWORK_QUOTA"
+            case ScriptNetworkError.invalid:code="NETWORK_INVALID"
+            case ScriptNetworkError.timeout:code="NETWORK_TIMEOUT"
+            case is CancellationError:code="NETWORK_CANCELLED"
+            case let failure as URLError:
+                switch failure.code {
+                case .timedOut:code="NETWORK_TIMEOUT"
+                case .cancelled:code="NETWORK_CANCELLED"
+                case .cannotFindHost,.dnsLookupFailed:code="NETWORK_DNS"
+                default:code="NETWORK_TRANSPORT"
+                }
+            case NetworkError.bodyTooLarge:code="NETWORK_BODY_LIMIT"
+            default:code="NETWORK_FAILED"
+            }
+            return ScriptEnvelope.fail(code)
         }
     }
     private func reserve(_ count:Int)throws {

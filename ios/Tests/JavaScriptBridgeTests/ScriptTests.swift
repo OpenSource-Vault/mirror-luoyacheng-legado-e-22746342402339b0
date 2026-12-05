@@ -41,6 +41,10 @@ final class ScriptTests:XCTestCase {
         XCTAssertEqual(result,.array([.null,.null,.array([.integer(97)]),.array([.integer(97)])]))
         do{_ = try await ScriptRuntime().evaluate("java.base64DecodeToByteArray('a')",utilities:JavaUtilityBridge());XCTFail("invalid base64")}catch{}
     }
+    func testOriginalFormEncodingOverloads()async throws{
+        let result=try await ScriptRuntime().evaluate(#"[java.encodeURI('a 中+'),java.encodeURI('a中 文','UTF-16BE'),java.encodeURI('a中 文','UTF-16'),java.encodeURI('a中 文','UTF-16LE'),java.encodeURI('abc','invalid-charset-name'),java.encodeURI('é','ISO-8859-1')]"#,utilities:JavaUtilityBridge())
+        XCTAssertEqual(result,.array([.string("a+%E4%B8%AD%2B"),.string("a%4E%2D+%65%87"),.string("a%FE%FF%4E%2D+%FE%FF%65%87"),.string("a%2D%4E+%87%65"),.string(""),.string("%E9")]))
+    }
     func testZipTextCharset()throws{
         XCTAssertEqual(try JavaUtilities.zipText(Data([0xEF,0xBB,0xBF,65])),"A")
         XCTAssertEqual(try JavaUtilities.zipText(Data([0xFF,0xFE,65,0])),"A")

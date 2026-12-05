@@ -60,7 +60,11 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
             guard (2...3).contains(args.count) else{throw JavaUtilityError.invalidInput}
             return .string(try JavaUtilities.zipText(JavaUtilities.zipContent(str(0),path:str(1)),charset:args.count==3 ? try str(2):nil))
         case "log":guard args.count==1 else{throw JavaUtilityError.invalidInput};return args[0]
-        case "encodeURI":return .string(try JavaUtilities.formEncode(str(0),charset:str(1,"UTF-8")))
+        case "encodeURI":
+            guard (1...2).contains(args.count) else{throw JavaUtilityError.invalidInput}
+            let text=try str(0),charset=try str(1,"UTF-8")
+            do{return .string(try JavaUtilities.formEncode(text,charset:charset))}
+            catch JavaUtilityError.unsupportedEncoding{return .string("")}
         case "t2s":return .string(try JavaUtilities.convertChinese(str(0),simplified:true))
         case "s2t":return .string(try JavaUtilities.convertChinese(str(0),simplified:false))
         case "timeFormatUTC":return .string(try JavaUtilities.formatTime(Int64(int(0)),pattern:str(1),offsetMilliseconds:int(2)))

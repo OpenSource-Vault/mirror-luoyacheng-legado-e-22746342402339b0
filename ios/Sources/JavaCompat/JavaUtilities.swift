@@ -114,9 +114,34 @@ public enum JavaUtilities {
         throw JavaUtilityError.unsupportedEncoding
     }
     public static func formEncode(_ text: String, charset: String = "UTF-8") throws -> String {
-        let data = try bytes(text,charset:charset)
-        let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._*".utf8)
-        return data.map { safe.contains($0) ? String(UnicodeScalar($0)) : ($0 == 32 ? "+" : String(format:"%%%02X",$0)) }.joined()
+        try bound(text)
+        let selected = try encoding(charset)
+        let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._*".unicodeScalars)
+        var result = "", pending = ""
+        // Java URLEncoder leaves ASCII safe characters and spaces intact and
+        // encodes consecutive unsafe characters as one run in the chosen charset.
+        func flush() throws {
+            guard !pending.isEmpty else { return }
+            let data: Data
+            if selected == .utf16 {
+                // Java UTF-16 emits a big-endian BOM for each encoded run.
+                data = Data([0xFE, 0xFF]) + (try bytes(pending, charset: "UTF-16BE"))
+            } else {
+                data = try bytes(pending, charset: charset)
+            }
+            result += data.map { String(format:"%%%02X",$0) }.joined()
+            pending = ""
+        }
+        for scalar in text.unicodeScalars {
+            if safe.contains(scalar) || scalar.value == 32 {
+                try flush()
+                result += scalar.value == 32 ? "+" : String(scalar)
+            } else {
+                pending.unicodeScalars.append(scalar)
+            }
+        }
+        try flush()
+        return result
     }
     public static func convertChinese(_ text: String, simplified: Bool) throws -> String {
         try bound(text)
