@@ -1,2 +1,2 @@
 E
-CCSSNE parity checkpoint: correct parser whitespace, bounded view layers and per-book page mode; validate batches 17-18, no release.
+CCSSNE parity checkpoint: RSS category tabs, category cache isolation, article body extraction; compile/test only, no release.

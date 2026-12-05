@@ -100,6 +100,39 @@ final class FeedTests:XCTestCase{
         XCTAssertThrowsError(try store.mergeFeed(expected:src,incoming:[]))
         XCTAssertEqual(try store.feedArticles(),items)
     }
+    func testOriginalCategoriesAndIndependentBody()async throws{
+        let src=try source(#"{"sourceUrl":"https://example.test/feed","sortUrl":"甲::/a&&乙::/b","ruleArticles":"-$.items[*]","ruleTitle":"$.title","ruleLink":"$.link","ruleDescription":"$.summary","ruleContent":"@CSS:article@text","ruleImage":"$.image"}"#)
+        let categories=try OriginalFeedCategory.categories(src)
+        XCTAssertEqual(categories.map(\.title),["甲","乙"])
+        let transport=FeedPagingFixture([
+            "/a":#"{"items":[{"title":"共享","link":"/story","summary":"摘要","image":"/cover.jpg"},{"title":"独有甲","link":"/a1"}]}"#,
+            "/b":#"{"items":[{"title":"共享","link":"/story","summary":"摘要"},{"title":"独有乙","link":"/b1"}]}"#,
+            "/story":"<article>独立正文</article>"
+        ])
+        let planA=try FeedPlan(source:src,category:categories[0]),planB=try FeedPlan(source:src,category:categories[1])
+        let a=try await planA.load(using:transport),b=try await planB.load(using:transport)
+        XCTAssertEqual(a.map(\.title),["独有甲","共享"])
+        let shared=try XCTUnwrap(a.first(where:{$0.title=="共享"}))
+        XCTAssertEqual(shared.body,"摘要");XCTAssertEqual(shared.imageURL,"https://example.test/cover.jpg")
+        let body=try await OriginalFeedContentPlan(source:src,article:shared).load(using:transport)
+        XCTAssertEqual(body,"独立正文")
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        _=try store.merge([src])
+        try store.mergeFeed(expected:src,incoming:a,categoryID:planA.categoryID)
+        _=try store.saveFeedBody(expected:src,id:shared.id,link:shared.link,body:body)
+        try store.mergeFeed(expected:src,incoming:b,categoryID:planB.categoryID)
+        let saved=try store.feedArticles()
+        XCTAssertEqual(saved.count,3)
+        XCTAssertEqual(saved.filter{$0.belongs(to:planA.categoryID)}.count,2)
+        XCTAssertEqual(saved.filter{$0.belongs(to:planB.categoryID)}.count,2)
+        XCTAssertEqual(saved.first{$0.id==shared.id}?.displayBody,"独立正文")
+        try store.mergeFeed(expected:src,incoming:[],categoryID:planA.categoryID)
+        XCTAssertEqual(try store.feedArticles().count,2)
+        XCTAssertEqual(try store.feedArticles().filter{$0.belongs(to:planA.categoryID)}.count,0)
+        XCTAssertEqual(try store.feedArticles().filter{$0.belongs(to:planB.categoryID)}.count,2)
+    }
     func testPersistenceFavoritesAndSourceDeletion()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

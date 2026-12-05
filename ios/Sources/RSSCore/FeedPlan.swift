@@ -16,7 +16,8 @@ public struct FeedPlan:Sendable{
     public let permission:SearchPermission
     public let request:SourceRequest
     private let rules:[String:String]
-    public init(source:SourceDocument,allowScript:Bool=false)throws{
+    public let categoryID:String?
+    public init(source:SourceDocument,allowScript:Bool=false,category:OriginalFeedCategory?=nil)throws{
         guard source.kind == .rss,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         let grant=SearchPermission(sourceID:source.id,origin:origin).grantingScript(allowScript)
         if let header=source.fields["header"]?.string,OnlineRuleSession.isScript(header){throw SearchFailure.unsupported}
@@ -25,7 +26,7 @@ public struct FeedPlan:Sendable{
             if let value=source.fields[name],value != .null,value != .string(""){throw SearchFailure.unsupported}
         }
         var rules:[String:String]=[:]
-        for name in ["ruleArticles","ruleTitle","ruleDescription","ruleLink","rulePubDate","ruleContent"]{
+        for name in ["ruleArticles","ruleTitle","ruleDescription","ruleLink","rulePubDate","ruleImage"]{
             if let value=source.fields[name]?.string,!value.isEmpty{
                 try OnlineRuleSession.validate(value,list:name=="ruleArticles",permission:grant);rules[name]=value
             }
@@ -36,15 +37,14 @@ public struct FeedPlan:Sendable{
         }
         if rules["ruleArticles"] != nil, rules["ruleTitle"]==nil{throw SearchFailure.unsupported}
         if rules["ruleArticles"]==nil,!rules.keys.filter({$0 != "ruleNextPage"}).isEmpty{throw SearchFailure.unsupported}
-        var endpoint=url
-        if let sort=source.fields["sortUrl"]?.string,!sort.isEmpty{
-            guard source.fields["singleUrl"] == .bool(true),!sort.contains("{{"),!sort.contains(","),!sort.contains("\n"),
-                  let selected=URL(string:sort,relativeTo:url)?.absoluteURL,origin.allows(selected) else{throw SearchFailure.unsupported}
-            endpoint=selected
-        }
-        self.source=source;self.rules=rules
+        let chosen:OriginalFeedCategory
+        if let category{chosen=category}
+        else{guard let first=try OriginalFeedCategory.categories(source).first else{throw SearchFailure.unsupported};chosen=first}
+        let endpoint=try StaticRequestRule.compile(chosen.rule,key:"",page:1,baseURL:url)
+        guard origin.allows(endpoint.url) else{throw SearchFailure.permission}
+        self.source=source;self.rules=rules;self.categoryID=chosen.id.isEmpty ? nil:chosen.id
         permission=grant
-        request=try StaticPageRequest.validate(SourceRequest(url:endpoint),source:source,permission:permission)
+        request=try StaticPageRequest.validate(endpoint,source:source,permission:permission)
     }
     public func parse(_ response:SourceResponse)throws->[FeedArticle]{try parsePage(response).articles}
     private func parsePage(_ response:SourceResponse)throws->(articles:[FeedArticle],next:String?){
@@ -55,7 +55,11 @@ public struct FeedPlan:Sendable{
         guard !upper.contains("<!DOCTYPE"),!upper.contains("<!ENTITY") else{throw SearchFailure.unsupported}
         var entries:[RawEntry]=[],next:String?
         if let list=rules["ruleArticles"]{
-            let engine=RuleEngine(),nodes=try engine.elements(list,in:text)
+            let engine=RuleEngine()
+            let reversed=list.hasPrefix("-")
+            let selector=(reversed || list.hasPrefix("+")) ? String(list.dropFirst()):list
+            let rawNodes=try engine.elements(selector,in:text)
+            let nodes=reversed ? Array(rawNodes.reversed()):rawNodes
             guard nodes.count<=200 else{throw SearchFailure.limit}
             for node in nodes{
                 try Task.checkCancellation()
@@ -64,8 +68,7 @@ public struct FeedPlan:Sendable{
                     guard let rule=rules[key] else{return ""}
                     return try engine.strings(rule,in:node).joined(separator:"\n")
                 }
-                let content=try field("ruleContent")
-                entries.append(RawEntry(title:try field("ruleTitle"),body:content.isEmpty ? try field("ruleDescription"):content,link:try field("ruleLink"),date:try field("rulePubDate")))
+                entries.append(RawEntry(title:try field("ruleTitle"),body:try field("ruleDescription"),link:try field("ruleLink"),date:try field("rulePubDate"),image:try field("ruleImage")))
             }
         }else{
             // The HTTP decoder already converted the declared encoding. Remove
@@ -102,7 +105,9 @@ public struct FeedPlan:Sendable{
             guard !title.isEmpty || !body.isEmpty else{continue}
             let identity=item.guid.isEmpty ? (safeLink ?? title+"\n"+body):item.guid
             let id=SHA256.hash(data:Data((source.id+"\n"+identity).utf8)).map{String(format:"%02x",$0)}.joined()
-            let article=FeedArticle(id:id,sourceID:source.id,title:title.isEmpty ? "无标题":title,body:body,link:safeLink,dateLabel:String(item.date.prefix(200)))
+            let image=item.image.trimmingCharacters(in:.whitespacesAndNewlines)
+            let imageURL=image.isEmpty ? nil:URL(string:image,relativeTo:response.url)?.absoluteURL.absoluteString
+            let article=FeedArticle(id:id,sourceID:source.id,title:title.isEmpty ? "无标题":title,body:body,link:safeLink,dateLabel:String(item.date.prefix(200)),categoryIDs:categoryID.map{[$0]},imageURL:imageURL.flatMap{FeedArticle.externalURL($0)?.absoluteString})
             guard article.valid else{throw SearchFailure.limit}
             if seen.insert(id).inserted{result.append(article)}
         }
@@ -114,7 +119,10 @@ public struct FeedPlan:Sendable{
         let text=try response.text()
         guard text.utf8.count<=512*1024,!text.contains("\0"),!text.uppercased().contains("<!DOCTYPE"),!text.uppercased().contains("<!ENTITY") else{throw SearchFailure.limit}
         let session=OnlineRuleSession(source:source,permission:permission)
-        let nodes=try await session.elements(list,in:text,baseURL:response.url,page:page)
+        let reverse=list.hasPrefix("-")
+        let selected=(reverse || list.hasPrefix("+")) ? String(list.dropFirst()):list
+        let rawNodes=try await session.elements(selected,in:text,baseURL:response.url,page:page)
+        let nodes=reverse ? Array(rawNodes.reversed()):rawNodes
         guard nodes.count<=200 else{throw SearchFailure.limit}
         var entries:[RawEntry]=[]
         for node in nodes{
@@ -124,11 +132,9 @@ public struct FeedPlan:Sendable{
                 guard let rule=rules[key] else{return ""}
                 return try await session.strings(rule,in:node,baseURL:response.url,page:page).joined(separator:"\n")
             }
-            let title=try await field("ruleTitle"),content=try await field("ruleContent")
-            let body:String
-            if content.isEmpty{body=try await field("ruleDescription")}else{body=content}
-            let link=try await field("ruleLink"),date=try await field("rulePubDate")
-            entries.append(RawEntry(title:title,body:body,link:link,date:date))
+            let title=try await field("ruleTitle"),body=try await field("ruleDescription")
+            let link=try await field("ruleLink"),date=try await field("rulePubDate"),image=try await field("ruleImage")
+            entries.append(RawEntry(title:title,body:body,link:link,date:date,image:image))
         }
         var next:String?
         if let rule=rules["ruleNextPage"]{
@@ -172,7 +178,7 @@ public struct FeedPlan:Sendable{
     }
 }
 private struct RawEntry{
-    var title="",body="",link="",date="",guid=""
+    var title="",body="",link="",date="",guid="",image=""
 }
 private final class FeedXML:NSObject,XMLParserDelegate{
     var recognized=false,invalid=false
@@ -208,6 +214,7 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         if hidden>0{hidden+=1;return}
         if ["script","style","iframe","object"].contains(name){hidden=1;return}
         if stack.count==depth+1{
+            if ["thumbnail","content","enclosure"].contains(name),let url=attrs["url"],entry?.image.isEmpty==true,(name=="thumbnail" || attrs["type"]?.hasPrefix("image/")==true || attrs["medium"]=="image"){entry?.image=url}
             if name=="link",let href=attrs["href"]{
                 if (attrs["rel"] ?? "alternate")=="alternate",entry?.link.isEmpty==true{entry?.link=href}
                 return

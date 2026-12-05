@@ -770,9 +770,9 @@ extension SQLiteSourceStore {
             try readRecords(db,stmt,as:[FeedArticle].self).flatMap{$0}
         }}
     }
-    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{
+    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil)throws{
         guard expected.kind == .rss,expected.enabled,incoming.count<=200,
-              incoming.allSatisfy({$0.sourceID==expected.id && $0.valid}),Set(incoming.map(\.id)).count==incoming.count else{throw StorageError("Invalid RSS articles")}
+              incoming.allSatisfy({$0.sourceID==expected.id && $0.valid && $0.belongs(to:categoryID)}),Set(incoming.map(\.id)).count==incoming.count else{throw StorageError("Invalid RSS articles")}
         try withDatabase{db in try transaction(db){
             try Task.checkCancellation()
             guard try read(db).contains(expected) else{throw SourceEditError.conflict}
@@ -780,13 +780,32 @@ extension SQLiteSourceStore {
             let lookup=Dictionary(uniqueKeysWithValues:old.map{($0.id,$0)})
             var merged=incoming.map{article -> FeedArticle in
                 var item=article
-                item.isRead=lookup[item.id]?.isRead ?? false;item.favorite=lookup[item.id]?.favorite ?? false
+                if let prior=lookup[item.id]{
+                    item.isRead=prior.isRead;item.favorite=prior.favorite
+                    if item.link==prior.link{item.detailBody=prior.detailBody}
+                    let memberships=Set((item.categoryIDs ?? [])+(prior.categoryIDs ?? []))
+                    if !memberships.isEmpty{item.categoryIDs=memberships.sorted()}
+                }
                 return item
             }
             let ids=Set(merged.map(\.id))
-            merged+=old.filter{$0.favorite && !ids.contains($0.id)}
-            guard merged.count<=400 else{throw StorageError("RSS favorite limit")}
+            for var item in old where !ids.contains(item.id){
+                if let categoryID,!categoryID.isEmpty{item.categoryIDs=item.categoryIDs?.filter{$0 != categoryID}}
+                if item.favorite || !(item.categoryIDs?.isEmpty ?? true) || (categoryID != nil && !item.belongs(to:categoryID) && lookup[item.id]?.categoryIDs == nil){merged.append(item)}
+            }
+            guard merged.count<=400,merged.allSatisfy(\.valid) else{throw StorageError("RSS favorite limit")}
             try writeFeed(db,sourceID:expected.id,articles:merged)
+        }}
+    }
+    public func saveFeedBody(expected:SourceDocument,id:String,link:String?,body:String)throws->FeedArticle{
+        guard expected.kind == .rss,expected.enabled,!body.isEmpty,body.utf8.count<=64*1024 else{throw StorageError("Invalid RSS body")}
+        return try withDatabase{db in try transaction(db){
+            try Task.checkCancellation();guard try read(db).contains(expected) else{throw SourceEditError.conflict}
+            var articles=try feedRows(db,sourceID:expected.id)
+            guard let index=articles.firstIndex(where:{$0.id==id && $0.link==link}) else{throw SourceEditError.missing}
+            articles[index].detailBody=body
+            guard articles[index].valid else{throw StorageError("Invalid RSS body")}
+            try writeFeed(db,sourceID:expected.id,articles:articles);return articles[index]
         }}
     }
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{
@@ -975,7 +994,8 @@ public actor SourceRepository {
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
-    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle])throws{try store.mergeFeed(expected:expected,incoming:incoming)}
+    public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil)throws{try store.mergeFeed(expected:expected,incoming:incoming,categoryID:categoryID)}
+    public func saveFeedBody(expected:SourceDocument,id:String,link:String?,body:String)throws->FeedArticle{try store.saveFeedBody(expected:expected,id:id,link:link,body:body)}
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}
     public func clearFeedFavorites(sourceIDs:Set<String>)throws{try store.clearFeedFavorites(sourceIDs:sourceIDs)}
     public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{try store.clearFeed(sourceID:sourceID,keepFavorites:keepFavorites)}

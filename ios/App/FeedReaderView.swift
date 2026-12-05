@@ -31,6 +31,10 @@ import RSSCore
     @State private var favoriteClearAll=false
     @State private var initialPrompt=false
     @State private var showHistory=false
+    @State private var categories:[OriginalFeedCategory]=[]
+    @State private var categoryID:String?
+    @State private var categoryConfirm=false
+    private var selectedCategory:OriginalFeedCategory?{categories.first{$0.id==categoryID} ?? categories.first}
     @State private var address=""
     @State private var name=""
     private var feeds:[SourceDocument]{sources.filter{$0.kind == .rss}}
@@ -39,12 +43,14 @@ import RSSCore
     private var visible:[FeedArticle]{
         let ids=Set(feeds.filter{source in (group.map{source.groups.contains($0)} ?? true) && (sourceID==nil || source.id==sourceID)}.map(\.id))
         return articles.filter{a in
-            ids.contains(a.sourceID) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) && (!showHistory || a.isRead) &&
+            ids.contains(a.sourceID) && (initialSourceID==nil || a.belongs(to:selectedCategory?.id)) && (filter != "favorite" || a.favorite) && (filter != "unread" || !a.isRead) && (!showHistory || a.isRead) &&
             (keyword.isEmpty || a.title.localizedCaseInsensitiveContains(keyword) || a.body.localizedCaseInsensitiveContains(keyword))
         }
     }
     var body:some View{
         List{
+            if initialSourceID != nil,!categories.isEmpty,categories.count>1{categoryTabs}
+            if initialSourceID != nil,categories.isEmpty,let selected,OriginalFeedCategory.usesScript(selected){Button("加载动态分类"){categoryConfirm=true}.disabled(work != nil)}
             if initialSourceID==nil && initialFilter != "favorite"{filters}
             if !message.isEmpty{Text(message).font(.caption)}
             if visible.isEmpty{ContentUnavailableView("暂无文章",systemImage:"newspaper",description:Text("选择订阅源并确认刷新，或添加 RSS/Atom 地址。"))}
@@ -69,7 +75,8 @@ import RSSCore
                 ToolbarItem(placement:.topBarTrailing){Button{if let work{work.cancel()}else{confirmation=true}}label:{Image(systemName:work==nil ? "arrow.clockwise":"stop.circle")}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     if let policy=try? LoginPolicy(source:source){NavigationLink("登录"){WebLoginView(policy:policy,registry:loginRegistry)}}
-                    Button("刷新"){confirmation=true}.disabled(work != nil)
+                    Button("刷新分类"){loadCategories(prompt:true)}.disabled(work != nil)
+                    Button("刷新"){confirmation=true}.disabled(work != nil || (OriginalFeedCategory.usesScript(source) && selectedCategory==nil))
                     Button("编辑源"){editing=source}
                     Button("切换布局"){switchLayout(source)}
                     Button(showHistory ? "全部文章":"阅读记录"){showHistory.toggle()}
@@ -85,16 +92,45 @@ import RSSCore
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
         .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
         .sheet(isPresented:$adding){addView}
+        .confirmationDialog("允许离线 JS 计算订阅分类？",isPresented:$categoryConfirm,titleVisibility:.visible){Button("加载分类"){loadDynamicCategories()}}message:{Text("只执行分类脚本，不允许脚本联网。")}
         .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("静态规则刷新"){refresh()};Button("允许离线 JS 解析"){refresh(allowScript:true)}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；JS 仅解析响应，不授权脚本网络、登录或持久状态。任一页失败保留旧数据。")}
         .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
         .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
-        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0))};Task{await reload();if !initialPrompt,selected?.enabled==true,articles.filter({$0.sourceID==sourceID}).isEmpty{initialPrompt=true;confirmation=true}}}
+        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0));loadCategories(prompt:false)};Task{await reload();if !initialPrompt,selected?.enabled==true,selectedCategory != nil,visible.isEmpty{initialPrompt=true;confirmation=true}}}
         .onChange(of:sources){_,_ in
             if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
             if let group,!groups.contains(group){self.group=nil}
-            Task{await reload()}
+            loadCategories(prompt:false);Task{await reload()}
         }
         .onDisappear{work?.cancel()}
+    }
+    private var categoryTabs:some View{
+        ScrollView(.horizontal,showsIndicators:false){
+            HStack(spacing:20){ForEach(categories){category in
+                Button{
+                    guard work==nil else{return}
+                    categoryID=category.id
+                    if visible.isEmpty{confirmation=true}
+                }label:{VStack(spacing:6){Text(category.title.isEmpty ? "全部":category.title).lineLimit(1);Rectangle().fill(selectedCategory?.id==category.id ? Color.accentColor:.clear).frame(height:2)}}
+                .buttonStyle(.plain)
+            }}.padding(.vertical,6)
+        }.listRowSeparator(.hidden)
+    }
+    private func loadCategories(prompt:Bool){
+        guard let selected else{categories=[];categoryID=nil;return}
+        if OriginalFeedCategory.usesScript(selected){
+            if prompt{categoryConfirm=true}
+            return
+        }
+        do{categories=try OriginalFeedCategory.categories(selected);if !categories.contains(where:{$0.id==categoryID}){categoryID=categories.first?.id}}catch{categories=[];categoryID=nil;message=error.localizedDescription}
+    }
+    private func loadDynamicCategories(){
+        guard let selected,work==nil else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{let values=try await OriginalFeedCategory.prepare(selected);try Task.checkCancellation();guard self.selected==selected else{return};categories=values;categoryID=values.first?.id;if visible.isEmpty{confirmation=true}}
+            catch{message=error.localizedDescription}
+        }
     }
     private var filters:some View{
         Section{
@@ -174,9 +210,10 @@ import RSSCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let values=try await FeedPlan(source:source,allowScript:allowScript).load(using:transport)
+                let plan=try FeedPlan(source:source,allowScript:allowScript,category:selectedCategory)
+                let values=try await plan.load(using:transport)
                 try Task.checkCancellation()
-                try await repository.mergeFeed(expected:source,incoming:values)
+                try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
                 await reload();message="已刷新 \(values.count) 篇"
             }catch is CancellationError{message="已取消"}catch{message="刷新失败：订阅格式、静态规则或网络不支持"}
         }
@@ -190,9 +227,10 @@ import RSSCore
             for source in selected{
                 do{
                     try Task.checkCancellation()
-                    let values=try await FeedPlan(source:source).load(using:transport)
+                    let plan=try FeedPlan(source:source)
+                    let values=try await plan.load(using:transport)
                     try Task.checkCancellation()
-                    try await repository.mergeFeed(expected:source,incoming:values)
+                    try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
                     success+=1
                 }catch is CancellationError{break}catch{failed+=1}
             }
@@ -221,38 +259,41 @@ import RSSCore
     @State private var message=""
     @State private var speech=false
     @State private var confirmRefresh=false
+    private var canLoadContent:Bool{source?.enabled==true && article.link != nil && !(source?.fields["ruleContent"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     @State private var work:Task<Void,Never>?
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:16){
                 Text(article.title).font(.title2.bold())
                 Text(article.dateLabel).font(.caption).foregroundStyle(.secondary)
-                Text(article.body.isEmpty ? "订阅未提供正文，可打开原文。":article.body).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                Text(article.displayBody.isEmpty ? "订阅未提供正文，可加载正文或打开原文。":article.displayBody).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                if canLoadContent,article.displayBody.isEmpty{Button("加载正文"){confirmRefresh=true}.disabled(work != nil)}
                 if let link=article.link,let url=FeedArticle.externalURL(link){Link("打开原文（外部浏览器）",destination:url)}
                 Text(message).font(.caption)
             }.padding()
         }.navigationTitle("文章")
         .toolbar{
-            ToolbarItem(placement:.topBarTrailing){Button{confirmRefresh=true}label:{Image(systemName:"arrow.clockwise")}.disabled(source?.enabled != true || work != nil)}
+            ToolbarItem(placement:.topBarTrailing){Button{confirmRefresh=true}label:{Image(systemName:"arrow.clockwise")}.disabled(!canLoadContent || work != nil)}
             ToolbarItem(placement:.topBarTrailing){Button{favorite()}label:{Image(systemName:article.favorite ? "star.fill":"star")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
                 if let link=article.link,let url=FeedArticle.externalURL(link){ShareLink(item:url);Link("在浏览器中打开",destination:url)}
-                else{ShareLink(item:article.title+"\n"+article.body)}
-                Button("朗读"){speech=true}.disabled(article.body.isEmpty)
+                else{ShareLink(item:article.title+"\n"+article.displayBody)}
+                Button("朗读"){speech=true}.disabled(article.displayBody.isEmpty)
                 if let source,let policy=try? LoginPolicy(source:source){NavigationLink("登录"){WebLoginView(policy:policy,registry:loginRegistry)}}
             }label:{Image(systemName:"ellipsis")}}
         }
-        .sheet(isPresented:$speech){SpeechReaderView(text:article.body,start:0){_ in}}
-        .confirmationDialog("重新读取该订阅源？",isPresented:$confirmRefresh,titleVisibility:.visible){Button("刷新"){refreshArticle()}}
+        .sheet(isPresented:$speech){SpeechReaderView(text:article.displayBody,start:0){_ in}}
+        .confirmationDialog("加载已授权同源文章正文？",isPresented:$confirmRefresh,titleVisibility:.visible){Button("静态规则"){refreshArticle()};Button("允许离线 JS 解析"){refreshArticle(allowScript:true)}}message:{Text("仅访问该文章地址，正文单独保存，不刷新或删除其他列表文章。")}
         .onDisappear{work?.cancel()}
         .task{do{try await repository.setFeedState(sourceID:article.sourceID,id:article.id,read:true,favorite:nil);article.isRead=true}catch{message="已读状态保存失败"}}
     }
-    private func refreshArticle(){
+    private func refreshArticle(allowScript:Bool=false){
         guard let source,work==nil else{return}
         work=Task{@MainActor in
             defer{work=nil}
-            do{let values=try await FeedPlan(source:source).load(using:transport);try Task.checkCancellation();try await repository.mergeFeed(expected:source,incoming:values)
-                if let fresh=try await repository.feedArticles().first(where:{$0.sourceID==article.sourceID && $0.id==article.id}){article=fresh;message="已刷新"}else{message="文章未出现在最新订阅列表"}
+            do{
+                let body=try await OriginalFeedContentPlan(source:source,article:article,allowScript:allowScript).load(using:transport)
+                try Task.checkCancellation();article=try await repository.saveFeedBody(expected:source,id:article.id,link:article.link,body:body);message="正文已更新"
             }catch is CancellationError{}catch{message=error.localizedDescription}
         }
     }
