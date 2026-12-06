@@ -68,8 +68,8 @@ final class ScriptIntegrationTests:XCTestCase {
         let fixture=Fixture()
         let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[base]),transport:fixture,baseURL:base)
         let session=SourceScriptSession(sourceID:"test")
-        let value=try await session.evaluate("var r=java.connect('/a'); var h=r.headers(); var bytes=java.strToBytes('ab');[h.get('content-type'),h.size(),h.containsKey('set-cookie'),bytes.size(),bytes.get(0)]",context:SourceScriptContext(baseURL:base),additional:network)
-        XCTAssertEqual(value,.array([.string("text/plain"),.integer(1),.bool(false),.integer(2),.integer(97)]))
+        let value=try await session.evaluate("var r=java.connect('/a'); var h=r.headers(); var bytes=java.strToBytes('ab');[h.get('content-type'),h.size(),h.containsKey('set-cookie'),bytes.size(),bytes.get(0),h.isEmpty(),h.containsValue('text/plain'),h.values().get(0),bytes.contains(98),bytes.indexOf(98),bytes.subList(1,2).toArray()]",context:SourceScriptContext(baseURL:base),additional:network)
+        XCTAssertEqual(value,.array([.string("text/plain"),.integer(1),.bool(false),.integer(2),.integer(97),.bool(false),.bool(true),.string("text/plain"),.bool(true),.integer(1),.array([.integer(98)])]))
     }
     func testAjaxTestAllAuthorized()async throws{
         let fixture=Fixture()

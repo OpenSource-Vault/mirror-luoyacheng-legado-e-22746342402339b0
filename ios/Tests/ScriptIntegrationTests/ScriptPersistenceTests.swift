@@ -39,6 +39,59 @@ final class ScriptPersistenceTests:XCTestCase {
         let snapshot=await session.snapshot()
         XCTAssertTrue(snapshot.source.isEmpty)
     }
+    func testRevokedReadOnlyResultCannotBeDelivered()async throws{
+        let auth=SourceAuthorizationStore(),origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))
+        let lease=try auth.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let check=CommitCheckFixture()
+        let session=SourceScriptSession(sourceID:"a",authorizationCheck:{
+            if !check.allowed(){try? auth.revoke(sourceKey:"a")}
+            return true
+        },commitLease:lease)
+        do{_=try await session.evaluate("'stale'",context:SourceScriptContext());XCTFail("revoked result")}
+        catch SourceAuthorizationError.denied{}
+    }
+    func testAuthorizedShelfCommitAndSourceConflict()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"bookSourceName":.string("source")])
+        _=try db.saveSource(source,expected:nil)
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"name":.string("书")])
+        let old=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/1"),"index":.integer(0)])
+        let next=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/2"),"index":.integer(0)])
+        try db.addBookWithChapters(book,chapters:[old])
+        let repository=SourceRepository(store:db),auth=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let lease=try auth.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        try auth.revoke(sourceKey:source.id)
+        do{try await repository.refreshAuthorizedBook(expected:book,refreshed:book,chapters:[next],source:source,lease:lease,issuer:auth);XCTFail("revoked TOC")}
+        catch NetworkError.authorizationDenied{}
+        XCTAssertEqual(try db.chapters(bookID:book.id),[old])
+        let fresh=try auth.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let edited=try source.updating(SourceMetadataPatch(name:"edited"))
+        _=try db.saveSource(edited,expected:source)
+        do{try await repository.refreshAuthorizedBook(expected:book,refreshed:book,chapters:[next],source:source,lease:fresh,issuer:auth);XCTFail("edited source")}
+        catch SourceEditError.conflict{}
+        XCTAssertEqual(try db.chapters(bookID:book.id),[old])
+        try await repository.refreshAuthorizedBook(expected:book,refreshed:book,chapters:[next],source:edited,lease:fresh,issuer:auth)
+        XCTAssertEqual(try db.chapters(bookID:book.id),[next])
+    }
+    func testTaskImportRechecksAtTransactionEnd()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"bookSourceName":.string("source")])
+        let repository=SourceRepository(store:db),auth=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let id="rule-task:test",lease=try auth.grant(sourceKey:id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let context=try AuthorizedRequestContext(sourceID:id,origin:origin,lease:lease,issuer:auth,capability:.page)
+        let check=CommitCheckFixture()
+        do{_=try await repository.importAuthorizedTask([source],context:context,commitCheck:{check.allowed()});XCTFail("late task denial")}
+        catch NetworkError.authorizationDenied{}
+        XCTAssertTrue(try db.load().isEmpty)
+        let result=try await repository.importAuthorizedTask([source],context:context,commitCheck:{true})
+        XCTAssertEqual(result.inserted,1)
+    }
     func testReopenAndSourceIsolation() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }

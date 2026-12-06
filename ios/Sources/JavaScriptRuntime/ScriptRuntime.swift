@@ -292,7 +292,9 @@ public actor ScriptRuntime {
         // Preserve ordinary property/JSON access. Java read-only methods are
         // non-enumerable, and cannot override a response header of that name.
         const methods={get:k=>Object.prototype.hasOwnProperty.call(raw,String(k))?raw[String(k)]:null,
-            size:()=>keys.length,containsKey:k=>Object.prototype.hasOwnProperty.call(raw,String(k)),
+            size:()=>keys.length,isEmpty:()=>keys.length===0,containsKey:k=>Object.prototype.hasOwnProperty.call(raw,String(k)),
+            containsValue:v=>keys.some(k=>raw[k]===v),
+            values:()=>listView(keys.map(k=>raw[k])),
             keySet:()=>listView(keys.slice())};
         for(const k of Object.keys(methods)) if(!Object.prototype.hasOwnProperty.call(value,k))
             Object.defineProperty(value,k,{value:methods[k]});
@@ -303,6 +305,11 @@ public actor ScriptRuntime {
             get:{value:i=>{if(!Number.isSafeInteger(i)||i<0||i>=a.length)throw new RangeError('LIST_INDEX');return a[i];}},
             size:{value:()=>a.length},
             isEmpty:{value:()=>a.length===0},
+            contains:{value:v=>a.includes(v)},
+            indexOf:{value:v=>Array.prototype.indexOf.call(a,v)},
+            lastIndexOf:{value:v=>Array.prototype.lastIndexOf.call(a,v)},
+            subList:{value:(from,to)=>{if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<from||to>a.length)throw new RangeError('LIST_INDEX');return listView(a.slice(from,to));}},
+            toArray:{value:()=>a.slice()},
             first:{value:()=>a[0]??null},
             last:{value:()=>a[a.length-1]??null},
             eachText:{value:()=>listView(a.map(x=>typeof x?.text==='function'?x.text():String(x)))},

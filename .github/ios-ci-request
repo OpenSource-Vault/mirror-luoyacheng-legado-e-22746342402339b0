@@ -1,2 +1,2 @@
 E
-C66: repair UTF8 golden expectation, authorized shelf and scheduled commits, late WebKit cookie cleanup, unsigned Stage E builder artifact. No Stage F or real E2E claim.
+C66 consolidated regression: authorized commits, read-only result revocation, Java collection read methods, UTF8 golden, unsigned builder artifact. No Stage F.

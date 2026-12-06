@@ -5,3 +5,5 @@ C65 CI 47625014263 实际日志：375 项、1 失败，StaticRequestTests.testUT
 - E3：修复 UTF-8 golden；完整 runtime/descriptor/identity 仍待。
 - Builder：Stage E 成功后上传 ARM64 未签名 Reader.app ZIP、SHA256 和提交信息；不是 IPA、不是 Release、未真机安装。保留 Stage F 原有门禁及 RC.2 历史标签。
 - 外部 ios-e1-audit 尚未推送；真实 464 源、双端与设备缺失。C66 验证以新 CI 结果为准。
+
+补充回归：保留原有脚本撤销错误类型，新增只读结果撤销、书架源修改/撤销、任务提交末端回滚三项测试。扩展 Java Map 的 isEmpty/containsValue/values 与 List 的 contains/indexOf/lastIndexOf/subList/toArray，只承诺基础标量行为，不宣称完整 Java equals/反射或可变集合语义。测试待新 CI。
