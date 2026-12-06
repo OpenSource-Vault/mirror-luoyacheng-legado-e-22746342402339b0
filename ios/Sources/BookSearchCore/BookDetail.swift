@@ -243,13 +243,11 @@ public struct BookDetailPlan:Sendable {
         if parts?.port==443{parts?.port=nil}
         return parts?.url ?? url
     }
-    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,page:Int,session:OnlineRuleSession)async throws->SourceRequest?{
-        guard let rule=toc["nextTocUrl"] else{return nil}
+    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,page:Int,session:OnlineRuleSession)async throws->[SourceRequest]{
+        guard let rule=toc["nextTocUrl"] else{return []}
         let raw=try text(response)
         let links=try await session.strings(rule,in:raw,baseURL:response.url,page:page,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
-        guard links.count<=1 else{throw SearchFailure.unsupported}
-        guard let link=links.first else{return nil}
-        return try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1)
+        return try await RuleRequestAddress.preparePaginationList(links,base:response.url,source:source,permission:permission,firstPage:page+1,maxCount:8-page)
     }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
@@ -257,6 +255,7 @@ public struct BookDetailPlan:Sendable {
         let book=try await parseInfoOnline(response,transport:transport)
         let tocRequest=try tocRequest(book)
         var request=tocRequest,visited=Set<String>(),pages:[[ChapterRecord]]=[],total=0
+        var listed:[SourceRequest]?=nil
         for page in 1...8 {
             try Task.checkCancellation()
             let key=RuleRequestAddress.fingerprint(request)
@@ -271,7 +270,20 @@ public struct BookDetailPlan:Sendable {
             total+=parsed.count
             guard total<=5000 else{throw SearchFailure.limit}
             pages.append(parsed)
-            guard let next=try await nextTOC(tocResponse,book:book,page:page,session:session) else{
+            let next:SourceRequest?
+            if var pending=listed{
+                next=pending.isEmpty ? nil:pending.removeFirst()
+                listed=pending
+            }else{
+                var candidates=try await nextTOC(tocResponse,book:book,page:page,session:session)
+                // Original BookChapterList uses the first response's explicit
+                // page list as a fixed schedule; later responses only parse rows.
+                if page==1,candidates.count>1{
+                    next=candidates.removeFirst();listed=candidates
+                }else if candidates.count<=1{next=candidates.first}
+                else{throw SearchFailure.unsupported}
+            }
+            guard let next else{
                 if reverseTOC{pages.reverse()}
                 let chapters=try ChapterIdentity.normalize(pages.flatMap{$0})
                 var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))

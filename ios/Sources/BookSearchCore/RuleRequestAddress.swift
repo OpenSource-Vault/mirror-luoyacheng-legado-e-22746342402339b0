@@ -43,6 +43,18 @@ public struct RuleRequestAddress:Sendable{
         guard permission.allows(request) else{throw SearchFailure.permission}
         return request
     }
+    /// Prepare a bounded ordered list before any listed page is fetched.
+    /// Output from a server or rule is data; never evaluate new JS here.
+    public static func preparePaginationList(_ links:[String],base:URL,source:SourceDocument,permission:SearchPermission,firstPage:Int,maxCount:Int=7)async throws->[SourceRequest]{
+        guard (0...7).contains(maxCount),links.count<=maxCount else{throw SearchFailure.limit}
+        var requests:[SourceRequest]=[],seen=Set<String>()
+        for (offset,link) in links.enumerated(){
+            try Task.checkCancellation()
+            let request=try await preparePagination(link,base:base,source:source,permission:permission,page:firstPage+offset)
+            if seen.insert(fingerprint(request)).inserted{requests.append(request)}
+        }
+        return requests
+    }
     /// A cycle key includes the full effective request. Distinct POST pages
     /// at the same URL must not collapse, while identical requests still do.
     public static func fingerprint(_ request:SourceRequest,canonicalURL:URL?=nil)->String{

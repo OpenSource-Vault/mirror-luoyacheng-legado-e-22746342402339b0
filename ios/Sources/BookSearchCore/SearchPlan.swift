@@ -6,6 +6,7 @@ import NetworkCore
 import RuleEngine
 import ScriptContextCore
 import StorageCore
+import CryptoKit
 
 public enum SearchFailure:Error,LocalizedError {
     case disabled,unsupported,permission,invalidResponse,limit
@@ -63,7 +64,14 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
     public let lastChapter:String
     public let wordCount:String
     public var requestRule:String?=nil
-    public var id:String { "\(sourceID.utf8.count):\(sourceID)\(bookURL.absoluteString)" }
+    public var id:String {
+        let base="\(sourceID.utf8.count):\(sourceID)\(bookURL.absoluteString)"
+        guard let requestRule else{return base}
+        // Canonical extracted options are produced by RuleRequestAddress.
+        // Keep existing plain URL IDs stable; do not expose options in UI IDs.
+        let digest=SHA256.hash(data:Data(requestRule.utf8)).map{String(format:"%02x",$0)}.joined()
+        return "\(base.utf8.count):\(base):request:\(digest)"
+    }
 }
 /// Online rule grammar: bounded selectors, JSONPath predicates and restricted regex.
 /// General imported regex, arbitrary XPath functions and dynamic templates remain denied.

@@ -47,6 +47,19 @@ final class SearchTests:XCTestCase {
         XCTAssertEqual(results.map(\.name),["A"]);XCTAssertEqual(results.first?.author,"B")
         XCTAssertEqual(results.first?.bookURL.absoluteString,"https://books.example.test/book/1")
     }
+    func testDistinctPOSTSearchHitsAtSameEndpoint()async throws{
+        let src=try source(),grant=try permission(src,post:true)
+        let plan=try SearchPlan(source:src,keyword:"x",permission:grant)
+        let links=["/book,{\"method\":\"POST\",\"body\":\"id=1\"}","/book,{\"body\":\"id=2\",\"method\":\"POST\"}","/book,{\"body\":\"id=1\",\"method\":\"POST\"}"]
+        let data=try JSONSerialization.data(withJSONObject:["books":links.enumerated().map{["name":"书"+String($0.offset),"author":"作者","url":$0.element]}])
+        let response=SourceResponse(data:data,url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let sync=try plan.parse(response),online=try await plan.parseOnline(response)
+        XCTAssertEqual(sync,online)
+        XCTAssertEqual(sync.count,2)
+        XCTAssertEqual(Set(sync.map(\.bookURL)).count,1)
+        XCTAssertEqual(Set(sync.map(\.id)).count,2)
+        XCTAssertEqual(SearchGrouping.groups(sync).count,2)
+    }
     func testHTML()throws {
         let source=try source(html:true)
         let plan=try SearchPlan(source:source,keyword:"A",permission:permission(source))

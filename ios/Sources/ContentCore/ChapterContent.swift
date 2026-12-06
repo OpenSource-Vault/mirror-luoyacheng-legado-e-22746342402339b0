@@ -117,17 +117,21 @@ public struct ChapterContentPlan:Sendable {
         try await nextRequestOnline(response,transport:transport,session:session,page:page)?.url
     }
     public func nextRequestOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1)async throws->SourceRequest?{
-        guard let nextRule else{return nil}
+        let requests=try await nextRequestsOnline(response,transport:transport,session:session,page:page)
+        guard requests.count<=1 else{throw SearchFailure.unsupported}
+        return requests.first
+    }
+    public func nextRequestsOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1)async throws->[SourceRequest]{
+        guard let nextRule else{return []}
         guard permission.origin.allows(response.url),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let raw=try response.text()
         guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
         let engine=session ?? OnlineRuleSession(source:source,permission:permission,transport:transport)
         let links=try await engine.strings(nextRule,in:raw,baseURL:response.url,page:page,book:bookFields,chapter:chapter.fields,nextChapterURL:nextChapterURL).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
-        guard links.count<=1 else{throw SearchFailure.unsupported}
-        guard let link=links.first else{return nil}
-        let request=try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1)
-        guard !isOtherChapter(request) else{return nil}
-        return request
+        let requests=try await RuleRequestAddress.preparePaginationList(links,base:response.url,source:source,permission:permission,firstPage:page+1,maxCount:max(0,min(7,8-page)))
+        // Stop at the first known chapter boundary, including different POST
+        // bodies at one endpoint; never append that chapter to this one.
+        return Array(requests.prefix(while:{!isOtherChapter($0)}))
     }
     func finalize(_ value:ChapterContent)throws->ChapterContent{
         guard let replacementRule else{return value}
@@ -259,6 +263,7 @@ public struct ChapterLoader:Sendable {
         }
         var request=plan.request,visited=Set<String>(),parts:[String]=[],title=""
         var total=0
+        var listed:[SourceRequest]?=nil
         for page in 1...8 {
             try Task.checkCancellation()
             let key=RuleRequestAddress.fingerprint(request)
@@ -277,7 +282,18 @@ public struct ChapterLoader:Sendable {
             total+=value.text.utf8.count+2
             guard total<=512*1024 else{throw SearchFailure.limit}
             parts.append(value.text)
-            guard let next=try await plan.nextRequestOnline(response,transport:transport,session:session,page:page) else{
+            let next:SourceRequest?
+            if var pending=listed{
+                next=pending.isEmpty ? nil:pending.removeFirst()
+                listed=pending
+            }else{
+                var candidates=try await plan.nextRequestsOnline(response,transport:transport,session:session,page:page)
+                if page==1,candidates.count>1{
+                    next=candidates.removeFirst();listed=candidates
+                }else if candidates.count<=1{next=candidates.first}
+                else{throw SearchFailure.unsupported}
+            }
+            guard let next else{
                 let result=try plan.finalize(ChapterContent(title:title,text:parts.joined(separator:"\n\n")))
                 try Task.checkCancellation()
                 guard plan.permission.allows(request) else{throw SearchFailure.permission}

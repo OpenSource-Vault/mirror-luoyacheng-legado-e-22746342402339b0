@@ -21,9 +21,9 @@ private actor ChainFixture:BookPageTransport {
     func requests()->[SourceRequest]{visits}
 }
 final class SourceChainTests:XCTestCase {
-    private enum Scenario {case json,post,script,html,pages}
+    private enum Scenario {case json,post,script,html,pages,listed}
     private func run(_ scenario:Scenario)async throws{
-        let html=scenario == .html,paged=scenario == .pages,script=scenario == .script,post=scenario == .post
+        let html=scenario == .html,listed=scenario == .listed,paged=scenario == .pages || listed,script=scenario == .script,post=scenario == .post
         let origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://chain.example.test")!))
         let search=post ? #"/search,{"method":"POST","body":"q={{key}}"}"#:script ? "/search?p={{page+1}}":"/search?q={{key}}"
         var definition:[String:Any]=[
@@ -56,6 +56,16 @@ final class SourceChainTests:XCTestCase {
             pages["/toc2"]=#"{"chapters":[{"name":"二","url":"/second"}]}"#
             pages["/read"]=#"{"body":"正文一","next":"/read2"}"#
             pages["/read2"]=#"{"body":"正文二"}"#
+            if listed{
+                definition["ruleToc"]=["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url","nextTocUrl":"$.next[*]"]
+                definition["ruleContent"]=["content":"$.body","nextContentUrl":"$.next[*]"]
+                pages["/toc"]=#"{"chapters":[{"name":"一","url":"/read"}],"next":["/toc2","/toc3"]}"#
+                pages["/toc2"]=#"{"chapters":[{"name":"二","url":"/second"}],"next":["/must-not-follow"]}"#
+                pages["/toc3"]=#"{"chapters":[{"name":"三","url":"/third"}]}"#
+                pages["/read"]=#"{"body":"正文一","next":["/read2","/read3"]}"#
+                pages["/read2"]=#"{"body":"正文二","next":["/must-not-follow"]}"#
+                pages["/read3"]=#"{"body":"正文三"}"#
+            }
         }
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
@@ -77,7 +87,7 @@ final class SourceChainTests:XCTestCase {
         XCTAssertEqual(hits.count,1);XCTAssertEqual(hit.name,"书")
         let detail=try await BookDetailPlan(source:source,hit:hit,permission:plan.permission).load(using:fixture)
         XCTAssertEqual(detail.book.title,"书")
-        XCTAssertEqual(detail.chapters.map(\.title),paged ? ["一","二"]:["一"])
+        XCTAssertEqual(detail.chapters.map(\.title),listed ? ["一","二","三"]:(paged ? ["一","二"]:["一"]))
         if !html && !paged{XCTAssertEqual(detail.chapters.first?.fields["tag"],.string("2026-12-06"))}
         XCTAssertEqual(detail.chapters.first?.fields["baseUrl"],.string(origin.display+"/toc"))
         try db.addBookWithChapters(detail.book,chapters:detail.chapters)
@@ -90,9 +100,9 @@ final class SourceChainTests:XCTestCase {
         let cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
         let loader=ChapterLoader(transport:fixture,cache:cache)
         let content=try await loader.load(contentPlan,refresh:true)
-        XCTAssertEqual(content.text,paged ? "正文一\n\n正文二":"正文一")
+        XCTAssertEqual(content.text,listed ? "正文一\n\n正文二\n\n正文三":(paged ? "正文一\n\n正文二":"正文一"))
         let visits=await fixture.requests()
-        XCTAssertEqual(visits.map{$0.url.path},paged ? ["/search","/book","/toc","/toc2","/read","/read2"]:["/search","/book","/toc","/read"])
+        XCTAssertEqual(visits.map{$0.url.path},listed ? ["/search","/book","/toc","/toc2","/toc3","/read","/read2","/read3"]:(paged ? ["/search","/book","/toc","/toc2","/read","/read2"]:["/search","/book","/toc","/read"]))
         let cached=try await loader.load(contentPlan)
         XCTAssertEqual(cached,content)
         let after=await fixture.requests()
@@ -107,4 +117,5 @@ final class SourceChainTests:XCTestCase {
     func testDynamicScriptChain()async throws{try await run(.script)}
     func testHTMLDOMChain()async throws{try await run(.html)}
     func testPaginatedChain()async throws{try await run(.pages)}
+    func testExplicitPageListChain()async throws{try await run(.listed)}
 }
