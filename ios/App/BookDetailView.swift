@@ -230,7 +230,7 @@ import UniformTypeIdentifiers
         let items=systemGroup.map{selected in books.filter{selected.matches($0)}} ?? books
         return ShelfQuery.filter(items,keyword:keyword,group:group,sort:groupSettings[activeGroupKey]?.sort ?? sort)
     }
-    private var refreshSelection:[LibraryRecord]{let selected=selecting ? books.filter{selection.contains($0.id)}:visible;return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{$0.readingPosition != nil}:selected}
+    private var refreshSelection:[LibraryRecord]{let selected=selecting ? books.filter{selection.contains($0.id)}:visible;return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{$0.readingPosition != nil || $0.shelfRecent>0}:selected}
     private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
     @State private var error=""
     var body:some View {
@@ -641,17 +641,19 @@ import UniformTypeIdentifiers
                         guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting,
                               let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
                               let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{break}
+                        var attempted:LibraryRecord?
                         do{
                             guard let lease=autoRefreshLeases[source.id],lease.allows(SourceRequest(url:url),capability:.page) else{throw SearchFailure.permission}
                             let baseline=try await repository.markAutoRefreshAttempt(bookID:book.id,now:Date())
                             let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
+                            attempted=baseline
                             let detail=try await plan.load(using:transport)
                             try Task.checkCancellation()
                             guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting else{throw CancellationError()}
                             try await repository.refreshAuthorizedBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters,source:source,lease:lease,issuer:transport.authorizationStore,preserveOfflineJob:true)
                             success+=1
                         }catch is CancellationError{throw CancellationError()}
-                        catch{failed+=1}
+                        catch{failed+=1;if !Task.isCancelled,let attempted{try? await repository.markShelfRefreshFailure(expected:attempted,source:source)}}
                     }
                     if !due.isEmpty{autoRefreshStatus="本批成功 \(success) · 失败 \(failed)";await reload()}
                     try await Task.sleep(nanoseconds:900_000_000_000)
@@ -790,7 +792,7 @@ import UniformTypeIdentifiers
                 try await repository.refreshAuthorizedBook(expected:baseline,refreshed:result.book,chapters:result.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                 await reload()
                 refreshStatus="目录已更新 · \(result.chapters.count) 章"
-            }catch is CancellationError{refreshStatus="已取消更新"}catch{refreshStatus="目录更新失败，旧数据未被替换"}
+            }catch is CancellationError{refreshStatus="已取消更新"}catch{if !Task.isCancelled{try? await repository.markShelfRefreshFailure(expected:baseline,source:source)};refreshStatus="目录更新失败，旧数据未被替换"}
         }
     }
     private func reload()async{
