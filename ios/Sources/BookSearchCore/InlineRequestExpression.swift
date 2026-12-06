@@ -23,21 +23,43 @@ enum InlineRequestExpression {
             i+=2
             let begin=i
             var quote:Character?,escaped=false,stack:[Character]=[]
+            var canDivide=false
             while i<chars.count{
                 let c=chars[i]
                 if let q=quote{
                     if escaped{escaped=false}
                     else if c=="\\"{escaped=true}
-                    else if c==q{quote=nil}
-                }else if c=="\"" || c=="'"{quote=c}
-                else if c=="/" || c=="`"{throw SearchFailure.unsupported}
+                    else if c==q{quote=nil;canDivide=true}
+                }else if c=="\"" || c=="'"{quote=c;canDivide=false}
+                else if c=="/"{
+                    if i+1<chars.count,chars[i+1]=="/"{
+                        i+=2
+                        while i<chars.count,chars[i] != "\n",chars[i] != "\r"{i+=1}
+                        continue
+                    }
+                    if i+1<chars.count,chars[i+1]=="*"{
+                        i+=2
+                        while i+1<chars.count,!(chars[i]=="*" && chars[i+1]=="/"){i+=1}
+                        guard i+1<chars.count else{throw SearchFailure.unsupported}
+                        i+=2;continue
+                    }
+                    // Division is valid after an operand. Regex literals and
+                    // template strings still require a complete JS lexer.
+                    guard canDivide else{throw SearchFailure.unsupported}
+                    canDivide=false
+                }
+                else if c=="`"{throw SearchFailure.unsupported}
                 else if stack.isEmpty && c=="}" && i+1<chars.count && chars[i+1]=="}"{break}
                 else if c=="(" || c=="[" || c=="{"{
+                    canDivide=false
                     stack.append(c=="(" ? ")":c=="[" ? "]":"}")
                     guard stack.count<=32 else{throw SearchFailure.limit}
                 }else if c==")" || c=="]" || c=="}"{
                     guard stack.last==c else{throw SearchFailure.unsupported}
                     stack.removeLast()
+                    canDivide=true
+                }else if !c.isWhitespace{
+                    canDivide=c.isLetter || c.isNumber || c=="_" || c=="$"
                 }
                 i+=1
             }

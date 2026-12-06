@@ -231,6 +231,13 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/other?q=%E7%94%B2%20%26&p=3&v=A")
         do{_=try await SearchPlan.prepare(source:src,keyword:"x",permission:permission(src));XCTFail("missing JS permission")}catch{}
     }
+    func testInlineAnalyzeUrlDivisionAndComments()async throws{
+        let src=try source(search:"/search?p={{(page /* }} */ + 2) / 2}}&v={{12 / 3}}")
+        let grant=try permission(src).grantingScript(true)
+        let plan=try await SearchPlan.prepare(source:src,keyword:"x",page:4,permission:grant)
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?p=3&v=4")
+        do{_ = try await SearchPlan.prepare(source:src,keyword:"x",page:4,permission:permission(src));XCTFail("script grant required")}catch{}
+    }
     func testInlineAnalyzeUrlPostOptions()async throws{
         let src=try source(search:#"/search,{"method":"POST","headers":{"Accept":"application/json"},"body":{"count":"{{page*2}}","q":"{{key}}"}}"#)
         let base=try permission(src)

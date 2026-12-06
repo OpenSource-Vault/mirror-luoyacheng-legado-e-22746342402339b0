@@ -10,3 +10,14 @@
 | [FactorCitrus/Juyue](https://github.com/FactorCitrus/Juyue) | 搜索结果定位，连接器返回 404 | 未取得源码，不声明采用 |
 
 用户组织全量仓库列表查询未获允许；不宣称已检索全部收藏。已定位的公共仓库可独立参考，不将用户私有书源传入外部仓库。
+
+## E1–E3 新参考范围（仅技术，非产品功能）
+
+| 项目 | 实际检查文件 | 本次取舍 |
+|---|---|---|
+| [oilycn/legado-ios](https://github.com/oilycn/legado-ios) | Core/Network/AnalyzeUrl.swift | URL 解析分阶段、WebView 生命周期参考；未复制源码或引入 WebView 绕行。 |
+| [Kequans/legado-for-mac-pub](https://github.com/Kequans/legado-for-mac-pub) | Sources/BookSource/SourcePagination.swift | 独立请求身份和分页职责作为现有实现的比较对象。 |
+| [FiathZZ/Legado](https://github.com/FiathZZ/Legado) | Legado/LegadoSwiftParser/Network/AnalyzeUrlV2.swift | 模板展开、选项处理、trace 分离；不直接复制。 |
+| [Apolla/swiftLegado](https://github.com/Apolla/swiftLegado) | README.md | 参考 Android/iOS 全链路差分验收口径；不将其产品范围替换原版。 |
+
+上述项目许可未逐项确认，不直接复制代码。唯一行为基准仍为 CCSSNE/legado aa8819f；不改 UI、图标或增加独有功能。

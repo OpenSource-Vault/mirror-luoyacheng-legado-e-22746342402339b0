@@ -132,3 +132,9 @@ Reference only: Aminark/legado-ios main 47175e18a6ae1665452b72b73a4b63155b2cbda6
 ## C48–C51 reference-guided closeout candidate
 
 #108 passed all unit and simulator/ARM64 builds. Reference Aminark/legado-ios 47175e1 LegadoURLBuilder options and legacy encoding, not product scope. C48 adds bounded data-only RequestOptions parser (single quotes, bare keys/values, comments, trailing object comma, =/=>, duplicate keys rejected); static and option.js paths use it, no evaluating JSON as script. C49 encodes literal non-ASCII legacy query and form characters while keeping existing escapes, separate request/response charset; not full Android escape/query semantics. C50 preserves static options on TOC/content pagination and uses full effective request fingerprint, with same-URL distinct POST bodies and canonical fragments; source authorization rechecked before result delivery. C51 uses registry authorizationStore by default for its transport and fixes static compound class dispatch, preserving prior lease checks. Tests added: testLenientRequestOptionsAndDuplicateRejection, testLegacyLiteralQueryAndBodyPreserveEscapes, testRequestFingerprintSeparatesSameURLPostPages; previous candidate tests retained. Remaining dynamic request replay, same-address books/Android exchange, complex lexer, @put/@get scoped transactions, full Jsoup, WebKit, redirect quota and real-source differential. Pending CI; no E2E or release.
+
+## C52–C53：逐跳授权与 URL 表达式候选
+
+- C52：每个真实 URLSession 请求使用独立 RedirectGuard，同源且无 URL 凭据、最多十跳；重定向发送前检查 lease、请求方法、能力和外部确认，沿用原 active slot 逐跳计入共享 request quota。拒绝后不向解析层交付 3xx 正文。新增纯 delegate/ledger 回归。尚未运行真实重定向网络夹具；逐跳限流、DNS/IP、WKWebView 子资源及旧出口仍待独立检查。
+- C53：AnalyzeUrl 内联表达式支持操作数后的除法、块/行注释（注释内分隔符不结束表达式）；保持脚本授权及长度限制。新增搜索请求回归。正则字面量、模板字符串和完整词法仍不等效。
+- 本次源码候选未执行 CI；不得将 E1/E2/E3 标记关闭，无真实双端 E2E，不发行。上一批 ec1ca96 的 #111 需独立检查。

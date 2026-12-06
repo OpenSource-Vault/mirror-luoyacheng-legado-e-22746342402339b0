@@ -23,6 +23,13 @@ public final class SourceQuotaLedger:@unchecked Sendable{
         attempts+=1;active+=1
         return SourceRequestReservation(ledger:self)
     }
+    // A redirect is another network attempt in the same active operation.
+    // Do not acquire another concurrent slot or refund an attempted hop.
+    fileprivate func chargeRedirect()throws{
+        lock.lock();defer{lock.unlock()}
+        guard attempts<maxRequests else{throw SourceAuthorizationError.quota}
+        attempts+=1
+    }
     fileprivate func release(){lock.lock();defer{lock.unlock()};active-=1}
     public func usage()->(attempts:Int,active:Int){
         lock.lock();defer{lock.unlock()};return (attempts,active)
@@ -35,6 +42,11 @@ public final class SourceRequestReservation:@unchecked Sendable{
     public func release(){
         lock.lock();let value=ledger;ledger=nil;lock.unlock()
         value?.release()
+    }
+    func chargeRedirect()throws{
+        lock.lock();defer{lock.unlock()}
+        guard let ledger else{throw SourceAuthorizationError.invalid}
+        try ledger.chargeRedirect()
     }
     deinit{release()}
 }

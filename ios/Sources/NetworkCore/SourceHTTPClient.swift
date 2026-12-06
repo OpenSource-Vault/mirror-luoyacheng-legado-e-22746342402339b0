@@ -33,14 +33,36 @@ public struct SourceResponse: Sendable {
 
 /// Do not forward custom headers, cookies or credentials to a different origin automatically.
 /// Cross-origin redirect compatibility is deferred to an explicitly controlled adapter.
-private final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock=NSLock()
+    private let validate:(@Sendable (URLRequest)throws->Void)?
+    private var hops=0
+    private var rejected:NetworkError?
+    init(validate:(@Sendable (URLRequest)throws->Void)?=nil){self.validate=validate}
     private func origin(_ url: URL?) -> String? {
-        guard let url, let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return nil }
+        guard let url, url.user==nil,url.password==nil,
+              let scheme=url.scheme?.lowercased(),["http","https"].contains(scheme),
+              let host=url.host?.lowercased() else{return nil}
         return "\(scheme)://\(host):\(url.port ?? (scheme == "https" ? 443 : 80))"
     }
+    func failure()->NetworkError?{lock.lock();defer{lock.unlock()};return rejected}
+    // Kept independent of URLSession so quota, same-origin and denial
+    // semantics can be regression-tested without external network.
+    func follow(from:URL?,request:URLRequest)->URLRequest?{
+        lock.lock();defer{lock.unlock()}
+        guard rejected==nil else{return nil}
+        guard let from=origin(from),from==origin(request.url),hops<10 else{
+            if validate != nil{rejected = .authorizationDenied}
+            return nil
+        }
+        do{try validate?(request)}
+        catch let error as NetworkError{rejected=error;return nil}
+        catch{rejected = .authorizationDenied;return nil}
+        hops+=1
+        return request
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let from = origin(response.url)
-        completionHandler(from != nil && from == origin(request.url) ? request : nil)
+        completionHandler(follow(from:response.url,request:request))
     }
 }
 
@@ -164,6 +186,13 @@ public actor SourceHTTPClient {
                         do{return try authorization.reserveRequest(input,capability:capability)}
                         catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
                         catch{throw NetworkError.authorizationDenied}
+                    },redirectCheck:{redirect in
+                        guard check(),let url=redirect.url,
+                              let method=RequestMethod(rawValue:redirect.httpMethod ?? "GET"),
+                              redirect.httpBodyStream==nil,
+                              authorization.allows(SourceRequest(url:url,method:method,headers:redirect.allHTTPHeaderFields ?? [:],body:redirect.httpBody),capability:capability) else{
+                            throw NetworkError.authorizationDenied
+                        }
                     })
                 }
                 // Source-wide invalidation cancels the structured URLSession
@@ -192,9 +221,9 @@ public actor SourceHTTPClient {
     // Legacy host API: explicitly separate from the mandatory book-source path.
     // Direct user-confirmed non-source downloads and existing fixtures still use it.
     public func perform(_ input:SourceRequest,acceptHTTPError:Bool=false,responseLimit:Int?=nil,authorizationCheck:(@Sendable ()->Bool)?=nil)async throws->SourceResponse{
-        try await performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:authorizationCheck,reserve:nil)
+        try await performCore(input,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,authorizationCheck:authorizationCheck,reserve:nil,redirectCheck:nil)
     }
-    private func performCore(_ input:SourceRequest,acceptHTTPError:Bool,responseLimit:Int?,authorizationCheck:(@Sendable ()->Bool)?,reserve:(@Sendable ()throws->SourceRequestReservation)?)async throws->SourceResponse{
+    private func performCore(_ input:SourceRequest,acceptHTTPError:Bool,responseLimit:Int?,authorizationCheck:(@Sendable ()->Bool)?,reserve:(@Sendable ()throws->SourceRequestReservation)?,redirectCheck:(@Sendable (URLRequest)throws->Void)?)async throws->SourceResponse{
         func checkAuthorization()throws{
             guard !invalidated,authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
         }
@@ -228,8 +257,16 @@ public actor SourceHTTPClient {
         let reservation=try reserve?()
         defer{reservation?.release()}
         try checkAuthorization()
+        let redirect=RedirectGuard(validate:{next in
+            guard authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
+            try redirectCheck?(next)
+            do{try reservation?.chargeRedirect()}
+            catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+            catch{throw NetworkError.authorizationDenied}
+        })
         #if canImport(Darwin)
-        let (bytes, metadata) = try await session.bytes(for: request)
+        let (bytes, metadata) = try await session.bytes(for: request,delegate:redirect)
+        if let failure=redirect.failure(){bytes.task.cancel();throw failure}
         response = metadata
         do{try checkAuthorization()}catch{bytes.task.cancel();throw error}
         guard metadata.expectedContentLength <= Int64(limit) else {
@@ -250,7 +287,8 @@ public actor SourceHTTPClient {
         }
         data = body
         #else
-        (data, response) = try await session.data(for: request)
+        (data, response) = try await session.data(for: request,delegate:redirect)
+        if let failure=redirect.failure(){throw failure}
         #endif
         try checkAuthorization()
         if let loginOrigin,let cookieStorage {

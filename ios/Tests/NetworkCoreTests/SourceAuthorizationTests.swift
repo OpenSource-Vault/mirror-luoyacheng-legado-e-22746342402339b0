@@ -1,6 +1,9 @@
 import XCTest
 import Foundation
-import NetworkCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import NetworkCore
 
 private final class FixtureClock:@unchecked Sendable{
     private let lock=NSLock()
@@ -43,6 +46,41 @@ final class SourceAuthorizationTests:XCTestCase{
         XCTAssertThrowsError(try a.reserveRequest(request,capability:.page))
         let fresh=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
         try fresh.reserveRequest(request,capability:.page).release()
+    }
+    func testRedirectChargesSameActiveSlotAndRejectsAfterQuota()throws{
+        let store=SourceAuthorizationStore(maxRequests:2,maxConcurrent:1)
+        let url=URL(string:"https://example.test/start")!
+        let origin=try XCTUnwrap(HTTPSOrigin(url))
+        let lease=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let reservation=try lease.reserveRequest(SourceRequest(url:url),capability:.page)
+        let redirect=RedirectGuard(validate:{request in
+            guard let target=request.url,lease.allows(SourceRequest(url:target),capability:.page) else{throw NetworkError.authorizationDenied}
+            do{try reservation.chargeRedirect()}
+            catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+        })
+        let next=URLRequest(url:URL(string:"https://example.test/next")!)
+        XCTAssertNotNil(redirect.follow(from:url,request:next))
+        XCTAssertNil(redirect.follow(from:next.url,request:URLRequest(url:url)))
+        guard case .authorizationQuota?=redirect.failure() else{return XCTFail("redirect quota")}
+        reservation.release()
+        XCTAssertThrowsError(try reservation.chargeRedirect())
+        XCTAssertThrowsError(try lease.reserveRequest(SourceRequest(url:url),capability:.page))
+    }
+    func testRedirectChecksSameOriginAndRevocation()throws{
+        let url=URL(string:"https://example.test/start")!
+        let store=SourceAuthorizationStore()
+        let lease=try store.grant(sourceKey:"a",origin:try XCTUnwrap(HTTPSOrigin(url)),expiresAt:Date().addingTimeInterval(60))
+        let guardRedirect:@Sendable (URLRequest)throws->Void={request in
+            guard let target=request.url,lease.allows(SourceRequest(url:target),capability:.page) else{throw NetworkError.authorizationDenied}
+        }
+        let cross=RedirectGuard(validate:guardRedirect)
+        XCTAssertNil(cross.follow(from:url,request:URLRequest(url:URL(string:"https://other.test/")!)))
+        let credentials=RedirectGuard(validate:guardRedirect)
+        XCTAssertNil(credentials.follow(from:url,request:URLRequest(url:URL(string:"https://user@example.test/")!)))
+        try store.revoke(sourceKey:"a")
+        let revoked=RedirectGuard(validate:guardRedirect)
+        XCTAssertNil(revoked.follow(from:url,request:URLRequest(url:url)))
+        guard case .authorizationDenied?=revoked.failure() else{return XCTFail("revoked redirect")}
     }
     func testExplicitImageCDNIsNotGeneralCrossOriginGrant()throws{
         let store=SourceAuthorizationStore()
