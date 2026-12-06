@@ -79,7 +79,7 @@ public struct SearchPlan:Sendable {
     private let keyword:String
     private let page:Int
     public init(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil)throws {
-        try self.init(source:source,keyword:keyword,page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:nil)
+        try self.init(source:source,keyword:keyword,page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:nil,resolvedRequest:nil)
     }
     /// Explicit opt-in for whole-script search URL rules. Network and variable
     /// persistence have separate grants; result passes existing request checks.
@@ -87,28 +87,33 @@ public struct SearchPlan:Sendable {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let permission=permission.grantingScript(allowScript)
         guard let raw=source.fields["searchUrl"]?.string else {throw SearchFailure.unsupported}
-        let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
-        guard lower.hasPrefix("@js:") || (lower.hasPrefix("<js>") && lower.hasSuffix("</js>")) else {
-            guard let base=URL(string:source.url) else{throw SearchFailure.permission}
-            let expanded=try await InlineRequestExpression.expand(trimmed,source:source,permission:permission,key:keyword,page:page,base:base)
-            return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:expanded,approvedCategories:nil)
-        }
-        guard permission.allowScript,source.kind == .book,source.enabled,source.id==permission.sourceID,
+        guard source.kind == .book,source.enabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,keyword.utf8.count<=512,(1...100).contains(page)
         else{throw SearchFailure.permission}
-        let values=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(trimmed,in:"",baseURL:base,key:keyword,page:page)
-        guard values.count==1,let resolved=values.first,!resolved.isEmpty,resolved.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
-        try Task.checkCancellation()
-        let expanded=try await InlineRequestExpression.expand(resolved,source:source,permission:permission,key:keyword,page:page,base:base)
-        return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:expanded,approvedCategories:nil)
+        let trimmed=raw.trimmingCharacters(in:.whitespacesAndNewlines),lower=trimmed.lowercased()
+        let resolved:String
+        if lower.hasPrefix("@js:") || (lower.hasPrefix("<js>") && lower.hasSuffix("</js>") && lower.components(separatedBy:"<js>").count==2){
+            guard permission.allowScript else{throw SearchFailure.permission}
+            let values=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(trimmed,in:"",baseURL:base,key:keyword,page:page)
+            guard values.count==1,let value=values.first,!value.isEmpty,value.utf8.count<=8192 else{throw SearchFailure.invalidResponse}
+            resolved=value
+        }else if lower.contains("<js>"){
+            resolved=try await InlineRequestExpression.mixed(trimmed,source:source,permission:permission,key:keyword,page:page,base:base)
+        }else{resolved=trimmed}
+        let request=try await InlineRequestExpression.request(resolved,source:source,permission:permission,key:keyword,page:page,base:base)
+        return try SearchPlan(source:source,keyword:keyword,page:page,permission:permission,category:nil,resolvedSearch:nil,approvedCategories:nil,resolvedRequest:request)
     }
     public static func prepareDiscovery(source:SourceDocument,category:ExploreCategory,page:Int=1,permission:SearchPermission,allowScript:Bool=false,transport:(any BookPageTransport)?=nil)async throws->SearchPlan {
         let permission=permission.grantingScript(allowScript)
         let categories=try await ExploreCategory.prepare(source,permission:permission,allowScript:permission.allowScript,transport:transport)
-        return try SearchPlan(source:source,keyword:"",page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:categories)
+        guard categories.contains(category),let base=URL(string:source.url) else{throw SearchFailure.permission}
+        let raw=category.rule
+        let resolved=raw.lowercased().contains("<js>") ? try await InlineRequestExpression.mixed(raw,source:source,permission:permission,key:"",page:page,base:base):raw
+        let request=try await InlineRequestExpression.request(resolved,source:source,permission:permission,key:"",page:page,base:base)
+        return try SearchPlan(source:source,keyword:"",page:page,permission:permission,category:category,resolvedSearch:nil,approvedCategories:categories,resolvedRequest:request)
     }
-    private init(source:SourceDocument,keyword:String,page:Int,permission:SearchPermission,category:ExploreCategory?,resolvedSearch:String?,approvedCategories:[ExploreCategory]?)throws {
+    private init(source:SourceDocument,keyword:String,page:Int,permission:SearchPermission,category:ExploreCategory?,resolvedSearch:String?,approvedCategories:[ExploreCategory]?,resolvedRequest:SourceRequest?)throws {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         guard source.kind == .book,source.enabled,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video) else { throw SearchFailure.disabled }
         guard (category != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty),keyword.utf8.count<=512,(1...100).contains(page),
@@ -138,7 +143,7 @@ public struct SearchPlan:Sendable {
         reverse=list.hasPrefix("-")
         if list.hasPrefix("-") || list.hasPrefix("+"){list.removeFirst()}
         rules["bookList"]=list
-        var request=try StaticRequestRule.compile(search,key:keyword,page:page,baseURL:base)
+        var request=try resolvedRequest ?? StaticRequestRule.compile(search,key:keyword,page:page,baseURL:base)
         request=try StaticPageRequest.validate(request,source:source,permission:permission)
         self.source=source;self.request=request;self.permission=permission;self.rules=rules;self.keyword=keyword;self.page=page
     }

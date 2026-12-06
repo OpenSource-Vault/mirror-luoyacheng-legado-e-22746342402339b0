@@ -16,6 +16,22 @@ private final class ErrorFixture:URLProtocol,@unchecked Sendable {
     }
     override func stopLoading(){}
 }
+private final class RetryFixture:URLProtocol,@unchecked Sendable{
+    private static let lock=NSLock()
+    private static var attempts=0
+    static func reset(){lock.lock();attempts=0;lock.unlock()}
+    static func count()->Int{lock.lock();defer{lock.unlock()};return attempts}
+    override class func canInit(with request:URLRequest)->Bool{true}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        Self.lock.lock();Self.attempts+=1;let attempt=Self.attempts;Self.lock.unlock()
+        let response=HTTPURLResponse(url:request.url!,statusCode:attempt==1 ? 503:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"text/plain"])!
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:Data("fixture".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading(){}
+}
 private final class DelayedHeaderFixture:URLProtocol,@unchecked Sendable{
     private static let lock=NSLock()
     private static var started=false
@@ -39,6 +55,28 @@ private final class CheckpointProbe:@unchecked Sendable{
     func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testAuthorizedRetryConsumesSharedQuotaAndOnlyRetriesTransientGET()async throws{
+        RetryFixture.reset()
+        let url=URL(string:"https://example.test/retry")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let store=SourceAuthorizationStore(maxRequests:2,maxConcurrent:1)
+        let lease=try store.grant(sourceKey:"retry",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[RetryFixture.self])
+        let result=try await client.performAuthorized(SourceRequest(url:url,retry:1),authorization:lease)
+        XCTAssertEqual(result.status,200)
+        XCTAssertEqual(RetryFixture.count(),2)
+        do{_=try await client.performAuthorized(SourceRequest(url:url),authorization:lease);XCTFail("quota")}catch NetworkError.authorizationQuota{}
+        let post=SourceRequest(url:url,method:.post,retry:1)
+        do{_=try await client.performAuthorized(post,authorization:lease);XCTFail("POST retry")}catch NetworkError.invalidConfiguration{}
+    }
+    func testRetryCannotBypassQuota()async throws{
+        RetryFixture.reset()
+        let url=URL(string:"https://example.test/retry")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let store=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+        let lease=try store.grant(sourceKey:"retry",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[RetryFixture.self])
+        do{_=try await client.performAuthorized(SourceRequest(url:url,retry:2),authorization:lease);XCTFail("quota")}catch NetworkError.authorizationQuota{}
+        XCTAssertEqual(RetryFixture.count(),1)
+    }
     func testRevocationCancelsRequestWaitingForHeaders()async throws{
         DelayedHeaderFixture.reset()
         let store=SourceAuthorizationStore()

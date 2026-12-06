@@ -55,3 +55,9 @@ C39 补充候选：同步搜索/详情/目录、自定义 RSS、评论/回复迁
 ### E3 initial candidate
 
 InlineRequestExpression adds pure expressions to search URL and request option templates; no new network path. Balanced braces and quotes, no regex/template literals/comments; original AnalyzeUrl evaluates broader JS and option.js, and uses Java query/form encoding. Those and discovery/detail/TOC/content URL option handling remain incomplete. Test against Android generated method/URL/headers/body before parity status. #106 CSS test corrected; candidate pending CI.
+
+### E3 C41–C43
+
+新增混合 URL 脚本、option.js、发现模板与有限传统字符编码；代码仍使用严格 JSON 和受限纯脚本，混合脚本网络/持久变量、复杂分词、完整 query/form 编码、retry、WebView、正文与目录 URL options 尚缺。原版 Android 请求差分未执行，不关闭 E3。新增测试待 CI。
+
+C44：有限 GET retry 已编写；每次重新计费，POST 不自动重试，最多两次，暂定工程策略。原版完整重试及传输适配器重新构造请求时的 retry 传递仍需核查。新增测试待 CI。

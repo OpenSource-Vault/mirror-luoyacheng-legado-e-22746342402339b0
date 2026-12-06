@@ -2,6 +2,7 @@
 import Foundation
 import NetworkCore
 import SigmaCore
+import JavaCompat
 
 /// Compiles a conservative subset of the Android AnalyzeUrl options into a request.
 /// No network calls, no JS, and no silent fallback for unsupported options.
@@ -22,18 +23,29 @@ public enum StaticRequestRule {
         if let web = fields["webView"], web != .null, web != .bool(false), web != .string("false"), web != .string("") {
             throw RuleError.unsupported("webView")
         }
-        if let retry = fields["retry"], retry != .null, retry != .integer(0), retry != .string("0") {
-            throw RuleError.unsupported("retry")
+        let retry:Int
+        switch fields["retry"] ?? .null{
+        case .null:retry=0
+        case .integer(let n):
+            guard (0...2).contains(n) else{throw RuleError.unsupported("retry limit")}
+            retry=Int(n)
+        case .string(let s):
+            guard let n=Int(s),(0...2).contains(n) else{throw RuleError.unsupported("retry limit")}
+            retry=n
+        default:throw RuleError.unsupported("retry")
         }
         let charset = fields["charset"]?.string
-        if let charset, !["utf-8","utf8",""].contains(charset.lowercased()) {
-            // Legacy request encoding is not the same as response decoding.
-            throw RuleError.unsupported("请求编码 \(charset)")
-        }
+        let requestCharset=charset.flatMap{$0.isEmpty ? nil:$0} ?? "UTF-8"
+        guard ["utf-8","utf8","gbk","gb2312","gb18030"].contains(requestCharset.lowercased()) else{throw RuleError.unsupported("请求编码")}
+        let encodedKey=try JavaUtilities.bytes(key,charset:requestCharset).map{byte -> String in
+            if (65...90).contains(byte)||(97...122).contains(byte)||(48...57).contains(byte)||[45,46,95,126].contains(byte){return String(UnicodeScalar(byte))}
+            return String(format:"%%%02X",byte)
+        }.joined()
         let selected = try selectPage(urlPart, page: page)
-        let url = try URLTemplate.resolve(selected, key: key, page: page, baseURL: baseURL)
+        let url = try URLTemplate.resolve(selected, key: key, page: page, baseURL: baseURL,encodedKey:encodedKey)
         let methodName = fields["method"]?.string?.uppercased() ?? "GET"
         guard let method = RequestMethod(rawValue: methodName) else { throw RuleError.unsupported("HTTP \(methodName)") }
+        guard retry==0 || method == .get else{throw RuleError.unsupported("retry method")}
         var headers: [String:String] = [:]
         if let value = fields["headers"], value != .null {
             let headerFields: [String:JSONValue]
@@ -64,7 +76,7 @@ public enum StaticRequestRule {
                 if contentType == nil { headers["Content-Type"] = "application/json; charset=utf-8" }
             case .string(let text):
                 if contentType == nil || contentType?.hasPrefix("application/x-www-form-urlencoded") == true {
-                    let rawKey = try formEncode(key)
+                    let rawKey = try JavaUtilities.formEncode(key,charset:requestCharset)
                     let prepared = try substitute(text, key: rawKey, page: page)
                     // Form templates must be literal fields or pre-escaped values.
                     guard !prepared.contains("\r"), !prepared.contains("\n") else { throw RuleError.malformed("form") }
@@ -77,7 +89,7 @@ public enum StaticRequestRule {
             default: throw RuleError.malformed("body")
             }
         }
-        return SourceRequest(url: url, method: method, headers: headers, body: body, charset: charset)
+        return SourceRequest(url: url, method: method, headers: headers, body: body, charset: nil,retry:retry)
     }
     private static func formEncode(_ value: String) throws -> String {
         guard let result = value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) else { throw RuleError.malformed("form encoding") }

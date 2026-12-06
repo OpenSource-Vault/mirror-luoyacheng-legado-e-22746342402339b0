@@ -118,3 +118,9 @@ C39 补充：同步搜索、详情、目录、RSS 自定义列表（含动态）
 ## E2 correction / E3 initial candidate C40
 
 #106 339 tests, 338 passed: old testBoundedCSSAttributePredicates expected newly supported a:has(b) to be rejected. Replace with positive match and retain rejection of unsupported nested pseudo selectors and malformed attributes. InlineRequestExpression implements bounded pure JS expressions with balanced braces/quotes before page selection and strict request options. SearchPlan.prepare applies it to raw or whole-script-generated URL. Retains key/page context-aware encoding and existing validation. No additional network, persisted variables or remote library access in this expression path. Tests: testInlineAnalyzeUrlExpressionsBeforePageSelection and testInlineAnalyzeUrlPostOptions. Not yet run. E3 remaining: option.js, explicit mixed script segments, discovery category templates, charset/query encoding, retry/webView, detailed chapter URL options, Android differential. E2/E1 remaining audit and device evidence not closed.
+
+## E3 C41–C43 候选
+
+#107 全量测试及双架构编译通过。新增受限 URL 混合 <js> 与 @result、option.js 的纯脚本二次求值、授权发现分类的内嵌表达式；所有结果继续通过原书源权限验证，未增加网络出口。内嵌脚本可用本地 jsLib，不允许远程库或新增持久变量能力。GBK/GB2312/GB18030 的 key 百分号编码和 Java form key 编码接入，响应 charset 不再由请求 charset 覆盖。尚不等效：原版完整 queryEncoder、非 key 字面文本编码、escape、宽松 JSON、复杂 JS 分词、retry/WebView、详情及章节 URL options 的持久化语义；待 CI 与 Android 差分。仅基础设施，无 E2E。
+
+C44 有限 GET retry：SourceRequest 携带 0...2 次额外重试；performAuthorized 每次独立调用原有授权检查、请求额度及限流，只对 502/503/504 和指定暂时性网络错误重试。非 GET、超额、撤销、取消不重试；旧 perform 不提供自动重试。option.js 保留 retry。测试 testAuthorizedRetryConsumesSharedQuotaAndOnlyRetriesTransientGET / testRetryCannotBypassQuota / testBoundedRetryOptions，待 CI。原版 retry 全方法、错误分类与 WebView 策略未等效。

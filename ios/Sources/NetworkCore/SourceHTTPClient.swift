@@ -13,8 +13,9 @@ public struct SourceRequest: Sendable {
     public var headers: [String: String]
     public var body: Data?
     public var charset: String?
-    public init(url: URL, method: RequestMethod = .get, headers: [String: String] = [:], body: Data? = nil, charset: String? = nil) {
-        self.url = url; self.method = method; self.headers = headers; self.body = body; self.charset = charset
+    public var retry: Int
+    public init(url: URL, method: RequestMethod = .get, headers: [String: String] = [:], body: Data? = nil, charset: String? = nil, retry:Int=0) {
+        self.url = url; self.method = method; self.headers = headers; self.body = body; self.charset = charset; self.retry=retry
     }
 }
 public struct SourceResponse: Sendable {
@@ -129,6 +130,28 @@ public actor SourceHTTPClient {
     }
     /// Required-lease entry for all migrated book-source network calls.
     public func performAuthorized(_ input:SourceRequest,authorization:SourceAuthorizationLease,capability:SourceAuthorizationCapability = .page,acceptHTTPError:Bool=false,responseLimit:Int?=nil,additionalCheck:(@Sendable ()->Bool)?=nil)async throws->SourceResponse{
+        guard (0...2).contains(input.retry),input.retry==0 || (input.method == .get && input.body==nil) else{throw NetworkError.invalidConfiguration}
+        var attempt=0
+        while true{
+            do{
+                let response=try await performAuthorizedAttempt(input,authorization:authorization,capability:capability,acceptHTTPError:acceptHTTPError,responseLimit:responseLimit,additionalCheck:additionalCheck)
+                if attempt<input.retry,[502,503,504].contains(response.status){
+                    attempt+=1
+                }else{return response}
+            }catch{
+                let transient:Bool
+                if case NetworkError.httpStatus(let status)=error{transient=[502,503,504].contains(status)}
+                else if let urlError=error as? URLError{transient=[.timedOut,.networkConnectionLost,.cannotConnectToHost].contains(urlError.code)}
+                else{transient=false}
+                guard transient,attempt<input.retry else{throw error}
+                attempt+=1
+            }
+            try Task.checkCancellation()
+            guard authorization.allows(input,capability:capability),additionalCheck?() ?? true else{throw NetworkError.authorizationDenied}
+            try await Task.sleep(nanoseconds:UInt64(attempt)*250_000_000)
+        }
+    }
+    private func performAuthorizedAttempt(_ input:SourceRequest,authorization:SourceAuthorizationLease,capability:SourceAuthorizationCapability,acceptHTTPError:Bool,responseLimit:Int?,additionalCheck:(@Sendable ()->Bool)?)async throws->SourceResponse{
         let check:@Sendable ()->Bool={
             authorization.allows(input,capability:capability) && (additionalCheck?() ?? true)
         }

@@ -241,6 +241,16 @@ final class StageBTests:XCTestCase{
         let body=try JSONDecoder().decode([String:String].self,from:XCTUnwrap(plan.request.body))
         XCTAssertEqual(body,["count":"4","q":"甲 &"])
     }
+    func testAnalyzeUrlMixedSegmentsAndOptionJS()async throws{
+        let src=try source(search:#"/search<js>result+'?p='+page</js>@result,{"js":"result+'&q='+encodeURIComponent(key)"}"#)
+        let grant=try permission(src).grantingScript(true)
+        let plan=try await SearchPlan.prepare(source:src,keyword:"甲 &",page:2,permission:grant)
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?p=2&q=%E7%94%B2%20%26")
+    }
+    func testAnalyzeUrlOptionScriptMustRespectOrigin()async throws{
+        let src=try source(search:#"/search,{"js":"'https://other.test/'"}"#)
+        do{_=try await SearchPlan.prepare(source:src,keyword:"x",permission:permission(src).grantingScript(true));XCTFail("cross origin option")}catch SearchFailure.permission{}
+    }
     func testExplicitScriptURL()async throws{
         let source=try source(search:"@js:'/search?q=' + encodeURIComponent(key) + '&p=' + page"),grant=try permission(source)
         do{_ = try await SearchPlan.prepare(source:source,keyword:"甲 &",permission:grant);XCTFail("no implicit script execution")}catch{}

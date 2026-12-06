@@ -21,10 +21,22 @@ final class StaticRequestTests: XCTestCase {
         let request = try StaticRequestRule.compile(rule,key:"a &中",page:2)
         XCTAssertEqual(String(data:try XCTUnwrap(request.body),encoding:.utf8),"q=a+%26%E4%B8%AD&page=2")
     }
+    func testLegacyGBKKeywordAndForm()throws{
+        let query=try StaticRequestRule.compile(#"https://example.test/?q={{key}},{"charset":"gbk"}"#,key:"中文",page:1)
+        XCTAssertEqual(query.url.absoluteString,"https://example.test/?q=%D6%D0%CE%C4")
+        XCTAssertNil(query.charset)
+        let form=try StaticRequestRule.compile(#"https://example.test/,{"method":"POST","charset":"gbk","body":"q={{key}}"}"#,key:"中文 A",page:1)
+        XCTAssertEqual(String(decoding:try XCTUnwrap(form.body),as:UTF8.self),"q=%D6%D0%CE%C4+A")
+    }
+    func testBoundedRetryOptions()throws{
+        XCTAssertEqual(try StaticRequestRule.compile(#"https://example.test,{"retry":"2"}"#,key:"",page:1).retry,2)
+        XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"retry":3}"#,key:"",page:1))
+        XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"method":"POST","retry":1}"#,key:"",page:1))
+    }
     func testUnsupportedOptions() throws {
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"webView":true}"#,key:"x",page:1))
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"js":"x"}"#,key:"x",page:1))
-        XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"charset":"gbk"}"#,key:"x",page:1))
+        XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"charset":"unknown"}"#,key:"x",page:1))
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"headers":{"Host":"other.test"}}"#,key:"x",page:1))
     }
 }

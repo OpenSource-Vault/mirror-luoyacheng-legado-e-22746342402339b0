@@ -5,6 +5,7 @@ import SigmaCore
 import NetworkCore
 import ScriptContextCore
 import JavaScriptRuntime
+import RuleEngine
 
 /// Pure inline AnalyzeUrl expressions. Network and persisted variables are
 /// deliberately unavailable in this first implementation.
@@ -49,12 +50,77 @@ enum InlineRequestExpression {
         if start<chars.count{parts.append(Part(text:String(chars[start...]),expression:false))}
         return parts
     }
+    static func requiresScript(_ raw:String)->Bool{
+        let lower=raw.lowercased()
+        if lower.contains("<js>") || lower.hasPrefix("@js:"){return true}
+        if let parts=try? split(raw),parts.contains(where:{$0.expression && $0.text != "key" && $0.text != "page"}){return true}
+        return raw.range(of:#""js"\s*:"#,options:.regularExpression) != nil
+    }
+    /// Explicit URL script segments are not selector rules. Literal segments
+    /// substitute @result as in AnalyzeUrl, then the inline stage runs.
+    static func mixed(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL)async throws->String{
+        guard raw.utf8.count<=8192,permission.allowScript,source.enabled,source.id==permission.sourceID,
+              permission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
+        let runtime=ScriptRuntime(sharedScope:true)
+        var rest=raw,result=raw,count=0
+        let library=try InlineSourceLibrary.resolve(source,allowMain:true)
+        while let open=rest.range(of:"<js>",options:.caseInsensitive){
+            count+=1
+            guard count<=8 else{throw SearchFailure.limit}
+            let prefix=String(rest[..<open.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
+            if !prefix.isEmpty{result=prefix.replacingOccurrences(of:"@result",with:result)}
+            let tail=rest[open.upperBound...]
+            guard let close=tail.range(of:"</js>",options:.caseInsensitive) else{throw SearchFailure.unsupported}
+            let script=String(tail[..<close.lowerBound])
+            guard !script.isEmpty,!script.lowercased().contains("<js>") else{throw SearchFailure.unsupported}
+            let context=SourceScriptContext(result:.string(result),key:key,page:page,source:source.fields,baseURL:base)
+            let value=try await runtime.evaluate(script,bindings:context.bindings,library:library)
+            guard let text=value.string,text.utf8.count<=8192,!text.contains("\0") else{throw SearchFailure.invalidResponse}
+            try Task.checkCancellation()
+            guard permission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
+            result=text
+            rest=String(tail[close.upperBound...])
+        }
+        let suffix=rest.trimmingCharacters(in:.whitespacesAndNewlines)
+        if !suffix.isEmpty{result=suffix.replacingOccurrences(of:"@result",with:result)}
+        return result
+    }
+    /// option.js is evaluated on the resolved URL, after template/page
+    /// processing. All original options are retained and validated again.
+    static func request(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL)async throws->SourceRequest{
+        let expanded=try await expand(raw,source:source,permission:permission,key:key,page:page,base:base)
+        guard let marker=expanded.range(of:#",\s*\{"#,options:.regularExpression) else{
+            return try StaticPageRequest.validate(StaticRequestRule.compile(expanded,key:key,page:page,baseURL:base),source:source,permission:permission)
+        }
+        var options=try JSONDecoder().decode([String:JSONValue].self,from:Data(("{" + expanded[marker.upperBound...]).utf8))
+        guard let script=options.removeValue(forKey:"js") else{
+            return try StaticPageRequest.validate(StaticRequestRule.compile(expanded,key:key,page:page,baseURL:base),source:source,permission:permission)
+        }
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
+        let suffix=","+String(decoding:try encoder.encode(options),as:UTF8.self)
+        let initial=try StaticPageRequest.validate(StaticRequestRule.compile(String(expanded[..<marker.lowerBound])+suffix,key:key,page:page,baseURL:base),source:source,permission:permission)
+        if script == .null{return initial}
+        guard permission.allowScript,let code=script.string,!code.isEmpty,code.utf8.count<=4096 else{throw SearchFailure.permission}
+        let context=SourceScriptContext(result:.string(initial.url.absoluteString),key:key,page:page,source:source.fields,baseURL:base,url:initial.url.absoluteString)
+        let library=try InlineSourceLibrary.resolve(source,allowMain:true)
+        let result=try await ScriptRuntime().evaluate(code,bindings:context.bindings,library:library)
+        try Task.checkCancellation()
+        guard permission.allows(initial) else{throw SearchFailure.permission}
+        if result == .null{return initial}
+        guard let text=result.string,!text.isEmpty,text.utf8.count<=8192,
+              !text.contains(",{"),!text.contains("{{"),!text.contains("}}"),
+              let url=URL(string:text,relativeTo:initial.url)?.absoluteURL else{throw SearchFailure.invalidResponse}
+        var request=SourceRequest(url:url,method:initial.method,headers:initial.headers,body:initial.body,charset:initial.charset,retry:initial.retry)
+        request=try StaticPageRequest.validate(request,source:source,permission:permission)
+        return request
+    }
     static func expand(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL)async throws->String{
         guard raw.utf8.count<=8192,source.id==permission.sourceID,source.enabled,permission.origin.allows(base) else{throw SearchFailure.permission}
         let parts=try split(raw)
         if !parts.contains(where:{$0.expression && $0.text != "key" && $0.text != "page"}){return raw}
         guard permission.allowScript else{throw SearchFailure.permission}
         let runtime=ScriptRuntime(sharedScope:true)
+        let library=try InlineSourceLibrary.resolve(source,allowMain:true)
         let context=SourceScriptContext(result:.string(raw),key:key,page:page,source:source.fields,baseURL:base)
         let started=DispatchTime.now().uptimeNanoseconds
         var result=""
@@ -64,7 +130,7 @@ enum InlineRequestExpression {
             if !part.expression{result+=part.text}
             else if part.text=="key" || part.text=="page"{result+="{{"+part.text+"}}"}
             else{
-                let value=try await runtime.evaluate(part.text,bindings:context.bindings)
+                let value=try await runtime.evaluate(part.text,bindings:context.bindings,library:library)
                 switch value{
                 case .null:break
                 case .string(let text):result+=text
