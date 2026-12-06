@@ -733,6 +733,28 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    /// Update only global order, checking the snapshot inside the transaction.
+    public func reorderShelf(expected:[LibraryRecord],orderedIDs:[String])throws{
+        guard !orderedIDs.isEmpty,orderedIDs.count<=4096,
+              expected.count==orderedIDs.count,Set(orderedIDs).count==orderedIDs.count,
+              Set(expected.map(\.id))==Set(orderedIDs) else{throw StorageError("Invalid shelf order")}
+        let baseline=Dictionary(uniqueKeysWithValues:expected.map{($0.id,$0)})
+        try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books"){stmt in try readRecords(db,stmt,as:LibraryRecord.self)}
+            guard current.count==expected.count,Set(current.map(\.id))==Set(orderedIDs),
+                  current.allSatisfy({$0.fields["order"]==baseline[$0.id]?.fields["order"]}) else{throw ReadingStateError.conflict}
+            let records=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
+            for (index,id) in orderedIDs.enumerated(){
+                guard let book=records[id] else{throw ReadingStateError.conflict}
+                var fields=book.fields
+                fields["order"] = .integer(Int64(index))
+                try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                    try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                }
+            }
+        }}
+    }
     public func setShelfCanUpdate(ids:Set<String>,enabled:Bool)throws{
         guard !ids.isEmpty,ids.count<=4096 else{throw StorageError("Invalid shelf selection")}
         try withDatabase{db in try transaction(db){
@@ -1135,6 +1157,7 @@ public actor SourceRepository {
     public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{try store.saveOffline(value,chapter:chapter,job:job)}
     public func clearOffline(bookID:String,removeContent:Bool)throws{try store.clearOffline(bookID:bookID,removeContent:removeContent)}
     public func editShelf(bookID:String,title:String,author:String,group:String)throws{try store.editShelf(bookID:bookID,title:title,author:author,group:group)}
+    public func reorderShelf(expected:[LibraryRecord],orderedIDs:[String])throws{try store.reorderShelf(expected:expected,orderedIDs:orderedIDs)}
     public func setShelfCanUpdate(ids:Set<String>,enabled:Bool)throws{try store.setShelfCanUpdate(ids:ids,enabled:enabled)}
     public func renameShelfGroup(_ old:String,to new:String?)throws{try store.renameShelfGroup(old,to:new)}
     public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}

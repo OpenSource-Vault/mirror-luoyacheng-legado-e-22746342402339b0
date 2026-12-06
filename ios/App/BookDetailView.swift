@@ -184,6 +184,11 @@ import UniformTypeIdentifiers
     @State private var details:LibraryRecord?
     @AppStorage("reader.ccssne.shelf.sort") private var sort:OriginalShelfSort = .recent
     @State private var layoutSheet=false
+    @State private var ordering=false
+    @State private var orderDraft:[LibraryRecord]=[]
+    @State private var orderExpected:[LibraryRecord]=[]
+    @State private var orderSaving=false
+    @State private var orderError=""
     @State private var localChoice=false
     @State private var groupSheet=false
     @State private var shelfImport=false
@@ -231,7 +236,10 @@ import UniformTypeIdentifiers
         let filtered=ShelfQuery.filter(items,keyword:keyword,group:group,sort:.recent)
         return (groupSettings[activeGroupKey]?.sort ?? sort).apply(filtered)
     }
-    private var refreshSelection:[LibraryRecord]{let selected=selecting ? books.filter{selection.contains($0.id)}:visible;return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{$0.readingPosition != nil || $0.shelfRecent>0}:selected}
+    private var refreshSelection:[LibraryRecord]{
+        let selected=selecting ? books.filter{selection.contains($0.id)}:visible
+        return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{OriginalShelfReadStatus.unread($0)==0}:selected
+    }
     private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
     @State private var error=""
     var body:some View {
@@ -252,6 +260,7 @@ import UniformTypeIdentifiers
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
             .sheet(isPresented:$groupSheet){groupManager}
+            .sheet(isPresented:$ordering){manualOrderSheet}
             .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
             .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
             .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
@@ -574,18 +583,55 @@ import UniformTypeIdentifiers
     }
     private var shelfMenu:some View{
         Menu{
-            Button("更新目录"){batchRefresh=true}.disabled(selecting ? selection.isEmpty:visible.isEmpty)
+            Button("更新目录"){batchRefresh=true}.disabled(refreshSelection.isEmpty)
             Button("本地书籍"){localChoice=true}
             Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
             NavigationLink("缓存/导出"){jobList}
             Button("分组管理"){groupSheet=true}
             Button("书架布局"){layoutSheet=true}
+            Button("手动调整书籍顺序"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
             Button("导出书架"){do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}
             Button("导入书架"){shelfImport=true}
             NavigationLink("阅读历史"){historyList}
             Button("自动更新设置"){autoRefreshSettings=true}
             NavigationLink("日志"){DiagnosticsView()}
         }label:{ReaderHeaderIcon(name:"ellipsis").accessibilityLabel("更多")}.tint(chrome.headerInk)
+    }
+    private func openManualOrder(){
+        guard books.count>=2,books.count<=4096 else{return}
+        orderExpected=books;orderDraft=OriginalShelfSort.manual.apply(books)
+        orderError="";ordering=true
+    }
+    private var manualOrderSheet:some View{
+        NavigationStack{
+            List{
+                Section{
+                    ForEach(orderDraft){book in
+                        VStack(alignment:.leading,spacing:3){
+                            Text(book.title).foregroundStyle(.primary)
+                            if !book.author.isEmpty{Text(book.author).font(.caption).foregroundStyle(.secondary)}
+                        }
+                    }.onMove{from,to in if !orderSaving{orderDraft.move(fromOffsets:from,toOffset:to)}}
+                }footer:{Text("拖动右侧手柄调整整个书架的顺序。保存后，选择“手动顺序”排序即可显示；不会改变阅读进度、分组或其他排序设置。")}
+                if !orderError.isEmpty{Text(orderError).font(.caption).foregroundStyle(.red)}
+            }.environment(\.editMode,.constant(.active))
+            .navigationTitle("手动调整顺序").navigationBarTitleDisplayMode(.inline)
+            .toolbar{
+                ToolbarItem(placement:.cancellationAction){Button("取消"){ordering=false}.disabled(orderSaving)}
+                ToolbarItem(placement:.confirmationAction){Button("保存"){saveManualOrder()}.disabled(orderSaving)}
+            }
+            .interactiveDismissDisabled(orderSaving)
+        }
+    }
+    private func saveManualOrder(){
+        guard !orderSaving else{return}
+        let expected=orderExpected,ids=orderDraft.map(\.id)
+        orderSaving=true;orderError=""
+        Task{@MainActor in
+            defer{orderSaving=false}
+            do{try await repository.reorderShelf(expected:expected,orderedIDs:ids);await reload();ordering=false}
+            catch{orderError="书架或排序已发生变化，保存失败。请取消后重新打开。"}
+        }
     }
     @ViewBuilder private func shelfRow(_ book:LibraryRecord)->some View{
         if selecting{
@@ -616,7 +662,7 @@ import UniformTypeIdentifiers
     }
     private func shelfCover(_ book:LibraryRecord)->some View{
         OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:shelfImages[shelfImageKey(book)]).overlay(alignment:.topTrailing){
-            let unread=max(0,(book.fields["totalChapterNum"]?.int ?? 0)-max(0,book.chapterIndex)-1)
+            let unread=OriginalShelfReadStatus.unread(book)
             if showUnread,unread>0{Text(String(unread)).font(.caption2).padding(4).foregroundStyle(.white).background(Color.accentColor,in:Capsule())}
         }
     }

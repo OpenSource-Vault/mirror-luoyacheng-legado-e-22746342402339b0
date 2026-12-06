@@ -81,3 +81,15 @@ public enum OriginalShelfSort:String,CaseIterable,Codable,Sendable{
         }.map(\.element)
     }
 }
+
+
+/// The original onlyUpdateRead condition excludes books with unread chapters.
+/// Use the actual stored chapter count on iOS.
+public enum OriginalShelfReadStatus{
+    public static func unread(_ book:LibraryRecord)->Int{
+        let total=max(0,book.fields["totalChapterNum"]?.int ?? 0)
+        let index=max(0,book.chapterIndex)
+        guard total>index else{return 0}
+        return total-index-1
+    }
+}

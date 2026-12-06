@@ -23,6 +23,28 @@ final class BookShelfTests:XCTestCase {
         XCTAssertEqual(OriginalShelfSort.recent.apply([tied,b]).map(\.id),["d","b"])
     }
 
+    func testOriginalUnreadAndTransactionalManualOrder()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let a=LibraryRecord(fields:["bookUrl":.string("a"),"name":.string("A"),"order":.integer(0),
+            "totalChapterNum":.integer(10),"durChapterIndex":.integer(2)])
+        let b=LibraryRecord(fields:["bookUrl":.string("b"),"name":.string("B"),"order":.integer(1),
+            "totalChapterNum":.integer(10),"durChapterIndex":.integer(9)])
+        XCTAssertEqual(OriginalShelfReadStatus.unread(a),7)
+        XCTAssertEqual(OriginalShelfReadStatus.unread(b),0)
+        try store.saveBook(a);try store.saveBook(b)
+        var latest=a.fields;latest["durChapterPos"] = .integer(55);latest["unknown"] = .string("keep")
+        try store.saveBook(LibraryRecord(fields:latest))
+        try store.reorderShelf(expected:[a,b],orderedIDs:["b","a"])
+        XCTAssertEqual(try store.book(id:"a")?.fields["order"],.integer(1))
+        XCTAssertEqual(try store.book(id:"a")?.characterOffset,55)
+        XCTAssertEqual(try store.book(id:"a")?.fields["unknown"],.string("keep"))
+        XCTAssertEqual(try store.book(id:"b")?.fields["order"],.integer(0))
+        XCTAssertThrowsError(try store.reorderShelf(expected:[a,b],orderedIDs:["a","b"]))
+        XCTAssertEqual(try store.book(id:"b")?.fields["order"],.integer(0))
+        XCTAssertThrowsError(try store.reorderShelf(expected:[a,b],orderedIDs:["a","a"]))
+    }
     func testBatchGroupMoveRollsBackAndPreservesFields()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
