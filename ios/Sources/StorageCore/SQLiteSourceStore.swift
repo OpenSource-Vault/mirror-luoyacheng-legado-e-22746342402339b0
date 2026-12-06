@@ -995,6 +995,8 @@ extension SQLiteSourceStore {
                 try execute(db,"DROP TABLE retained_downloads")
                 if let refreshed{
                     var fields=current.fields
+                    fields.removeValue(forKey:"readerUpdateFailed")
+                    if let type=fields["type"]?.int,type & 16 != 0{fields["type"] = .integer(Int64(type & ~16))}
                     for key in ["tocUrl","originName","intro","kind","latestChapterTitle","wordCount","coverUrl","totalChapterNum"]{
                         if let value=refreshed.fields[key]{fields[key]=value}
                     }
@@ -1008,6 +1010,23 @@ extension SQLiteSourceStore {
                 }
             }
         }
+    }
+    /// Mark a failed refresh only while the exact book and source snapshots still
+    /// match. Never replace the chapter list or a newer successful refresh.
+    public func markShelfRefreshFailure(expected:LibraryRecord,source:SourceDocument)throws{
+        guard !expected.isLocalBook,source.kind == .book,source.enabled,source.url==expected.origin else{throw ReadingStateError.conflict}
+        try withDatabase{db in try transaction(db){
+            guard try read(db).contains(source) else{throw SourceEditError.conflict}
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,expected.id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard current==expected else{throw ReadingStateError.conflict}
+            var fields=expected.fields;fields["readerUpdateFailed"] = .bool(true)
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,expected.id)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+        }}
     }
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{
         guard now.timeIntervalSince1970.isFinite,(0...4_102_444_800).contains(now.timeIntervalSince1970) else{throw ReadingStateError.invalid}
@@ -1081,6 +1100,7 @@ public actor SourceRepository {
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
+    public func markShelfRefreshFailure(expected:LibraryRecord,source:SourceDocument)throws{try store.markShelfRefreshFailure(expected:expected,source:source)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
     // Network-derived RSS state must be committed on this actor, under the
     // same authorization-store lock used by revoke. Never await inside it.
