@@ -22,8 +22,9 @@ public struct SourceScriptContext: Sendable {
     public let fromBookInfo:Bool
     public let url:String?
     public let preserveDOM:Bool
-    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil,preserveDOM:Bool=false) {
-        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url;self.preserveDOM=preserveDOM
+    public let tocFormatIndex:Int?
+    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil,preserveDOM:Bool=false,tocFormatIndex:Int?=nil) {
+        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url;self.preserveDOM=preserveDOM;self.tocFormatIndex=tocFormatIndex
     }
     public var bindings:[String:JSONValue] {
         // Expose a conservative set of metadata; never source login credentials,
@@ -31,7 +32,7 @@ public struct SourceScriptContext: Sendable {
         func filtered(_ object:[String:JSONValue],_ keys:Set<String>)->JSONValue {
             .object(object.filter{keys.contains($0.key)})
         }
-        return ["result":result,"key":.string(key),"page":.integer(Int64(page)),
+        var bindings:[String:JSONValue]=["result":result,"key":.string(key),"page":.integer(Int64(page)),
                 "book":book.map{filtered($0,["name","author","bookUrl","tocUrl","origin","originName","durChapterIndex","durChapterPos","type"])} ?? .null,
                 "chapter":chapter.map{filtered($0,["title","url","bookUrl","index","isVolume"])} ?? .null,
                 "source":filtered(source,["bookSourceUrl","bookSourceName","bookSourceGroup","bookSourceType","sourceUrl","sourceName","sourceGroup"]),
@@ -39,6 +40,8 @@ public struct SourceScriptContext: Sendable {
                 "title":chapter?["title"] ?? .null,"nextChapterUrl":nextChapterURL.map{.string($0)} ?? .null,
                 "rssArticle":rssArticle.map{filtered($0,["title","link","origin","description"])} ?? .null,
                 "fromBookInfo":.bool(fromBookInfo),"url":url.map{.string($0)} ?? .null,"__reader_preserve_dom":.bool(preserveDOM)]
+        if let tocFormatIndex{bindings["index"] = .integer(Int64(tocFormatIndex))}
+        return bindings
     }
 }
 public struct ScriptVariables: Codable, Equatable, Sendable {

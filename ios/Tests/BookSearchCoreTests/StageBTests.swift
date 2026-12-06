@@ -490,6 +490,20 @@ final class StageBTests:XCTestCase{
         let reversed=try await detail(source(reverse:true)).load(using:fixture)
         XCTAssertEqual(reversed.chapters.map(\.title),["三","二","一"])
     }
+    func testOriginalTOCFormatAfterPageMerge()async throws{
+        let original=try source()
+        var fields=original.fields
+        fields["ruleToc"] = .object(["chapterList":.string("$.chapters[*]"),"chapterName":.string("$.name"),"chapterUrl":.string("$.url"),"nextTocUrl":.string("$.next"),"formatJs":.string("gInt++; index + ':' + gInt + ':' + title")])
+        let src=SourceDocument(kind:.book,fields:fields)
+        let grant=try permission(src),hit=SearchHit(sourceID:src.id,sourceName:src.name,name:"书",author:"",bookURL:URL(string:"https://books.example.test/book")!,coverURL:nil,intro:"",kind:"",lastChapter:"",wordCount:"")
+        XCTAssertThrowsError(try BookDetailPlan(source:src,hit:hit,permission:grant))
+        let plan=try BookDetailPlan(source:src,hit:hit,permission:grant.grantingScript(true))
+        let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"}],"next":"/toc2"}"#,"/toc2":#"{"chapters":[{"name":"一","url":"/1"},{"name":"二","url":"/2"}]}"#])
+        let result=try await plan.load(using:fixture)
+        XCTAssertEqual(result.chapters.map(\.title),["1:1:一","2:2:二"])
+        XCTAssertEqual(result.chapters.map(\.index),[0,1])
+        XCTAssertEqual(result.chapters.map(\.requestURL),["https://books.example.test/1","https://books.example.test/2"])
+    }
     func testLinklessVolumePreservesOriginalHeading()async throws{
         let original=try source()
         var fields=original.fields

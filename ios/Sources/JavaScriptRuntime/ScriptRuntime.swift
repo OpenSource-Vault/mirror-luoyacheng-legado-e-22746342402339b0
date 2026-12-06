@@ -108,7 +108,7 @@ public actor ScriptRuntime {
         running=true
         defer { running=false }
         let bindingData=try JSONEncoder().encode(bindings)
-        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url","__reader_preserve_dom"]
+        let permitted:Set<String>=["result","key","page","book","chapter","source","baseUrl","title","src","nextChapterUrl","rssArticle","fromBookInfo","url","__reader_preserve_dom","index"]
         guard Set(bindings.keys).isSubset(of:permitted),bindingData.count<=512*1024 else { throw ScriptFailure.limit }
         let budget=ExecutionBudget(milliseconds:limits.milliseconds)
         if sharedScope{
@@ -225,7 +225,7 @@ public actor ScriptRuntime {
     (() => {
       const bindings=JSON.parse(globalThis.__reader_bindings);
       delete globalThis.__reader_bindings;
-      const names=['result','key','page','book','chapter','source','baseUrl','title','src','nextChapterUrl','rssArticle','fromBookInfo','url','__reader_preserve_dom'];
+      const names=['result','key','page','book','chapter','source','baseUrl','title','src','nextChapterUrl','rssArticle','fromBookInfo','url','__reader_preserve_dom','index'];
       for (const name of names) {
         if (Object.prototype.hasOwnProperty.call(bindings,name))
           Object.defineProperty(globalThis,name,{value:(name==='result'||name==='src') && bindings.__reader_preserve_dom===true && typeof globalThis.__reader_dom_hydrate==='function' ? globalThis.__reader_dom_hydrate(bindings[name]):bindings[name],writable:true,configurable:true});

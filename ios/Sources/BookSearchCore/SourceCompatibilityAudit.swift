@@ -125,12 +125,15 @@ public enum SourceCompatibilityAudit{
                     }
                 }
             }
-            for (group,keys) in [("ruleBookInfo",["downloadUrls"]),("ruleToc",["preUpdateJs","formatJs"])]{
+            for (group,keys) in [("ruleBookInfo",["downloadUrls"]),("ruleToc",["preUpdateJs"])]{
                 if case .object(let fields)=source.fields[group]{
                     for key in keys where !(fields[key]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
                         rejected.append(group+"."+key)
                     }
                 }
+            }
+            if case .object(let toc)=source.fields["ruleToc"],let format=toc["formatJs"]?.string,!format.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                findings.append("目录标题格式化：需脚本授权及原版对照")
             }
             if case .object(let content)=source.fields["ruleContent"]{
                 if let rule=content["replaceRegex"]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{

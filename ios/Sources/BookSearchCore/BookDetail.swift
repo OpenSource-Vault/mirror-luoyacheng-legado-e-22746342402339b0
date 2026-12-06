@@ -5,6 +5,8 @@ import SourceCore
 import SigmaCore
 import NetworkCore
 import RuleEngine
+import ScriptContextCore
+import JavaScriptRuntime
 
 /// Normalize after merging pages, keeping exact overlap deduplication but
 /// distinguishing entries with the same URL and different metadata.
@@ -47,6 +49,7 @@ public struct BookDetailPlan:Sendable {
     private let info:[String:String]
     private let toc:[String:String]
     private let reverseTOC:Bool
+    private let formatJS:String?
     public init(source:SourceDocument,book:LibraryRecord,permission:SearchPermission)throws{
         guard !book.isLocalBook,book.origin==source.url,let url=URL(string:book.id) else{throw SearchFailure.invalidResponse}
         var hit=SearchHit(sourceID:source.id,sourceName:source.name,name:book.title,author:book.author,bookURL:url,
@@ -59,7 +62,7 @@ public struct BookDetailPlan:Sendable {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
         request=try RuleRequestAddress.request(url:hit.bookURL,rule:hit.requestRule,source:source,permission:permission)
-        if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;return}
+        if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;formatJS=nil;return}
         func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
             guard case .object(let fields)=source.fields[key] else { throw SearchFailure.unsupported }
             for key in unsupported where !(fields[key]?.string ?? "").isEmpty { throw SearchFailure.unsupported }
@@ -72,7 +75,11 @@ public struct BookDetailPlan:Sendable {
             return result
         }
         info=try rules("ruleBookInfo",allowed:["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["downloadUrls"])
-        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl","updateTime"],unsupported:["preUpdateJs","formatJs"])
+        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl","updateTime"],unsupported:["preUpdateJs"])
+        if case .object(let fields)=source.fields["ruleToc"],let js=fields["formatJs"]?.string,!js.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+            guard permission.allowScript,js.utf8.count<=32*1024,!js.contains("\0") else{throw SearchFailure.permission}
+            formatJS=js
+        }else{formatJS=nil}
         guard let list=toc["chapterList"],toc["chapterName"] != nil,toc["chapterUrl"] != nil else { throw SearchFailure.unsupported }
         reverseTOC=list.hasPrefix("-")
     }
@@ -179,7 +186,7 @@ public struct BookDetailPlan:Sendable {
         return fields
     }
     public func parseTOC(_ response:SourceResponse,book:LibraryRecord)throws->[ChapterRecord] {
-        guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
+        guard formatJS==nil,!MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=ScriptDOMArena()
         var list=toc["chapterList"]!,reverse=false
         if list.hasPrefix("-"){reverse=true;list.removeFirst()}else if list.hasPrefix("+"){list.removeFirst()}
@@ -249,6 +256,39 @@ public struct BookDetailPlan:Sendable {
         let links=try await session.strings(rule,in:raw,baseURL:response.url,page:page,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         return try await RuleRequestAddress.preparePaginationList(links,base:response.url,source:source,permission:permission,firstPage:page+1,maxCount:8-page)
     }
+    /// Format final normalized directory, not individual page offsets.
+    /// Keep this script scope local to this directory. No network, credentials
+    /// or durable variable writes are added to a title formatting operation.
+    private func formatTitles(_ chapters:[ChapterRecord],book:LibraryRecord)async throws->[ChapterRecord]{
+        guard let formatJS else{return chapters}
+        guard let base=URL(string:source.url),permission.allowScript else{throw SearchFailure.permission}
+        let check:@Sendable ()->Bool={permission.allows(SourceRequest(url:base))}
+        let session=SourceScriptSession(sourceID:source.id,sharedScope:true,authorizationCheck:check,commitLease:permission.authorization,commitCapability:permission.allowLogin ? .login:.page)
+        let started=DispatchTime.now().uptimeNanoseconds
+        var result:[ChapterRecord]=[]
+        for (offset,chapter) in chapters.enumerated(){
+            try Task.checkCancellation()
+            guard check() else{throw SearchFailure.permission}
+            guard DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
+            var fields=chapter.fields
+            let context=SourceScriptContext(result:.string(chapter.title),book:book.fields,chapter:fields,source:source.fields,baseURL:base,tocFormatIndex:offset+1)
+            do{
+                let value=try await session.evaluate(formatJS,context:context,library:"var gInt=0;",limits:ScriptLimits(milliseconds:100))
+                if let title=value.string,title.utf8.count<=4096,!title.isEmpty,!title.contains("\0"){
+                    fields["title"] = .string(title)
+                }
+            }catch is CancellationError{throw CancellationError()}
+            catch SourceAuthorizationError.denied{throw SearchFailure.permission}
+            catch{
+                // Android logs formatting errors and retains the original title.
+                try Task.checkCancellation()
+                guard check() else{throw SearchFailure.permission}
+            }
+            result.append(ChapterRecord(fields:fields))
+        }
+        guard check() else{throw SearchFailure.permission}
+        return result
+    }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
         let response=try await transport.fetchPage(request,source:source,permission:permission)
@@ -285,7 +325,8 @@ public struct BookDetailPlan:Sendable {
             }
             guard let next else{
                 if reverseTOC{pages.reverse()}
-                let chapters=try ChapterIdentity.normalize(pages.flatMap{$0})
+                let normalized=try ChapterIdentity.normalize(pages.flatMap{$0})
+                let chapters=try await formatTitles(normalized,book:book)
                 var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))
                 guard permission.allows(request) else{throw SearchFailure.permission}
                 return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)

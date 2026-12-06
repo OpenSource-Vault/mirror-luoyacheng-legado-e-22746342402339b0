@@ -62,12 +62,12 @@ final class SourceCompatibilityAuditTests:XCTestCase{
         let report=try XCTUnwrap(SourceCompatibilityAudit.scan([source]).first)
         XCTAssertFalse(report.enabled)
         XCTAssertTrue(report.rejectedRules.contains("searchUrl"))
-        XCTAssertTrue(report.rejectedRules.contains("ruleToc.formatJs"))
+        XCTAssertTrue(report.findings.contains("目录标题格式化：需脚本授权及原版对照"))
         XCTAssertTrue(report.rejectedRules.contains("ruleToc.preUpdateJs"))
         let data=try SourceCompatibilityAudit.redactedReport([report],corpusSHA256:String(repeating:"a",count:64))
         let object=try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
         let counts=try XCTUnwrap(object["rejectedFieldCounts"] as? [String:Int])
-        XCTAssertEqual(counts["ruleToc.formatJs"],1)
+        XCTAssertEqual(counts["ruleToc.preUpdateJs"],1)
         XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("secret"))
     }
     func testNonURLSourceRetained()throws{
