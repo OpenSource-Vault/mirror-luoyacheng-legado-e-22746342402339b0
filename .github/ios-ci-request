@@ -1,2 +1,2 @@
 F
-RC.3 build 27: explicitly authorized candidate release after same-commit Swift tests, simulator and ARM64 builds, IPA and evidence verification. No stable parity claim.
+RC.4 build 28: user authorized automatic Build and prerelease after same-commit tests, simulator and ARM64 builds, IPA and evidence verification. No stable parity claim.
