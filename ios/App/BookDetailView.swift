@@ -200,6 +200,7 @@ import UniformTypeIdentifiers
     @State private var shelfImages:[String:UIImage]=[:]
     @State private var shelfImageTask:Task<Void,Never>?
     @State private var groupError:String?
+    @State private var groupMutation=false
     @State private var systemGroup:ShelfSystemGroup?
     @State private var editingSystemGroup:ShelfSystemGroup?
     @State private var editingAll=false
@@ -297,7 +298,11 @@ import UniformTypeIdentifiers
                     startAutoRefresh()
                 }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
             }
-            .refreshable{if groupSettings[activeGroupKey]?.refresh != false{await reload()}}
+            .refreshable{
+                guard groupSettings[activeGroupKey]?.refresh != false else{return}
+                await reload()
+                if !selecting,refreshSelection.contains(where:{book in !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}){batchRefresh=true}
+            }
     }
     private var shelfList:some View{
         VStack(spacing:0){
@@ -436,24 +441,24 @@ import UniformTypeIdentifiers
                 Toggle("只更新已读",isOn:$groupOnlyReadDraft).padding(.horizontal,16)
                 if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(.horizontal,16)}
                 Spacer(minLength:8)
-                HStack{Spacer();Button("取消"){groupEditing=false};Button("确认"){
+                HStack{Spacer();Button("取消"){groupEditing=false}.disabled(groupMutation);Button("确认"){
                     let old=groupEditor,new=groupName.trimmingCharacters(in:.whitespacesAndNewlines)
                     if let editingSystemGroup{guard saveGroupOptions(key:editingSystemGroup.key,sort:groupSortDraft,refresh:groupRefreshDraft) else{return};groupEditing=false}
                     else if editingAll || old==""{guard saveGroupOptions(key:groupKey(old),sort:groupSortDraft,refresh:groupRefreshDraft) else{return};groupEditing=false}
                     else{
                         guard !new.isEmpty,new.utf8.count<=256,!new.contains(","),!new.contains("，"),new==old || !groupNames.contains(new) else{groupError="分组名称无效或已存在";return}
-                        let nextSort=groupSortDraft,nextRefresh=groupRefreshDraft
-                        renameGroup(old,to:new){if saveGroupOptions(key:groupKey(new),sort:nextSort,refresh:nextRefresh){groupEditing=false}}
+                        guard let options=draftGroupOptions(sort:groupSortDraft,refresh:groupRefreshDraft) else{return}
+                        renameGroup(old,to:new,replacement:options){groupEditing=false}
                     }
-                }}.padding(16)
-            }.background(chrome.background).presentationDetents([.large])
+                }.disabled(groupMutation)}.padding(16)
+            }.background(chrome.background).presentationDetents([.large]).interactiveDismissDisabled(groupMutation)
         }
     }
     private func groupManagerRow(_ title:String,value:String?,builtin:Bool)->some View{
         VStack(spacing:0){
             HStack(spacing:12){groupThumbnail(groupKey(value));Text(groupTitle(title,key:groupKey(value))).font(.system(size:16*chrome.fontScale));Spacer(minLength:0)
                 Button("编辑"){if value==nil{editGroup(nil);editingAll=true;groupName="全部"}else{editGroup(value)}}.buttonStyle(.plain).foregroundStyle(.secondary)
-                if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){renameGroup(value,to:nil)}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}}
+                if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){renameGroup(value,to:nil)}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
                 Toggle("显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).labelsHidden().disabled(value==nil)
             }.padding(.horizontal,16).frame(minHeight:62)
             Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)
@@ -470,28 +475,38 @@ import UniformTypeIdentifiers
         Group{if let data=groupSettings[key]?.cover,let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFill()}else{Image(systemName:"folder").foregroundStyle(.secondary)}}.frame(width:32,height:40).clipped()
     }
     private func moveGroup(_ name:String,by delta:Int){var names=groupNames;guard let index=names.firstIndex(of:name),names.indices.contains(index+delta) else{return};names.swapAt(index,index+delta);saveGroups(names)}
-    @discardableResult private func saveGroupOptions(key:String,sort:ShelfSort,refresh:Bool)->Bool{
+    private func draftGroupOptions(sort:ShelfSort,refresh:Bool)->ShelfGroupSettings?{
         let alias=groupAliasDraft.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard alias.utf8.count<=256,groupCoverDraft.count<=512*1024 else{groupError="分组设置超过大小限制";return false}
-        var options=groupSettings;options[key]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias,onlyRead:groupOnlyReadDraft)
+        guard alias.utf8.count<=256,groupCoverDraft.count<=512*1024 else{groupError="分组设置超过大小限制";return nil}
+        return ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias,onlyRead:groupOnlyReadDraft)
+    }
+    @discardableResult private func saveGroupOptions(key:String,sort:ShelfSort,refresh:Bool)->Bool{
+        guard let draft=draftGroupOptions(sort:sort,refresh:refresh) else{return false}
+        var options=groupSettings;options[key]=draft
         guard let data=try? JSONEncoder().encode(options),data.count<=8*1024*1024 else{groupError="分组封面总大小超过限制，请清除其他封面";return false};groupOptionsData=data;return true
     }
-    private func saveGroups(_ names:[String]){groupData=(try? JSONEncoder().encode(names)) ?? Data()}
-    private func renameGroup(_ old:String?,to raw:String?,onSuccess:@escaping @MainActor ()->Void = {}){
+    private func saveGroups(_ names:[String]){if let bytes=try? JSONEncoder().encode(names){groupData=bytes}}
+    private func renameGroup(_ old:String?,to raw:String?,replacement:ShelfGroupSettings?=nil,onSuccess:@escaping @MainActor ()->Void = {}){
+        guard !groupMutation else{return}
         let name=raw?.trimmingCharacters(in:.whitespacesAndNewlines)
-        if let name, name.isEmpty || name.utf8.count>256 || name.contains(",") || name.contains("，"){error="分组名称无效";return}
-        if let name,name != old,groupNames.contains(name){error="分组已存在";return}
+        if let name, name.isEmpty || name.utf8.count>256 || name.contains(",") || name.contains("，"){groupError="分组名称无效";return}
+        if let name,name != old,groupNames.contains(name){groupError="分组已存在";return}
+        let names=groupNames
+        var hidden=hiddenGroups,options=groupSettings
+        if let old,old != name{
+            let wasHidden=hidden.remove(groupKey(old)) != nil,previous=options.removeValue(forKey:groupKey(old))
+            if let name{if wasHidden{hidden.insert(groupKey(name))};if let previous{options[groupKey(name)]=previous}}
+        }
+        if let name,let replacement{options[groupKey(name)]=replacement}
+        let nextNames=old.map{previous in names.flatMap{$0==previous ? (name.map{[$0]} ?? []):[$0]}} ?? (names+(name.map{[$0]} ?? []))
+        guard let nextGroups=try? JSONEncoder().encode(nextNames),let nextHidden=try? JSONEncoder().encode(hidden.sorted()),
+              let nextOptions=try? JSONEncoder().encode(options),nextOptions.count<=8*1024*1024 else{groupError="分组配置超过大小限制";return}
+        groupMutation=true
         Task{@MainActor in
+            defer{groupMutation=false}
             do{
-                let names=groupNames
-                if let old{try await repository.renameShelfGroup(old,to:name)}
-                saveGroups(old.map{previous in names.flatMap{$0==previous ? (name.map{[$0]} ?? []):[$0]}} ?? (names+(name.map{[$0]} ?? [])))
-                if let old,old != name{
-                    var hidden=hiddenGroups,options=groupSettings
-                    let wasHidden=hidden.remove(groupKey(old)) != nil,previous=options.removeValue(forKey:groupKey(old))
-                    if let name{if wasHidden{hidden.insert(groupKey(name))};if let previous{options[groupKey(name)]=previous}}
-                    hiddenGroupData=(try? JSONEncoder().encode(hidden.sorted())) ?? Data();groupOptionsData=(try? JSONEncoder().encode(options)) ?? Data()
-                }
+                if let old,old != name{try await repository.renameShelfGroup(old,to:name)}
+                groupData=nextGroups;hiddenGroupData=nextHidden;groupOptionsData=nextOptions
                 if systemGroup==nil,group==old{group=name};await reload();onSuccess()
             }catch{self.error=error.localizedDescription;groupError=error.localizedDescription}
         }
