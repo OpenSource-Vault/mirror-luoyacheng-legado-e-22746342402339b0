@@ -238,6 +238,14 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?p=3&v=4")
         do{_ = try await SearchPlan.prepare(source:src,keyword:"x",page:4,permission:permission(src));XCTFail("script grant required")}catch{}
     }
+    func testAnalyzeUrlRegexAndNestedTemplate()async throws{
+        let src=try source(search:#"/search?r={{/[}]/.test('}')?1:0}}&v={{`a${`b${page}`}`}}"#)
+        let plan=try await SearchPlan.prepare(source:src,keyword:"x",page:3,permission:permission(src).grantingScript(true))
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/search?r=1&v=ab3")
+        let mixed=try source(search:#"/search<js>var s='</js>';result+'?p='+page</js>"#)
+        let mixedPlan=try await SearchPlan.prepare(source:mixed,keyword:"x",page:2,permission:permission(mixed).grantingScript(true))
+        XCTAssertEqual(mixedPlan.request.url.absoluteString,"https://books.example.test/search?p=2")
+    }
     func testInlineAnalyzeUrlPostOptions()async throws{
         let src=try source(search:#"/search,{"method":"POST","headers":{"Accept":"application/json"},"body":{"count":"{{page*2}}","q":"{{key}}"}}"#)
         let base=try permission(src)

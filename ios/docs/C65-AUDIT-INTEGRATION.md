@@ -12,7 +12,7 @@
 | E2-03 | 类型化句柄与统一递归预算待。 |
 | E2-04 | 签名 registry 与 Java 集合完整差分待。 |
 | E2-05 | 多阶段变量事务待。 |
-| E3-01 | 统一 lexer 与 regex/template 待后续候选。 |
+| E3-01 | 新增 bounded AnalyzeURLLexer，内联及 embedded JS 共用扫描，支持 regex/template/comment 与字符串中的结束符；8 个独立 Linux smoke case 通过。完整 JS lexical goal、统一 option split 与 QuickJS 集成待 CI。 |
 | E3-02 | 统一求值 runtime/response context 待。 |
 | E3-03 | 静态嵌套 JSON POST 请求可保存与重放；动态 descriptor 待。 |
 | E3-04 | 书籍/章节 identity 与 SQLite/backup 迁移待。 |

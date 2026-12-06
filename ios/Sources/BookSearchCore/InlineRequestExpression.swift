@@ -22,48 +22,9 @@ enum InlineRequestExpression {
             if start<i{parts.append(Part(text:String(chars[start..<i]),expression:false))}
             i+=2
             let begin=i
-            var quote:Character?,escaped=false,stack:[Character]=[]
-            var canDivide=false
-            while i<chars.count{
-                let c=chars[i]
-                if let q=quote{
-                    if escaped{escaped=false}
-                    else if c=="\\"{escaped=true}
-                    else if c==q{quote=nil;canDivide=true}
-                }else if c=="\"" || c=="'"{quote=c;canDivide=false}
-                else if c=="/"{
-                    if i+1<chars.count,chars[i+1]=="/"{
-                        i+=2
-                        while i<chars.count,chars[i] != "\n",chars[i] != "\r"{i+=1}
-                        continue
-                    }
-                    if i+1<chars.count,chars[i+1]=="*"{
-                        i+=2
-                        while i+1<chars.count,!(chars[i]=="*" && chars[i+1]=="/"){i+=1}
-                        guard i+1<chars.count else{throw SearchFailure.unsupported}
-                        i+=2;continue
-                    }
-                    // Division is valid after an operand. Regex literals and
-                    // template strings still require a complete JS lexer.
-                    guard canDivide else{throw SearchFailure.unsupported}
-                    canDivide=false
-                }
-                else if c=="`"{throw SearchFailure.unsupported}
-                else if stack.isEmpty && c=="}" && i+1<chars.count && chars[i+1]=="}"{break}
-                else if c=="(" || c=="[" || c=="{"{
-                    canDivide=false
-                    stack.append(c=="(" ? ")":c=="[" ? "]":"}")
-                    guard stack.count<=32 else{throw SearchFailure.limit}
-                }else if c==")" || c=="]" || c=="}"{
-                    guard stack.last==c else{throw SearchFailure.unsupported}
-                    stack.removeLast()
-                    canDivide=true
-                }else if !c.isWhitespace{
-                    canDivide=c.isLetter || c.isNumber || c=="_" || c=="$"
-                }
-                i+=1
-            }
-            guard i+1<chars.count,quote==nil,stack.isEmpty else{throw SearchFailure.unsupported}
+            do{i=try AnalyzeURLLexer.inlineEnd(chars,from:i)}
+            catch AnalyzeURLLexer.Failure.limit{throw SearchFailure.limit}
+            catch{throw SearchFailure.unsupported}
             let expr=String(chars[begin..<i]).trimmingCharacters(in:.whitespacesAndNewlines)
             guard !expr.isEmpty,expr.utf8.count<=4096,parts.count<64 else{throw SearchFailure.limit}
             parts.append(Part(text:expr,expression:true))
@@ -93,17 +54,20 @@ enum InlineRequestExpression {
             guard count<=8 else{throw SearchFailure.limit}
             let prefix=String(rest[..<open.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
             if !prefix.isEmpty{result=prefix.replacingOccurrences(of:"@result",with:result)}
-            let tail=rest[open.upperBound...]
-            guard let close=tail.range(of:"</js>",options:.caseInsensitive) else{throw SearchFailure.unsupported}
-            let script=String(tail[..<close.lowerBound])
-            guard !script.isEmpty,!script.lowercased().contains("<js>") else{throw SearchFailure.unsupported}
+            let tail=String(rest[open.upperBound...])
+            let close:String.Index
+            do{close=try AnalyzeURLLexer.embeddedEnd(tail)}
+            catch AnalyzeURLLexer.Failure.limit{throw SearchFailure.limit}
+            catch{throw SearchFailure.unsupported}
+            let script=String(tail[..<close])
+            guard !script.isEmpty else{throw SearchFailure.unsupported}
             let context=SourceScriptContext(result:.string(result),key:key,page:page,source:source.fields,baseURL:base)
             let value=try await runtime.evaluate(script,bindings:context.bindings,library:library)
             guard let text=value.string,text.utf8.count<=8192,!text.contains("\0") else{throw SearchFailure.invalidResponse}
             try Task.checkCancellation()
             guard permission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
             result=text
-            rest=String(tail[close.upperBound...])
+            rest=String(tail[tail.index(close,offsetBy:5)...])
         }
         let suffix=rest.trimmingCharacters(in:.whitespacesAndNewlines)
         if !suffix.isEmpty{result=suffix.replacingOccurrences(of:"@result",with:result)}

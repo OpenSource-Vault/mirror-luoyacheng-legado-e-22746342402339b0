@@ -1,2 +1,2 @@
 E
-C62-C64 integrated: validate typed HTTP, RSS authorized commits, HLS revocation and media publication. No release or real E2E claim.
+C65 audit-based integration: explicit downloads, secure cookies, DOM ownText/base, UTF8 form, nested POST and bounded AnalyzeURL lexer. No F/E2E claim.
