@@ -346,7 +346,12 @@ public actor ScriptRuntime {
     for (const name of [...new Set([...names,...extra])].filter(x=>!x.startsWith('__dom'))) Object.defineProperty(tools, name, {value:(...args)=>{
         if(hasDOM && (name==='getString'||name==='getStringList')){
             const node=args[1] && handles.has(args[1]) ? args[1]:((args.length===1||args[1]===null||typeof args[1]==='boolean') && typeof src!=='undefined' && src && handles.has(src) ? src:null);
-            if(node)return wrapDOM(call('__domReadRule',[handles.get(node),args[0],name==='getString',args[2]===true]));
+            if(node){
+                const single=name==='getString';
+                if(args[0]===null||args[0]==='')return single?'':null;
+                const method=single&&args.length===2&&args[1]===false?'__domReadRuleRaw':'__domReadRule';
+                return wrapDOM(call(method,[handles.get(node),args[0],single,args[2]===true]));
+            }
         }
         // Existing JSON and legacy selector results keep their original shape.
         // Simple explicit CSS node selection may return live DOM handles.

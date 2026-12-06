@@ -23,6 +23,12 @@ final class ScriptIntegrationTests:XCTestCase {
         let value=try await session.evaluate("var doc=Jsoup.parse(result);[doc.select('li:not(.skip)').size(),doc.select('li:has(b)').text(),doc.select('li:contains(BETA)').size(),doc.select('li:first-child + li').text(),doc.select('li:nth-child(3)').text(),doc.select('li:first-child ~ li').size()]",context:context)
         XCTAssertEqual(value,.array([.integer(2),.string("Beta"),.integer(1),.string("Beta"),.string("gamma"),.integer(2)]))
     }
+    func testLiveDOMOwnTextAndUnescapeOverload()async throws{
+        let session=SourceScriptSession(sourceID:"dom")
+        let html="<div>甲<span>hidden</span>乙</div><p data-text='&amp;lt;'>x</p>"
+        let value=try await session.evaluate("var doc=Jsoup.parse(result);var p=doc.selectFirst('p');[doc.selectFirst('div').ownText(),java.getString('@CSS:p@data-text',p),java.getString('@CSS:p@data-text',p)]",context:SourceScriptContext(result:.string(html)))
+        XCTAssertEqual(value,.array([.string("甲 乙"),.string("<"),.string("<")]))
+    }
     func testJsoupDocumentElementElementsChain()async throws{
         let session=SourceScriptSession(sourceID:"dom")
         let html="<main><div class='book' id='one'><a href='/book/1'>甲<b>乙</b></a><span>作者</span></div><div class='book'>第二本</div></main>"

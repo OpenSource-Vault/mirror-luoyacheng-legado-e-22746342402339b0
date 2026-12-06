@@ -41,7 +41,10 @@ public struct SearchPermission:Sendable {
         return SearchPermission(sourceID:sourceID,origin:origin,allowPOST:post && allowPOST,allowScriptNetwork:true,authorization:authorization)
     }
     func scriptSession(source:SourceDocument,sharedScope:Bool=false)->SourceScriptSession{
-        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:sharedScope && allowScript && !allowLogin && !allowScriptNetwork)
+        SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:sharedScope && allowScript && !allowLogin && !allowScriptNetwork,authorizationCheck:{
+            guard let url=URL(string:source.url) else{return false}
+            return self.allows(SourceRequest(url:url))
+        })
     }
     public func allows(_ request:SourceRequest)->Bool {
         (authorization.map{$0.sourceKey==sourceID && $0.allows(request,capability:allowLogin ? .login:.page)} ?? true) &&

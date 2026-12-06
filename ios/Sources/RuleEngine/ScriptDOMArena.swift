@@ -121,8 +121,10 @@ public final class ScriptDOMArena:@unchecked Sendable{
         if own{
             for node in xpath(value,"./node()"){
                 let tag=node.tagName?.lowercased() ?? ""
-                if tag=="text" || tag=="cdata"{result+=node.text ?? ""}
-                else if tag=="br"{result+=" "}
+                if tag=="text" || tag=="cdata"{
+                    let segment=node.text ?? ""
+                    if !segment.isEmpty{if !result.isEmpty{result+=" "};result+=segment}
+                }else if tag=="br"{result+=" "}
             }
         }else if let node=value.node{try visit(node,depth:0)}
         else{for node in xpath(value,"/*"){try visit(node,depth:0)}}

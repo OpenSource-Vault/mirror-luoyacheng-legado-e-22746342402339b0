@@ -414,6 +414,30 @@ final class StageBTests:XCTestCase{
         let hit=try XCTUnwrap(plan.parse(SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)).first)
         return try BookDetailPlan(source:source,hit:hit,permission:grant)
     }
+    func testPaginationRequestContextAndScriptGrant()async throws{
+        let src=try source(),base=try permission(src),url=URL(string:"https://books.example.test/toc")!
+        let raw="/toc?p={{page}}"
+        let simple=try await RuleRequestAddress.preparePagination(raw,base:url,source:src,permission:base,page:2)
+        XCTAssertEqual(simple.url.absoluteString,"https://books.example.test/toc?p=2")
+        let dynamic=#"/toc?p={{page+1}},{\"js\":\"result+'&v=ok'\"}"#
+        let grant=base.grantingScript(true)
+        do{_=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2);XCTFail("untrusted response must not execute code")}catch SearchFailure.permission{}
+        let request=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2,scriptedRule:true)
+        XCTAssertEqual(request.url.absoluteString,"https://books.example.test/toc?p=3&v=ok")
+    }
+    func testTOCPageContextReachesNextLink()async throws{
+        let src=try source()
+        var fields=src.fields
+        guard case .object(var rules)=fields["ruleToc"] else{return XCTFail("missing fixture rules")}
+        rules["nextTocUrl"] = .string("@js:page===1?'/toc2?p={{page}}':null")
+        fields["ruleToc"] = .object(rules)
+        let dynamic=SourceDocument(kind:.book,fields:fields),grant=try permission(dynamic).grantingScript(true)
+        let search=try SearchPlan(source:dynamic,keyword:"x",permission:grant)
+        let hit=try XCTUnwrap(search.parse(SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:search.request.url,status:200,contentType:"application/json",charset:nil)).first)
+        let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"}]}"#,"/toc2":#"{"chapters":[{"name":"二","url":"/2"}]}"#])
+        let detail=try await BookDetailPlan(source:dynamic,hit:hit,permission:grant).load(using:fixture)
+        XCTAssertEqual(detail.chapters.map(\.title),["一","二"])
+    }
     func testMultiPageTOC()async throws{
         let plan=try detail(source())
         let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"},{"name":"二","url":"/2"}],"next":"/toc2"}"#,"/toc2":#"{"chapters":[{"name":"二","url":"/2"},{"name":"三","url":"/3"}]}"#])

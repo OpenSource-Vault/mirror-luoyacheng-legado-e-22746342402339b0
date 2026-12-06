@@ -75,12 +75,12 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
     init(variables:ScriptVariables,context:SourceScriptContext,downstream:(any ScriptUtilityProvider)?,now:@escaping @Sendable ()->Date,dom:ScriptDOMArena) {
         self.variables=variables;self.context=context;self.downstream=downstream;self.now=now;self.dom=dom
     }
-    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete","__domParse","__domInvoke","__domSelectRule","__domReadRule"]+(downstream?.additionalMethods ?? []) }
+    var additionalMethods:[String] { ["get","put","getSourceVariable","putSourceVariable","getVariable","putVariable","getString","getStringList","getElement","getElements","cacheGet","cachePut","cacheDelete","__domParse","__domInvoke","__domSelectRule","__domReadRule","__domReadRuleRaw"]+(downstream?.additionalMethods ?? []) }
     func snapshot()->ScriptVariables { lock.lock();defer{lock.unlock()};return variables }
     func invoke(_ request:String)->String { invoke(request,control:ScriptCallControl(isCancelled:{false})) }
     func invoke(_ request:String,control:ScriptCallControl)->String {
         guard !control.isCancelled,let (name,args)=try? ScriptEnvelope.decode(request) else { return ScriptEnvelope.fail("Invalid or cancelled call") }
-        if ["__domParse","__domInvoke","__domSelectRule","__domReadRule"].contains(name){
+        if ["__domParse","__domInvoke","__domSelectRule","__domReadRule","__domReadRuleRaw"].contains(name){
             do{
                 let input=context.src == .null ? context.result:context.src
                 let value:JSONValue
@@ -88,7 +88,10 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
                     let nodes=try dom.values("@CSS:"+rule,in:input,baseURL:context.baseURL)
                     value=single ? (nodes.first ?? .null):.array(nodes)
                 }else{
-                    value=try dom.invoke(name,args:args,defaultHTML:input.string,defaultBase:context.baseURL)
+                    let result=try dom.invoke(name=="__domReadRuleRaw" ? "__domReadRule":name,args:args,defaultHTML:input.string,defaultBase:context.baseURL)
+                    if name=="__domReadRule",args.count==4,case .bool(true)=args[2],let raw=result.string{
+                        value = .string(try HTML4Entities.decode(raw))
+                    }else{value=result}
                 }
                 guard !control.isCancelled else{return ScriptEnvelope.fail("DOM_CANCELLED")}
                 return ScriptEnvelope.ok(value)
@@ -164,10 +167,12 @@ public actor SourceScriptSession {
     private let storage:SQLiteSourceStore?
     private let expectedSource:SourceDocument?
     private let now:@Sendable ()->Date
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
+    private let authorizationCheck:(@Sendable ()->Bool)?
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false,authorizationCheck:(@Sendable ()->Bool)?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.authorizationCheck=authorizationCheck;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil,domArena:ScriptDOMArena?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
+        guard authorizationCheck?() ?? true else{throw CancellationError()}
         active=true;defer{active=false}
         let persisted=try storage?.scriptState(sourceID:sourceID,expectedSource:expectedSource)
         let before:ScriptVariables
@@ -182,6 +187,7 @@ public actor SourceScriptSession {
         let value=try await runtime.evaluate(script,limits:limits,utilities:bridge,bindings:context.bindings,library:library)
         try Task.checkCancellation()
         let next=bridge.snapshot()
+        guard authorizationCheck?() ?? true else{throw CancellationError()}
         if let storage,next != before {
             _=try storage.saveScriptState(sourceID:sourceID,payload:JSONEncoder().encode(next),expectedRevision:persisted?.revision ?? 0,expectedSource:expectedSource)
         }

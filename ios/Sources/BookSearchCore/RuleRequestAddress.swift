@@ -30,6 +30,26 @@ public struct RuleRequestAddress:Sendable{
         guard let url=URL(string:value,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
         return RuleRequestAddress(url:url,rule:nil)
     }
+    /// Extracted pagination links are request descriptors, not book identities.
+    /// Use the next page's context; only an explicitly scripted source rule
+    /// may emit a second-stage script. Never evaluate script found in plain
+    /// remote HTML/JSON selector output.
+    public static func preparePagination(_ raw:String,base:URL,source:SourceDocument,permission:SearchPermission,page:Int,scriptedRule:Bool=false)async throws->SourceRequest{
+        let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty,value.utf8.count<=8192,!value.contains("\0"),(1...100).contains(page),permission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
+        let lower=value.lowercased()
+        let request:SourceRequest
+        if InlineRequestExpression.requiresScript(value){
+            guard scriptedRule,permission.allowScript,!lower.hasPrefix("@js:") else{throw SearchFailure.permission}
+            let resolved=lower.contains("<js>") ? try await InlineRequestExpression.mixed(value,source:source,permission:permission,key:"",page:page,base:base):value
+            request=try await InlineRequestExpression.request(resolved,source:source,permission:permission,key:"",page:page,base:base)
+        }else{
+            request=try StaticPageRequest.validate(StaticRequestRule.compile(value,key:"",page:page,baseURL:base),source:source,permission:permission)
+        }
+        try Task.checkCancellation()
+        guard permission.allows(request) else{throw SearchFailure.permission}
+        return request
+    }
     /// A cycle key includes the full effective request. Distinct POST pages
     /// at the same URL must not collapse, while identical requests still do.
     public static func fingerprint(_ request:SourceRequest,canonicalURL:URL?=nil)->String{

@@ -140,3 +140,9 @@ Reference only: Aminark/legado-ios main 47175e18a6ae1665452b72b73a4b63155b2cbda6
 - 本次源码候选未执行 CI；不得将 E1/E2/E3 标记关闭，无真实双端 E2E，不发行。上一批 ec1ca96 的 #111 需独立检查。
 
 - C54 E2: bounded CSS attribute prefix/suffix/substring operators (^=, $=, *=) compiled to literal XPath predicates with ASCII case folding; validator, static and live DOM paths share compiler; empty needles, regex operators and arbitrary expressions still refused. Added static/live DOM regression. Full Jsoup/HTML5 and real differential evidence remain pending.
+
+## C55–C57 E1–E3 集中候选
+
+- #113 (1f58b26) 全绿。C55：SearchPermission 派生脚本会话附授权检查，执行前及变量/缓存提交前拒绝失效授权；测试模拟提交时拒绝，验证数据库及内存未变。仍非撤销与 SQLite 提交原子事务，不能宣称消除全部竞态。
+- C56：修复 live DOM ownText 多个直接文本节点连接语义及 java.getString 的 HTML4 单次反转义，布尔重载 false 禁止反转义；空规则保持旧返回契约。新增集成测试。
+- C57：目录/正文分页统一使用实际下一页上下文及请求选项，保留原授权、循环检查和章节边界；目录字段与下一页规则共享同一响应 session，实际 page 传入。只对显式脚本规则输出允许二阶段动态表达式，不把普通远端数据当脚本；原有 POST 限制不变。新增分页上下文和授权测试。尚未实现动态书籍/章节记录完整持久重放、全量 Jsoup、WebKit 与 Android 真源差分；不标 E1–E3 完成，不发行。

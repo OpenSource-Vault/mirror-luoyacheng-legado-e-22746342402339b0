@@ -5,7 +5,23 @@ import ScriptContextCore
 import StorageCore
 import SourceCore
 
+private final class CommitCheckFixture:@unchecked Sendable{
+    private let lock=NSLock()
+    private var calls=0
+    func allowed()->Bool{lock.lock();defer{lock.unlock()};calls+=1;return calls==1}
+}
 final class ScriptPersistenceTests:XCTestCase {
+    func testDeniedCommitDoesNotPersistVariables()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let check=CommitCheckFixture()
+        let session=SourceScriptSession(sourceID:"a",storage:store,authorizationCheck:{check.allowed()})
+        do{_=try await session.evaluate("java.put('secret','new')",context:SourceScriptContext());XCTFail("denied commit")}catch is CancellationError{}
+        let snapshot=await session.snapshot()
+        XCTAssertTrue(snapshot.source.isEmpty)
+        XCTAssertNil(try store.scriptState(sourceID:"a"))
+    }
     func testReopenAndSourceIsolation() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:folder) }
