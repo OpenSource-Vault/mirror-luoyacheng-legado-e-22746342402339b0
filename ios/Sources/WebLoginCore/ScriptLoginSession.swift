@@ -28,6 +28,7 @@ public actor ScriptLoginSession{
     private let program:String
     private let v2:Bool
     private let client:SourceHTTPClient
+    private let transportLease:SourceAuthorizationLease
     private var state:[String:JSONValue]=[:]
     private var rows:[LoginFormRow]=[]
     private var cooldowns:[String:Date]=[:]
@@ -36,10 +37,11 @@ public actor ScriptLoginSession{
     private var closed=false
     private var remainingActions=20
     private var invalidationTask:Task<Void,Never>?
-    public init(source:SourceDocument,authorization:SourceAuthorizationLease?=nil)throws{
+    public init(source:SourceDocument,authorization:SourceAuthorizationLease)throws{
         guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
         self.v2=LoginFormContract.isV2(source)
         let policy=try LoginPolicy.session(for:source).withAuthorization(authorization)
+        self.transportLease=authorization
         self.policy=policy;self.source=source;self.program=try LoginFormContract.library(source)
         self.client=SourceHTTPClient(rate:policy.rate,cookiesEnabled:true,maxConcurrent:1,maxBytes:256*1024,loginOrigin:policy.origin)
     }
@@ -47,7 +49,10 @@ public actor ScriptLoginSession{
     init(source:SourceDocument,fixtureClient:SourceHTTPClient)throws{
         guard source.enabled,LoginFormContract.supportsScriptLogin(source) else{throw LoginFormError.unsupported}
         self.v2=LoginFormContract.isV2(source)
-        self.policy=try LoginPolicy.session(for:source);self.source=source
+        let policy=try LoginPolicy.session(for:source)
+        self.policy=policy;self.source=source
+        // Explicit fixture-only grant; no unleased HTTP transport exists.
+        self.transportLease=try SourceAuthorizationStore().grant(sourceKey:source.id,origin:policy.origin,expiresAt:Date().addingTimeInterval(60),allowPOST:true,allowLogin:true,purpose:.login)
         self.program=try LoginFormContract.library(source);self.client=fixtureClient
     }
     // Pure rendering: no host network calls and no previous login credentials.
@@ -90,10 +95,8 @@ public actor ScriptLoginSession{
             if field.kind=="toggle",value != "true",value != "false"{throw LoginFormError.invalid}
         }
         active=true;defer{active=false};remainingActions-=1
-        let transport:SourceHTTPTransport
-        if let lease=policy.authorization{transport=SourceHTTPTransport(client:client,authorization:lease)}
-        else{transport=SourceHTTPTransport(client:client)}
-        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[policy.loginURL],allowPOST:allowPOST,maxRequests:6,authorization:policy.authorization,capability:.login),transport:transport,baseURL:policy.loginURL)
+        let transport=SourceHTTPTransport(client:client,authorization:transportLease)
+        let network=SourceScriptNetwork(policy:ScriptNetworkPolicy(approvedOrigins:[policy.loginURL],allowPOST:allowPOST,maxRequests:6,authorization:transportLease,capability:.login),transport:transport,baseURL:policy.loginURL)
         let input:JSONValue = .object(["action":.string(action),"state":.object(state),"form":.object(form.mapValues{.string($0)})])
         do{
             let command:LoginFormCommand

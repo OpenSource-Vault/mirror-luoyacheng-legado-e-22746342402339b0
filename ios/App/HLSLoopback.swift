@@ -131,7 +131,7 @@ import BookSearchCore
         do{
             let request=SourceRequest(url:playlist.segments[index].url,headers:headers)
             let lease=authorization
-            let response=try await client.performAuthorized(request,authorization:lease)
+            let response=try await client.performAuthorized(request,authorization:lease,responseLimit:min(12*1024*1024,1024*1024*1024-receivedBytes))
             guard lease.allows(request,capability:.page),origin.allows(response.url),response.status==200 else{throw SearchFailure.permission}
             try HLSMediaPlaylist.validateSegment(response.data)
             guard response.data.count<=1024*1024*1024-receivedBytes else{throw SearchFailure.limit}

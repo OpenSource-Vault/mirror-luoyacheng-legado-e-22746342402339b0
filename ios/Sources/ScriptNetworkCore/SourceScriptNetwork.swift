@@ -33,21 +33,16 @@ public struct ScriptNetworkPolicy: Sendable {
 public protocol ScriptHTTPTransport:Sendable {
     func send(_ request:SourceRequest) async throws -> SourceResponse
 }
-/// Keep one transport per source; cookies default off. Never share between sources.
+/// Concrete HTTP bridge has no unleased production initializer or fallback.
 public struct SourceHTTPTransport:ScriptHTTPTransport {
     private let client:SourceHTTPClient
-    public init(rate:RatePolicy?=nil,cookiesEnabled:Bool=false) {
-        client=SourceHTTPClient(rate:rate,cookiesEnabled:cookiesEnabled,maxConcurrent:2,maxBytes:256*1024);authorization=nil
+    private let authorization:SourceAuthorizationLease
+    private let capability:SourceAuthorizationCapability
+    public init(client:SourceHTTPClient,authorization:SourceAuthorizationLease,capability:SourceAuthorizationCapability = .login){
+        self.client=client;self.authorization=authorization;self.capability=capability
     }
-    /// Host may reuse an origin-bound login client; never inject across sources.
-    public init(client:SourceHTTPClient) { self.client=client;self.authorization=nil }
-    private let authorization:SourceAuthorizationLease?
-    public init(client:SourceHTTPClient,authorization:SourceAuthorizationLease) {self.client=client;self.authorization=authorization}
     public func send(_ request:SourceRequest) async throws -> SourceResponse {
-        if let authorization{
-            return try await client.performAuthorized(request,authorization:authorization,capability:.login,acceptHTTPError:true)
-        }
-        return try await client.perform(request,acceptHTTPError:true)
+        try await client.performAuthorized(request,authorization:authorization,capability:capability,acceptHTTPError:true,responseLimit:256*1024)
     }
 }
 private final class ResponseBox:@unchecked Sendable {
@@ -203,6 +198,7 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
             }
         default:throw ScriptNetworkError.invalid
         }
+        if ["get","head","post"].contains(name){request.redirectPolicy = .reject}
         guard policy.allows(request),(request.body?.count ?? 0) <= 64*1024,request.headers.count<=16 else { throw ScriptNetworkError.denied }
         let safe:Set<String>=["accept","accept-language","content-type","user-agent","referer"]
         var seen=Set<String>()
@@ -241,7 +237,8 @@ public final class SourceScriptNetwork:ScriptUtilityProvider,@unchecked Sendable
         try checkGrant()
         let result=try value.get()
         guard result.data.count<=256*1024 else{throw NetworkError.bodyTooLarge}
-        guard policy.allows(SourceRequest(url:result.url)) else { throw ScriptNetworkError.denied }
+        let finalRequest=SourceRequest(url:result.url,method:request.method,headers:request.headers,body:request.body,charset:request.charset,retry:request.retry,redirectPolicy:request.redirectPolicy)
+        guard policy.allows(finalRequest) else { throw ScriptNetworkError.denied }
         return result
     }
     private func responseValue(_ result:SourceResponse)throws->JSONValue {

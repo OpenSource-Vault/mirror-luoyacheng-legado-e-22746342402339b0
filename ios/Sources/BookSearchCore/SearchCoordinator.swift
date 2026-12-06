@@ -51,7 +51,11 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         // Offline parse plans may carry no lease; actual transport cannot.
         guard source.enabled,source.id==permission.sourceID,let lease=permission.authorization,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw NetworkError.authorizationDenied}
-        let context=try AuthorizedRequestContext(sourceID:source.id,origin:permission.origin,lease:lease,issuer:authorizationStore,capability:permission.allowLogin ? .login:.page)
+        // The narrowed anonymousScriptGrant deliberately has no rule-script
+        // permission, but retains the explicit script-network capability.
+        let scriptOnly=permission.allowScriptNetwork && !permission.allowScript && !permission.allowLogin
+        let capability:SourceAuthorizationCapability=permission.allowLogin ? .login:(scriptOnly ? .script:.page)
+        let context=try AuthorizedRequestContext(sourceID:source.id,origin:permission.origin,lease:lease,issuer:authorizationStore,capability:capability)
         try context.validate(request)
         let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
         try context.validate(request)
@@ -78,7 +82,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
         guard permission.allows(request) else{throw SearchFailure.permission}
-        let response=try await client.performAuthorized(request,authorization:lease,responseLimit:limit,additionalCheck:{permission.allows(request)})
+        let response=try await SourceRequestExecutor.execute(request,context:context,client:client,acceptHTTPError:scriptOnly,responseLimit:limit,additionalCheck:{permission.allows(request)})
         guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
         return response
     }

@@ -236,7 +236,7 @@ final class LoginTests:XCTestCase {
         XCTAssertThrowsError(try LoginPolicy(source:source))
         let policy=try LoginPolicy.session(for:source)
         XCTAssertEqual(policy.origin,HTTPSOrigin(base))
-        let session=try ScriptLoginSession(source:source),registry=LoginRegistry(vault:MemoryVault())
+        let session=try ScriptLoginSession(source:source,fixtureClient:SourceHTTPClient(cookiesEnabled:true,loginOrigin:policy.origin)),registry=LoginRegistry(vault:MemoryVault())
         let rows=try await session.start()
         XCTAssertEqual(rows.count,4)
         do{_ = try await session.perform(action:"unlisted",form:[:]);XCTFail("unlisted action")}catch{}

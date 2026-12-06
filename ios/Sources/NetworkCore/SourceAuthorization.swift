@@ -12,14 +12,17 @@ public final class SourceQuotaLedger:@unchecked Sendable{
     private let lock=NSLock()
     public let maxRequests:Int
     public let maxConcurrent:Int
+    public let maxReceivedBytes:Int
     private var attempts=0
     private var active=0
-    public init(maxRequests:Int,maxConcurrent:Int){
+    private var receivedBytes=0
+    public init(maxRequests:Int,maxConcurrent:Int,maxReceivedBytes:Int=1024*1024*1024){
         self.maxRequests=max(1,maxRequests);self.maxConcurrent=max(1,maxConcurrent)
+        self.maxReceivedBytes=max(1,maxReceivedBytes)
     }
     fileprivate func reserve()throws->SourceRequestReservation{
         lock.lock();defer{lock.unlock()}
-        guard attempts<maxRequests,active<maxConcurrent else{throw SourceAuthorizationError.quota}
+        guard attempts<maxRequests,active<maxConcurrent,receivedBytes<maxReceivedBytes else{throw SourceAuthorizationError.quota}
         attempts+=1;active+=1
         return SourceRequestReservation(ledger:self)
     }
@@ -30,6 +33,18 @@ public final class SourceQuotaLedger:@unchecked Sendable{
         guard attempts<maxRequests else{throw SourceAuthorizationError.quota}
         attempts+=1
     }
+    // Account for bytes observed by the application, including rejected bodies.
+    // No refunds. System-buffered and redirect bodies are not observable here.
+    fileprivate func consumeBytes(_ count:Int)throws{
+        lock.lock();defer{lock.unlock()}
+        guard count>=0 else{throw SourceAuthorizationError.invalid}
+        guard count<=maxReceivedBytes-receivedBytes else{
+            receivedBytes=maxReceivedBytes
+            throw SourceAuthorizationError.quota
+        }
+        receivedBytes+=count
+    }
+    public func byteUsage()->Int{lock.lock();defer{lock.unlock()};return receivedBytes}
     fileprivate func release(){lock.lock();defer{lock.unlock()};active-=1}
     public func usage()->(attempts:Int,active:Int){
         lock.lock();defer{lock.unlock()};return (attempts,active)
@@ -47,6 +62,11 @@ public final class SourceRequestReservation:@unchecked Sendable{
         lock.lock();defer{lock.unlock()}
         guard let ledger else{throw SourceAuthorizationError.invalid}
         try ledger.chargeRedirect()
+    }
+    func consumeBytes(_ count:Int)throws{
+        lock.lock();defer{lock.unlock()}
+        guard let ledger else{throw SourceAuthorizationError.invalid}
+        try ledger.consumeBytes(count)
     }
     deinit{release()}
 }
@@ -83,8 +103,10 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
     private var observers:[String:[UUID:AsyncStream<UInt64>.Continuation]]=[:]
     private let maxRequests:Int
     private let maxConcurrent:Int
-    public init(persistence:(any CookieVault)?=nil,now:@escaping @Sendable ()->Date={Date()},maxRequests:Int=5000,maxConcurrent:Int=4){
+    private let maxReceivedBytes:Int
+    public init(persistence:(any CookieVault)?=nil,now:@escaping @Sendable ()->Date={Date()},maxRequests:Int=5000,maxConcurrent:Int=4,maxReceivedBytes:Int=1024*1024*1024){
         self.vault=persistence;self.now=now;self.maxRequests=max(1,maxRequests);self.maxConcurrent=max(1,maxConcurrent)
+        self.maxReceivedBytes=max(1,maxReceivedBytes)
     }
     #if canImport(Security)
     public static func keychain()->SourceAuthorizationStore{
@@ -136,7 +158,7 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
             invalidatedGeneration=generation
         }
         if ledgers[sourceKey]?.generation != generation{
-            ledgers[sourceKey]=(generation,SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent))
+            ledgers[sourceKey]=(generation,SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent,maxReceivedBytes:maxReceivedBytes))
         }
         let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN)
         latest[sourceKey]=scope

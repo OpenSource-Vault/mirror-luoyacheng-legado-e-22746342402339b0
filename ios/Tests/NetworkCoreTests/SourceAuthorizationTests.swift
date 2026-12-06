@@ -12,6 +12,28 @@ private final class FixtureClock:@unchecked Sendable{
     func advance(_ seconds:TimeInterval){lock.lock();defer{lock.unlock()};value=value.addingTimeInterval(seconds)}
 }
 final class SourceAuthorizationTests:XCTestCase{
+    func testExplicitNoRedirectDoesNotInvokeHopAuthorization()throws{
+        let url=URL(string:"https://example.test/start")!
+        let redirect=RedirectGuard(policy:.reject,validate:{_ in throw NetworkError.authorizationDenied})
+        XCTAssertNil(redirect.follow(from:url,request:URLRequest(url:URL(string:"https://example.test/next")!)))
+        XCTAssertNil(redirect.failure())
+    }
+    func testSharedReceivedByteQuotaAcrossReservations()throws{
+        let store=SourceAuthorizationStore(maxRequests:10,maxConcurrent:2,maxReceivedBytes:10)
+        let url=URL(string:"https://example.test")!,origin=try XCTUnwrap(HTTPSOrigin(url)),request=SourceRequest(url:url)
+        let a=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let b=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60),allowScriptNetwork:true)
+        let first=try a.reserveRequest(request,capability:.page)
+        let second=try b.reserveRequest(request,capability:.script)
+        try first.consumeBytes(6)
+        XCTAssertThrowsError(try second.consumeBytes(5))
+        first.release();second.release()
+        XCTAssertThrowsError(try a.reserveRequest(request,capability:.page))
+        try store.revoke(sourceKey:"a")
+        let fresh=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let next=try fresh.reserveRequest(request,capability:.page)
+        try next.consumeBytes(10);next.release()
+    }
     func testAuthorizedContextRejectsWrongIssuerOriginAndSource()throws{
         let store=SourceAuthorizationStore(),other=SourceAuthorizationStore()
         let url=URL(string:"https://example.test")!,origin=try XCTUnwrap(HTTPSOrigin(url))

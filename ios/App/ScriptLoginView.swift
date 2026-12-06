@@ -104,7 +104,8 @@ import WebLoginCore
             defer{work=nil}
             do{
                 let approvedPolicy=try registry.authorize(policy,allowPOST:allowPOST)
-                let new=try ScriptLoginSession(source:source,authorization:approvedPolicy.authorization)
+                guard let lease=approvedPolicy.authorization else{throw WebLoginError.denied}
+                let new=try ScriptLoginSession(source:source,authorization:lease)
                 let next=try await new.start()
                 try Task.checkCancellation()
                 session=new;approved=true;apply(next);message="已加载，输入后点击书源提供的登录按钮"

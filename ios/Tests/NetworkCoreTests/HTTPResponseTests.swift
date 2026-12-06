@@ -55,6 +55,18 @@ private final class CheckpointProbe:@unchecked Sendable{
     func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testAuthorizedExecutorSharesReceivedBytesAcrossClients()async throws{
+        let url=URL(string:"https://example.test/missing")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let store=SourceAuthorizationStore(maxReceivedBytes:10)
+        let lease=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let context=try AuthorizedRequestContext(sourceID:"a",origin:origin,lease:lease,issuer:store,capability:.page)
+        let a=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
+        let b=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[ErrorFixture.self])
+        let result=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:a,acceptHTTPError:true)
+        XCTAssertEqual(result.data.count,7)
+        do{_=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:b,acceptHTTPError:true);XCTFail("shared byte quota")}catch NetworkError.authorizationQuota{}
+        do{_=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:a,acceptHTTPError:true);XCTFail("exhausted quota")}catch NetworkError.authorizationQuota{}
+    }
     func testAuthorizedRetryConsumesSharedQuotaAndOnlyRetriesTransientGET()async throws{
         RetryFixture.reset()
         let url=URL(string:"https://example.test/retry")!,origin=try XCTUnwrap(HTTPSOrigin(url))

@@ -161,7 +161,8 @@ public actor LoginRegistry {
         guard policy.allows(request) else{throw WebLoginError.denied}
         let prepared=try item?.apply(to:request,policy:policy) ?? request
         try Task.checkCancellation()
-        let response=try await client.performAuthorized(prepared,authorization:lease,capability:.login,responseLimit:responseLimit,additionalCheck:{policy.allows(request)})
+        let context=try AuthorizedRequestContext(sourceID:policy.sourceID,origin:policy.origin,lease:lease,issuer:authorizationStore,capability:.login)
+        let response=try await SourceRequestExecutor.execute(prepared,context:context,client:client,responseLimit:responseLimit,additionalCheck:{policy.allows(request)})
         guard policy.allows(request) else{throw WebLoginError.denied}
         return response
     }

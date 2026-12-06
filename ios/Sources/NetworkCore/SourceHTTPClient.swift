@@ -6,6 +6,7 @@ import FoundationNetworking
 
 public enum NetworkError: Error { case invalidURL, invalidResponse, httpStatus(Int), bodyTooLarge, invalidConfiguration, authorizationDenied, authorizationQuota }
 public enum RequestMethod: String, Sendable { case get = "GET", post = "POST", head = "HEAD" }
+public enum RedirectPolicy:Sendable{case sameOrigin,reject}
 
 public struct SourceRequest: Sendable {
     public let url: URL
@@ -14,8 +15,9 @@ public struct SourceRequest: Sendable {
     public var body: Data?
     public var charset: String?
     public var retry: Int
-    public init(url: URL, method: RequestMethod = .get, headers: [String: String] = [:], body: Data? = nil, charset: String? = nil, retry:Int=0) {
-        self.url = url; self.method = method; self.headers = headers; self.body = body; self.charset = charset; self.retry=retry
+    public var redirectPolicy:RedirectPolicy
+    public init(url: URL, method: RequestMethod = .get, headers: [String: String] = [:], body: Data? = nil, charset: String? = nil, retry:Int=0,redirectPolicy:RedirectPolicy = .sameOrigin) {
+        self.url = url; self.method = method; self.headers = headers; self.body = body; self.charset = charset; self.retry=retry;self.redirectPolicy=redirectPolicy
     }
 }
 public struct SourceResponse: Sendable {
@@ -38,7 +40,8 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     private let validate:(@Sendable (URLRequest)throws->Void)?
     private var hops=0
     private var rejected:NetworkError?
-    init(validate:(@Sendable (URLRequest)throws->Void)?=nil){self.validate=validate}
+    private let policy:RedirectPolicy
+    init(policy:RedirectPolicy = .sameOrigin,validate:(@Sendable (URLRequest)throws->Void)?=nil){self.policy=policy;self.validate=validate}
     private func origin(_ url: URL?) -> String? {
         guard let url, url.user==nil,url.password==nil,
               let scheme=url.scheme?.lowercased(),["http","https"].contains(scheme),
@@ -51,6 +54,7 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     func follow(from:URL?,request:URLRequest)->URLRequest?{
         lock.lock();defer{lock.unlock()}
         guard rejected==nil else{return nil}
+        if case .reject=policy{return nil}
         guard let from=origin(from),from==origin(request.url),hops<10 else{
             if validate != nil{rejected = .authorizationDenied}
             return nil
@@ -257,7 +261,7 @@ public actor SourceHTTPClient {
         let reservation=try reserve?()
         defer{reservation?.release()}
         try checkAuthorization()
-        let redirect=RedirectGuard(validate:{next in
+        let redirect=RedirectGuard(policy:input.redirectPolicy,validate:{next in
             guard authorizationCheck?() ?? true else{throw NetworkError.authorizationDenied}
             try redirectCheck?(next)
             do{try reservation?.chargeRedirect()}
@@ -274,20 +278,34 @@ public actor SourceHTTPClient {
             throw NetworkError.bodyTooLarge
         }
         var body = Data()
+        var pendingBytes=0
+        func account()throws{
+            let count=pendingBytes;pendingBytes=0
+            do{try reservation?.consumeBytes(count)}
+            catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+            catch{throw NetworkError.authorizationDenied}
+        }
         do {
             for try await byte in bytes {
+                pendingBytes+=1
+                if pendingBytes>=4096{try account()}
                 try Task.checkCancellation()
                 if body.count % 4096 == 0{try checkAuthorization()}
                 guard body.count < limit else { throw NetworkError.bodyTooLarge }
                 body.append(byte)
             }
+            try account()
         } catch {
+            try? account()
             bytes.task.cancel()
             throw error
         }
         data = body
         #else
         (data, response) = try await session.data(for: request,delegate:redirect)
+        do{try reservation?.consumeBytes(data.count)}
+        catch SourceAuthorizationError.quota{throw NetworkError.authorizationQuota}
+        catch{throw NetworkError.authorizationDenied}
         if let failure=redirect.failure(){throw failure}
         #endif
         try checkAuthorization()
