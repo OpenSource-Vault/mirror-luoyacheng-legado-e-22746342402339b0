@@ -38,6 +38,19 @@ final class SearchTests:XCTestCase {
     func permission(_ source:SourceDocument,post:Bool=false)throws->SearchPermission {
         SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))),allowPOST:post)
     }
+    func testReaderPermissionReuseIsSourceBoundAndRevocable()throws{
+        let item=try source()
+        let other=try source("other",host:"other.example.test")
+        let origin=try permission(item).origin
+        let issuer=SourceAuthorizationStore()
+        let lease=try issuer.grant(sourceKey:item.id,origin:origin,expiresAt:Date().addingTimeInterval(60),allowPOST:true)
+        let shared=SearchPermission(sourceID:item.id,origin:origin,allowPOST:true,allowScript:true,authorization:lease)
+        XCTAssertTrue(shared.isReusable(for:item,issuer:issuer))
+        XCTAssertFalse(shared.isReusable(for:other,issuer:issuer))
+        XCTAssertFalse(shared.isReusable(for:item,issuer:SourceAuthorizationStore()))
+        try issuer.revoke(sourceKey:item.id)
+        XCTAssertFalse(shared.isReusable(for:item,issuer:issuer))
+    }
     func testAnonymousClientRetirementPreservesActiveRateWindow(){
         let rate=RatePolicy(rule:"3/1000")
         XCTAssertFalse(AnonymousSearchTransport.mayRetireAnonymousClient(active:1,elapsed:.seconds(10),rate:rate))

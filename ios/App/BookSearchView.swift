@@ -33,6 +33,8 @@ import SigmaCore
     @State private var exact=false
     @State private var work:Task<Void,Never>?
     @State private var hits:[SearchHit]=[]
+    @State private var searchPermissions:[String:SearchPermission]=[:]
+    @State private var editionGroup:SearchGroup?
     @State private var outcomes:[SearchOutcome]=[]
     @State private var total=0
     @State private var status=""
@@ -65,10 +67,10 @@ import SigmaCore
                 ForEach(groups){group in
                     NavigationLink {
                         if let primary=records.first(where:{$0.id==group.primary.sourceID && $0.enabled}),switchFrom==nil{
-                            BookDetailView(hit:group.primary,source:primary,transport:transport,repository:repository)
+                            BookDetailView(hit:group.primary,source:primary,transport:transport,repository:repository,initialPermission:searchPermissions[primary.id])
                         }else{List(group.editions){hit in
                             if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
-                                NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched)}label:{
+                                NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])}label:{
                                     VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
                                 }
                             }else{Text("来源已停用或删除")}
@@ -84,6 +86,8 @@ import SigmaCore
                                 Text("来源：\(Set(group.editions.map(\.sourceID)).count)").font(.caption2)
                             }.foregroundStyle(.secondary)
                         }
+                    }.contextMenu{
+                        if group.editions.count>1{Button("其他书源（\(group.editions.count)）"){editionGroup=group}}
                     }
                 }
             }
@@ -109,6 +113,17 @@ import SigmaCore
                 Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
                 Button("日志"){showLog=true}
             }label:{ReaderHeaderIcon(name:"ellipsis")}}
+        }
+        .sheet(item:$editionGroup){group in
+            NavigationStack{
+                List(group.editions){hit in
+                    if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}){
+                        NavigationLink{
+                            BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])
+                        }label:{VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption).foregroundStyle(.secondary)}}
+                    }
+                }.navigationTitle("选择书源").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){editionGroup=nil}}}
+            }
         }
         .sheet(isPresented:$showLog){NavigationStack{List(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}.navigationTitle("日志")}}
         .task {if let old=switchFrom,query.isEmpty{query=old.title}}
@@ -164,8 +179,9 @@ import SigmaCore
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             let authenticated=login && ((try? LoginPolicy.session(for:source)) != nil)
             guard let lease=try? transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:scriptNetwork,allowLogin:authenticated) else{return nil}
-            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
+            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
+        searchPermissions=permissions
         remember(keyword);scopeSheet=false;covers.reset()
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)

@@ -32,6 +32,14 @@ public struct SearchPermission:Sendable {
     public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false,allowScriptNetwork:Bool=false,scriptStorage:SQLiteSourceStore?=nil,authorization:SourceAuthorizationLease?=nil) {
         self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin;self.allowScriptNetwork=allowScriptNetwork;self.scriptStorage=scriptStorage;self.authorization=authorization
     }
+    public func isReusable(for source:SourceDocument,issuer:SourceAuthorizationStore)->Bool{
+        guard source.enabled,source.id==sourceID,
+              let url=URL(string:source.url),HTTPSOrigin(url)==origin,
+              let lease=authorization,lease.sourceKey==sourceID,lease.isIssued(by:issuer),
+              lease.isActive(capability:allowLogin ? .login:.page),
+              !allowScriptNetwork || lease.isActive(capability:.script) else{return false}
+        return true
+    }
     public func grantingScript(_ enabled:Bool)->SearchPermission {
         SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage,authorization:authorization)
     }

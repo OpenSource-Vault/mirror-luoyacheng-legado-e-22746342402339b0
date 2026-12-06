@@ -22,6 +22,7 @@ import LocalBookCore
     let cache:ChapterCache
     let repository:SourceRepository
     var resume:Bool=false
+    var initialPermission:SearchPermission?=nil
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
     var onRechapter:((LibraryRecord,[ChapterRecord])->Void)?=nil
     @State private var rechapterSheet=false
@@ -367,8 +368,17 @@ import LocalBookCore
             if !book.isLocalBook,let source,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url){
                 do{
                     guard try await repository.load().contains(source) else{throw SearchFailure.permission}
-                    readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
-                    grantedNetwork=true;grantedPOST=allowPOST;grantedScript=true
+                    if let permission=initialPermission,permission.sourceID==source.id{
+                        guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
+                        readerLease=permission.authorization
+                        allowPOST=permission.allowPOST;allowLogin=permission.allowLogin
+                        allowScriptNetwork=permission.allowScriptNetwork;persistVariables=permission.scriptStorage != nil
+                        grantedScript=permission.allowScript
+                    }else{
+                        readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                        grantedScript=true
+                    }
+                    grantedNetwork=true;grantedPOST=allowPOST
                 }catch{readerLease=nil;grantedNetwork=false}
             }
             readCache()

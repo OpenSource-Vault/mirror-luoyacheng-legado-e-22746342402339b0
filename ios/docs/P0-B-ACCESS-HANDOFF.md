@@ -1,0 +1,2 @@
+# P0-B access handoff
+Search and discovery pass the source-bound revocable permission to details and text reader; other sources cannot inherit it. Alternative search editions available by result context menu. New regression for same-source, issuer and revoke. No automatic privilege escalation. Only explicit refresh/retry creates new grant. Automatic same-origin cover bounded. Real online compatibility and UI acceptance remain pending.

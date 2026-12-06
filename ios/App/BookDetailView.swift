@@ -18,6 +18,8 @@ import UniformTypeIdentifiers
     let repository:SourceRepository
     var switchFrom:LibraryRecord?=nil
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    var initialPermission:SearchPermission?=nil
+    @State private var activePermission:SearchPermission?
     @State private var switchIndex:Int?=nil
     @State private var switchConfirm=false
     @State private var detail:BookDetail?
@@ -100,10 +102,15 @@ import UniformTypeIdentifiers
             }
         }
         .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
-        .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
+        .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission)}}
         .task{
             guard !initialLoad else{return};initialLoad=true
-            load(allowScript:true,allowPOST:allowPOST)
+            if let permission=initialPermission,permission.isReusable(for:source,issuer:transport.authorizationStore){
+                allowPOST=permission.allowPOST;allowLogin=permission.allowLogin
+                allowScriptNetwork=permission.allowScriptNetwork;persistVariables=permission.scriptStorage != nil
+                activePermission=permission
+            }
+            load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel();coverWork?.cancel()}
@@ -114,13 +121,20 @@ import UniformTypeIdentifiers
         let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:network,allowLogin:allowLogin)
         return SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
     }
-    private func load(allowScript:Bool=false,allowPOST:Bool=false){
+    private func load(allowScript:Bool=false,allowPOST:Bool=false,reuse:Bool=false){
         guard work==nil else{return}
         work=Task { @MainActor in
-            defer{work=nil}
+            var handedOff=false
+            defer{if !handedOff{work=nil}}
             do {
                 guard try await repository.load().contains(source) else{throw SearchFailure.permission}
-                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST))
+                let granted:SearchPermission
+                if reuse,let activePermission{
+                    guard activePermission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
+                    granted=activePermission
+                }else{granted=try permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST)}
+                activePermission=granted
+                let plan=try BookDetailPlan(source:source,hit:hit,permission:granted)
                 let loaded=try await plan.load(using:transport)
                 try Task.checkCancellation()
                 detail=loaded;cover=nil;switchIndex=nil
@@ -134,7 +148,7 @@ import UniformTypeIdentifiers
                 let action=pendingAction;pendingAction=0
                 if switchFrom==nil,action != 0{
                     if saved{if action==2{openReading=true}}
-                    else{save(loaded,read:action==2)}
+                    else{handedOff=true;work=nil;save(loaded,read:action==2)}
                 }
             }catch is CancellationError{status="已取消"}catch{pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"}
         }
@@ -969,6 +983,7 @@ private struct OriginalBookCover:View{
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    var initialPermission:SearchPermission?=nil
     @State private var current:LibraryRecord?
     @State private var chapters:[ChapterRecord]=[]
     @State private var ready=false
@@ -980,7 +995,7 @@ private struct OriginalBookCover:View{
                 if current.isVideo,let source{VideoReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isAudio,let source{AudioReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isComic,let source{ComicReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
-                else if current.isTextBook || current.isLocalBook{OriginalReaderSession(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true)}
+                else if current.isTextBook || current.isLocalBook{OriginalReaderSession(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true,initialPermission:initialPermission)}
                 else{SavedTOCView(book:current,repository:repository,records:records,transport:transport,cache:cache)}
             }else if ready{SavedTOCView(book:current ?? book,repository:repository,records:records,transport:transport,cache:cache)}
             else if !error.isEmpty{Text(error)}

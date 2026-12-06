@@ -136,6 +136,7 @@ import WebLoginCore
     let repository:SourceRepository
     var allowScript=false
     @State private var hits:[SearchHit]=[]
+    @State private var activePermission:SearchPermission?
     @State private var page=1
     @State private var work:Task<Void,Never>?
     @State private var allowPOST=false
@@ -180,14 +181,14 @@ import WebLoginCore
                 }else if grid{
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:130),spacing:12)],alignment:.leading,spacing:12){
                         ForEach(hits){hit in
-                            NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository)}label:{
+                            NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,initialPermission:activePermission)}label:{
                                 DiscoveryBookTile(hit:hit,grid:true,image:covers.image(for:hit,source:source))
                             }.buttonStyle(.plain)
                         }
                     }.padding(.vertical,4)
                 }else{
                     ForEach(hits){hit in
-                        NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository)}label:{
+                        NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,initialPermission:activePermission)}label:{
                             DiscoveryBookTile(hit:hit,grid:false,image:covers.image(for:hit,source:source))
                         }
                     }
@@ -224,7 +225,8 @@ import WebLoginCore
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
                 let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login)
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
+                activePermission=permission
                 let result:[SearchHit]
                 if MainSourceEngine.isMain(source){
                     result=try await MainSourceEngine.search(source:source,keyword:"",page:current,permission:permission.grantingScript(true),category:category,transport:transport)
