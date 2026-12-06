@@ -25,3 +25,6 @@ CI #79（6e99e7a）277/277 Swift tests、XcodeGen 通过；模拟器因 ReaderSe
 
 
 2026-12-05：CI #80 Swift 全量 277/277、XcodeGen 成功；模拟器失败（EPUBOriginalPreviewView.swift:28 catch 隐式 error 遮蔽 State，无法给 Error 赋值 String），ARM64、打包及 publish 跳过；修复为 self.error。用户提供新的阅读 read 图标：512×512 RGBA 原图裁到主体并延展边缘，保留文字、灰色、书页和书签；独立 404×404 不透明高质量 WebP 源（Git blob da55f8083b717ebf70e310913fc9d1c65a1bd226），构建生成 1024×1024 RGB PNG，不添加白色画布或圆角遮罩，不再从 Android 图标生成。F 门禁校验固定图标源及 PNG 尺寸/色型。重新统一 CI；真机与发行仍以实际结果为准。
+
+## RC.3 / build 27 当前候选
+用户已明确授权 Build 与 Release。C75 96560a3 的 T 测试 run 47639849427 成功，404 项中 401 通过、3 项私有真实输入缺失而跳过、0 失败；不代表新提交构建已通过。F 同提交重新验证至少 404 项、至少401实际通过、最多3项且仅指定私有测试跳过、0失败、模拟器和 ARM64 成功、IPA及 SHA256。独立标签 rc.3，拒绝覆盖 rc.2。真实 E4 0/5、E5 0/464，E6 未完整等效，真机未测试；只允许未签名预发行，不称稳定版。

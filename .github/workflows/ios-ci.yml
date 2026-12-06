@@ -106,16 +106,17 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/release-audit.py
-          bash scripts/package-ipa.sh "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app" rc.2 26
+          bash scripts/package-ipa.sh "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app" rc.3 27
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
           git -C .. archive --format=zip --output="$PWD/dist/LICENSES.zip" HEAD LICENSE ios/docs/licenses ios/Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt
-          cp docs/RC2-RELEASE-NOTES.md dist/RELEASE-NOTES.md
+          cp docs/RC3-RELEASE-NOTES.md dist/RELEASE-NOTES.md
           python3 scripts/release-audit.py --evidence
+          (cd dist && shasum -a 256 Reader-iOS-1.0.0-rc.3-unsigned.ipa BUILD-INFO.json LICENSES.zip RELEASE-NOTES.md > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
       - name: Upload verified F candidate
         if: steps.options.outputs.stage == 'F'
         uses: actions/upload-artifact@v4
         with:
-          name: reader-rc2-${{ github.sha }}
+          name: reader-rc3-${{ github.sha }}
           path: ios/dist/
           if-no-files-found: error
           retention-days: 30
@@ -136,7 +137,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: reader-rc2-${{ github.sha }}
+          name: reader-rc3-${{ github.sha }}
           path: dist
       - name: Verify evidence and publish distinct prerelease
         env:
@@ -154,10 +155,14 @@ jobs:
               evidence = json.load(f)
           assert evidence["commit"] == os.environ["BUILD_SHA"]
           assert evidence["run"] == os.environ["BUILD_RUN"]
-          assert evidence["tests"] >= 277
+          assert evidence["candidate"] == "1.0.0-rc.3" and evidence["build"] == "27"
+          assert evidence["tests"] >= 404 and evidence["tests_passed"] >= 401
+          assert 0 <= evidence["tests_skipped"] <= 3 and evidence["tests_failed"] == 0
+          assert evidence["tests"] == evidence["tests_passed"] + evidence["tests_skipped"]
+          assert evidence["full_original_parity"] == "deferred"
           assert evidence["simulator_build"] and evidence["arm64_build"]
           assert evidence["device_installation"] == "not-tested"
           PY
-          tag=ios-v1.0.0-rc.2
+          tag=ios-v1.0.0-rc.3
           gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$BUILD_SHA"
-          gh release create "$tag" --verify-tag --prerelease --title "阅读 iOS 1.0.0 RC.2（未签名候选版）" --notes-file RELEASE-NOTES.md Reader-iOS-1.0.0-rc.2-unsigned.ipa SHA256SUMS.txt BUILD-INFO.json LICENSES.zip
+          gh release create "$tag" --verify-tag --prerelease --title "阅读 iOS 1.0.0 RC.3（未签名候选版）" --notes-file RELEASE-NOTES.md Reader-iOS-1.0.0-rc.3-unsigned.ipa SHA256SUMS.txt BUILD-INFO.json LICENSES.zip RELEASE-NOTES.md

@@ -11,8 +11,8 @@ import sys
 root = Path(__file__).resolve().parent.parent
 project = (root / "project.yml").read_text()
 package = (root / "Package.swift").read_text()
-assert "ReaderReleaseChannel: rc.2" in project
-assert "CURRENT_PROJECT_VERSION: 26" in project
+assert "ReaderReleaseChannel: rc.3" in project
+assert "CURRENT_PROJECT_VERSION: 27" in project
 assert "NSAllowsArbitraryLoads" not in project
 assert 'TARGETED_DEVICE_FAMILY: "1,2"' in project
 icon_source = (root / "Branding/ReaderIcon.webp").read_bytes()
@@ -27,21 +27,27 @@ for name in ["Kanna-MIT.txt", "QuickJS-MIT.txt", "QuickJS-Swift-MIT.txt", "ZIPFo
     assert (root / "docs/licenses" / name).stat().st_size > 0
 assert (root.parent / "LICENSE").stat().st_size > 0
 assert (root / "Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt").stat().st_size > 0
-for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC2-RELEASE-NOTES.md"]:
+for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC3-RELEASE-NOTES.md"]:
     assert (root / "docs" / name).stat().st_size > 0
 testlog = (root / "swift-test.log").read_text(errors="replace")
-matches = re.findall(r"Executed (\d+) tests?, with (\d+) failures?", testlog)
+matches = re.findall(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", testlog)
 assert matches, "Missing Swift test totals"
-count, failures = map(int, matches[-1])
-assert count >= 277 and failures == 0, (count, failures)
+count, skipped, failures = (int(value or 0) for value in matches[-1])
+passed = count - skipped - failures
+assert count >= 404 and passed >= 401 and 0 <= skipped <= 3 and failures == 0, (count, skipped, failures)
+# Do not silently accept unrelated skipped tests. These three tests require
+# private input which must never be committed to this public candidate.
+allowed_skips = {"testExternalCorpusOfflineAudit", "testExplicitCorpusBatch", "testExplicitFiveRealSources"}
+actual_skips = re.findall(r"-\[[^\]]+ (test\w+)\] : Test skipped", testlog)
+assert len(actual_skips) == skipped and set(actual_skips).issubset(allowed_skips), actual_skips
 for name in ["simulator-build.log", "device-build.log"]:
     assert "** BUILD SUCCEEDED **" in (root / name).read_text(errors="replace"), name
-print(f"F automated entry gate passed: {count} tests, simulator and ARM64 builds.")
+print(f"F automated entry gate passed: {passed} passed, {skipped} skipped, {failures} failed, simulator and ARM64 builds.")
 if "--evidence" in sys.argv:
     commit = os.environ["BUILD_SHA"]
     run = os.environ["BUILD_RUN"]
     assert re.fullmatch(r"[0-9a-f]{40}", commit) and run.isdigit()
     path = root / "dist/BUILD-INFO.json"
-    path.write_text(json.dumps(dict(commit=commit, run=run, tests=count, simulator_build=True,
-        arm64_build=True, candidate="1.0.0-rc.2", build="26",
-        device_installation="not-tested", full_original_parity="deferred"), indent=2) + "\n")
+    path.write_text(json.dumps(dict(commit=commit, run=run, tests=count, tests_passed=passed, tests_skipped=skipped, tests_failed=failures, simulator_build=True,
+        arm64_build=True, candidate="1.0.0-rc.3", build="27",
+        device_installation="not-tested", full_original_parity="deferred", real_E4="0/5", real_E5="0/464"), indent=2) + "\n")

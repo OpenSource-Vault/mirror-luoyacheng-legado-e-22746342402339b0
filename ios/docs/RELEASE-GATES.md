@@ -17,3 +17,6 @@ Swift 全量测试 → XcodeGen → unsigned simulator build → Release iphoneo
 
 ## F · RC.2 候选门禁（当前）
 用户授权延期原版功能至 F 后。CI #79：277/277 tests；模拟器失败、ARM64 跳过，已修复多变量 @State 声明。本批入口须同提交全量测试、XcodeGen、模拟器和 ARM64 成功，再做 IPA、SHA256、许可、证据、独立预发行。失败不打包不发行。未签名、未真机、不覆盖 RC.1，不宣称稳定或完整等效。详见 DEFERRED-PARITY 与 STAGE-F-STATUS。
+
+## RC.3 自动候选门禁
+C75 T 已通过（404项，401通过、3私有输入跳过、0失败）。RC.3 / build27 必须同提交重跑，保留失败/跳过明细，允许的三项仅为私有输入实测；双平台编译、IPA 元数据、CRC、SHA256、证据与许可成功后创建独立 prerelease，不覆盖旧标签。完整原版等效与设备签名安装门禁仍未完成，不发布稳定版。

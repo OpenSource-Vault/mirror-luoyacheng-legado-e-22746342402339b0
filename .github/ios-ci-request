@@ -1,2 +1,2 @@
-T
-C75 consolidated pre-build Swift regression tests only; no Xcode build, builder, package or release.
+F
+RC.3 build 27: explicitly authorized candidate release after same-commit Swift tests, simulator and ARM64 builds, IPA and evidence verification. No stable parity claim.
