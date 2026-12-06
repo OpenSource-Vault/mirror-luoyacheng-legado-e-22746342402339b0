@@ -49,6 +49,7 @@ struct SourceJSONFile:FileDocument {
     @State private var exporting=false
     @State private var importing=false
     @State private var originalImport:OriginalImportTarget?
+    @State private var pendingImportResult:ManagedImportResult?
     @State private var descending=false
     @State private var domainGrouping=false
     @State private var domainSort="manual"
@@ -190,14 +191,15 @@ struct SourceJSONFile:FileDocument {
     }
     private var selectionBar:some View{
         HStack(spacing:8){
-            Button(Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选"){
+            Button{
                 let ids=Set(visible.map(\.id));selecting=true
                 if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
+            }label:{
+                HStack(spacing:8){Image(systemName:!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(.secondary);Text("全选（\(selection.count)/\(visible.count)）").foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.65)}
             }
-            Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
             Spacer(minLength:4)
-            Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.disabled(visible.isEmpty)
-            Button("删除",role:.destructive){deleteConfirmation=true}.disabled(selection.isEmpty)
+            Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.buttonStyle(.bordered).disabled(visible.isEmpty)
+            Button("删除",role:.destructive){deleteConfirmation=true}.buttonStyle(.bordered).disabled(selection.isEmpty)
             if kind == .book{Menu{
                 Button("启用选中"){patch(SourceMetadataPatch(enabled:true))}
                 Button("禁用选中"){patch(SourceMetadataPatch(enabled:false))}
@@ -217,7 +219,7 @@ struct SourceJSONFile:FileDocument {
             }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)}
         }.buttonStyle(.borderless).font(.subheadline)
             .padding(.horizontal,16).frame(minHeight:52)
-            .background(.regularMaterial).disabled(busy)
+            .background(chrome.background).disabled(busy)
     }
     @ViewBuilder private var groupedSections:some View {
             if visible.isEmpty{
@@ -274,10 +276,10 @@ struct SourceJSONFile:FileDocument {
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
-                    Button(kind == .book ? "新建书源":"新建订阅源"){structuredEditor=EditorTarget(original:nil)}
-                    Button("本地导入"){importing=true}
-                    Button("网络导入"){networkImport=true}
-                    Button("二维码导入"){qrImport=true}
+                    Button{structuredEditor=EditorTarget(original:nil)}label:{Label(kind == .book ? "新建书源":"新建订阅源",systemImage:"plus")}
+                    Button{importing=true}label:{Label("本地导入",systemImage:"square.and.arrow.down")}
+                    Button{networkImport=true}label:{Label("网络导入",systemImage:"square.and.arrow.down")}
+                    Button{qrImport=true}label:{Label("二维码导入",systemImage:"qrcode")}
                     Toggle("按域名分组显示",isOn:$domainGrouping)
                     NavigationLink("帮助"){CompatibilityView()}
                     if kind == .rss{
@@ -314,12 +316,13 @@ struct SourceJSONFile:FileDocument {
         importPresentation
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]) { result in
             if case .failure(let error)=result{if (error as NSError).code != NSUserCancelledError{status=error.localizedDescription};return}
-            guard !busy else{return}
+            guard !busy,case .success(let url)=result else{return}
+            let scoped=url.startAccessingSecurityScopedResource()
             busy=true
             Task{@MainActor in
-                defer{busy=false}
+                defer{if scoped{url.stopAccessingSecurityScopedResource()};busy=false}
                 do{
-                    let payload=try await repository.readSourcePayload(result.get())
+                    let payload=try await repository.readSourcePayload(url)
                     switch payload{
                     case .manifest(let urls):
                         busy=false;manifest=urls;manifestImport=true
@@ -331,7 +334,13 @@ struct SourceJSONFile:FileDocument {
                 }catch is CancellationError{}catch{status="本地导入失败：\(error.localizedDescription)"}
             }
         }
-        .sheet(item:$originalImport){target in OriginalSourceImportView(preview:target.value,repository:repository){result in applyImport(result)}}
+        .sheet(item:$originalImport,onDismiss:{
+            if let result=pendingImportResult{pendingImportResult=nil;applyImport(result)}
+        }){target in
+            OriginalSourceImportView(preview:target.value,repository:repository){result in
+                records=result.records;pendingImportResult=result
+            }
+        }
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:kind == .book ? "book-sources" : "rss-sources") { result in
             if case .failure=result { status="导出失败" }
         }
@@ -375,11 +384,11 @@ struct SourceJSONFile:FileDocument {
             }.buttonStyle(.borderless).accessibilityLabel("选择 "+source.name)
             Text(source.name+(source.groups.isEmpty ? "":" ("+source.groups.joined(separator:",")+")")).font(.system(size:15*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
                 .contentShape(Rectangle()).onTapGesture{selecting=true;if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}}
-            Toggle("",isOn:Binding(get:{source.enabled},set:{value in perform{
+            ReaderOriginalSwitch(label:"启用 "+source.name,isOn:Binding(get:{source.enabled},set:{value in perform{
                 if !value{try loginRegistry.authorizationStore.revoke(sourceKey:source.id)}
                 records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))
             }}))
-                .labelsHidden().fixedSize().accessibilityLabel("启用 "+source.name)
+                .fixedSize()
             Button{structuredEditor=EditorTarget(original:source)}label:{Image("ic_edit").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20).foregroundStyle(.primary).frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
             Menu{
                 NavigationLink("详情"){SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}
@@ -391,7 +400,7 @@ struct SourceJSONFile:FileDocument {
                 Image(systemName:"ellipsis").rotationEffect(.degrees(90)).foregroundStyle(.primary).frame(width:28,height:36)
                     .overlay(alignment:.topTrailing){if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Circle().fill(.green).frame(width:8,height:8)}}
             }.accessibilityLabel("更多")
-        }.frame(minHeight:55).listRowInsets(EdgeInsets(top:4,leading:16,bottom:4,trailing:8)).listRowBackground(Color.clear)
+        }.frame(minHeight:62).listRowInsets(EdgeInsets(top:2,leading:16,bottom:2,trailing:10)).listRowBackground(Color.clear)
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {

@@ -10,8 +10,11 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
     let preview:OriginalSourceImport
     let repository:SourceRepository
     let onSave:(ManagedImportResult)->Void
-    @State private var selection=Set<String>()
-    @State private var initialized=false
+    @State private var selection:Set<String>
+    init(preview:OriginalSourceImport,repository:SourceRepository,onSave:@escaping(ManagedImportResult)->Void){
+        self.preview=preview;self.repository=repository;self.onSave=onSave
+        _selection=State(initialValue:preview.initiallySelected)
+    }
     @State private var editedPreview:OriginalSourceImport?
     private var activePreview:OriginalSourceImport{editedPreview ?? preview}
     @AppStorage("reader.importKeepName") private var keepName=false
@@ -57,6 +60,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     Spacer()
                     Button("取消"){dismiss()}
                     Button("确定"){save()}.disabled(selection.isEmpty)
+                    if selection.isEmpty{Button("全选"){selection=Set(activePreview.rows.map(\.id))}}
                 }.padding(16).background(Color(uiColor:.systemBackground)).disabled(busy)
             }
             .sheet(item:$inspected){row in
@@ -71,7 +75,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
             .alert("导入失败",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
             .overlay{if busy{ProgressView("正在导入…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
             .disabled(busy)
-            .onAppear{if !initialized{selection=activePreview.initiallySelected;initialized=true}}
+            .accessibilityHint("导入仅保存书源定义，不执行规则")
         }.interactiveDismissDisabled(busy)
     }
     private func toggle(_ id:String){if selection.contains(id){selection.remove(id)}else{selection.insert(id)}}

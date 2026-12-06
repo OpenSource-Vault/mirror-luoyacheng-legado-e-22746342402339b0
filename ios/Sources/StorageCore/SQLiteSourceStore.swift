@@ -1229,8 +1229,21 @@ public actor SourceRepository {
         try store.importManaged(readFile(url),mode:mode)
     }
     public func importPreview(_ documents:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
-        // Revalidate the complete payload at the transaction boundary.
-        try store.importManaged(SourceCodec.decode(SourceCodec.encode(documents)),mode:mode)
+        // Validate individually, not by re-encoding the entire selected collection
+        // into another giant array. Preserve all imported fields, including scripts,
+        // and do not impose HTTP URL requirements on stored identities.
+        guard !documents.isEmpty else{throw SourceEditError.emptySelection}
+        var total=0
+        for (index,doc) in documents.enumerated(){
+            guard !doc.url.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                  !doc.url.contains("\0") else{throw SourceImportError.invalidRecord(index)}
+            let bytes=try SourceCodec.encode([doc])
+            total+=bytes.count
+            guard total<=32*1024*1024 else{throw SourceImportError.tooLarge}
+            guard try SourceCodec.decode(bytes)==[doc] else{throw SourceImportError.invalidRecord(index)}
+            try Task.checkCancellation()
+        }
+        return try store.importManaged(documents,mode:mode)
     }
     public func hasSubscriptionRollback()throws->Bool{try store.hasSubscriptionRollback()}
     public func restoreSubscriptionRollback()throws->[SourceDocument]{try store.restoreSubscriptionRollback()}

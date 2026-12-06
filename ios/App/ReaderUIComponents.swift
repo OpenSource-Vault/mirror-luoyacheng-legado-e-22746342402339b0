@@ -6,6 +6,7 @@ import SigmaCore
 import NetworkCore
 import SourceCore
 import ImageIO
+import PhotosUI
 import StorageCore
 
 struct ReaderPill:View{
@@ -287,5 +288,70 @@ struct ReaderResultBookCover:View{
                 status="封面：已加载 \(loaded)，失败 \(failed)"
             }
         }
+    }
+}
+
+
+/// Android-style switch with an accessible native button action.
+struct ReaderOriginalSwitch:View{
+    let label:String
+    @Binding var isOn:Bool
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        Button{isOn.toggle()}label:{
+            ZStack(alignment:isOn ? .trailing:.leading){
+                Capsule().fill(isOn ? chrome.accent.opacity(0.46):Color.gray.opacity(0.56)).frame(width:32,height:14)
+                Circle().fill(isOn ? chrome.accent:Color(uiColor:.systemGray6)).frame(width:21,height:21).shadow(color:.black.opacity(0.24),radius:1,x:0,y:2)
+            }.frame(width:44,height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "开启":"关闭")
+        .accessibilityAddTraits(isOn ? .isSelected:[])
+    }
+}
+struct ReaderOriginalCheck:View{
+    let label:String
+    @Binding var isOn:Bool
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        Button{isOn.toggle()}label:{
+            HStack(spacing:8){
+                Image(systemName:isOn ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(isOn ? chrome.accent:.secondary)
+                Text(label).foregroundStyle(.primary)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "开启":"关闭")
+    }
+}
+struct ReaderOriginalGroupCover:View{
+    @Binding var bytes:Data
+    @Environment(\.readerChrome) private var chrome
+    @State private var selected:PhotosPickerItem?
+    @State private var error=false
+    var body:some View{
+        PhotosPicker(selection:$selected,matching:.images){
+            Group{
+                if let image=UIImage(data:bytes.isEmpty ? chrome.defaultCover:bytes){
+                    Image(uiImage:image).resizable().scaledToFill()
+                }else{
+                    ZStack{
+                        Color(uiColor:.secondarySystemBackground)
+                        Rectangle().strokeBorder(Color.secondary.opacity(0.35),lineWidth:1).padding(3)
+                        Image(systemName:"book.closed").foregroundStyle(.secondary)
+                    }
+                }
+            }.frame(width:88,height:124).clipped()
+        }.buttonStyle(.plain).accessibilityLabel("选择分组封面")
+        .contextMenu{Button("清除分组封面"){bytes=Data();selected=nil}}
+        .task(id:selected){
+            guard let selected else{return}
+            do{
+                guard let data=try await selected.loadTransferable(type:Data.self),data.count<=16*1024*1024,
+                      let source=CGImageSourceCreateWithData(data as CFData,nil),
+                      let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                      let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+                      w>0,h>0,w<=12000,h<=12000,Double(w)*Double(h)<=48_000_000,
+                      let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:800] as CFDictionary),
+                      let jpeg=UIImage(cgImage:cg).jpegData(compressionQuality:0.65),jpeg.count<=512*1024 else{throw CocoaError(.fileReadCorruptFile)}
+                try Task.checkCancellation();bytes=jpeg
+            }catch is CancellationError{}catch{error=true}
+        }.alert("无法读取封面",isPresented:$error){Button("确定"){}}
     }
 }

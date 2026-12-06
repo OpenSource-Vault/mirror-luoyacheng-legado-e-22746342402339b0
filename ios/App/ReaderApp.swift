@@ -136,7 +136,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     .toolbarBackground(immersiveNavigation ? (originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground)):Color(uiColor:.systemBackground),for:.tabBar)
                     .toolbarBackground(originalColors && (darkTheme ? nightTransparent:dayTransparent) ? .hidden:.visible,for:.tabBar)
                 }
-                    .tabItem{Label{Text(item.title)}icon:{Image(item.icon+(item==section ? "_s":"_e"))}}.tag(item)
+                    .tabItem{Image(item.icon+(item==section ? "_s":"_e")).accessibilityLabel(item.title)}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
     }

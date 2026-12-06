@@ -41,6 +41,11 @@ struct AppearanceSettingsView:View{
     @State private var naming=false
     @State private var saveNight=false
     @State private var themeName=""
+    @State private var shadowEditor=false
+    @State private var fontEditor=false
+    @State private var startupInfo=false
+    @State private var statusInfo=false
+    @State private var coverEditor=false
     @State private var message:String?
     private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom,transparentNavBar:dayTransparent,backgroundImgPath:dayPath.isEmpty ? nil:dayPath,backgroundImgBlur:dayBlur,backgroundJPEG:dayImage.isEmpty ? nil:dayImage)}
     private var currentNight:OriginalAppTheme{.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom,transparentNavBar:nightTransparent,backgroundImgPath:nightPath.isEmpty ? nil:nightPath,backgroundImgBlur:nightBlur,backgroundJPEG:nightImage.isEmpty ? nil:nightImage)}
@@ -48,25 +53,18 @@ struct AppearanceSettingsView:View{
         ScrollView{
             VStack(alignment:.leading,spacing:0){
                 settingsBlock{
-                    Toggle(isOn:$originalColors){ReaderSettingsLabel(title:"使用原版日夜配色",subtitle:"主色调、强调色、背景及底栏")}
-                    Divider()
-                    Toggle(isOn:$themedBottom){ReaderSettingsLabel(title:"底部操作栏使用主题色",subtitle:"iOS 底栏背景与系统安全区")}
-                    Divider()
-                    VStack(alignment:.leading,spacing:4){
-                        ReaderSettingsLabel(title:"导航栏阴影",subtitle:"当前阴影大小：\(Int(navShadow))")
-                        Slider(value:$navShadow,in:0...24,step:1).accessibilityLabel("导航栏阴影")
-                    }
-                    Divider()
-                    VStack(alignment:.leading,spacing:4){
-                        ReaderSettingsLabel(title:"字体大小",subtitle:"当前界面字体大小：\(fontScale.formatted(.number.precision(.fractionLength(2))))")
-                        Slider(value:$fontScale,in:0.85...1.30,step:0.05).accessibilityLabel("界面字体大小")
-                    }
-                    Divider()
-                    ReaderThemeImageRow(title:"封面设置",subtitle:"选择默认封面图片，不覆盖已有本地封面",bytes:$defaultCover)
-                    Divider()
+                    NavigationLink{
+                        ReaderAlternateIconSettingsView()
+                    }label:{
+                        HStack{ReaderSettingsLabel(title:"切换图标",subtitle:"切换软件显示在桌面的图标");Image((UIApplication.shared.alternateIconName.map{$0+"Preview"}) ?? "ReaderDefaultIconPreview").resizable().scaledToFit().frame(width:50,height:50).clipShape(RoundedRectangle(cornerRadius:6))}
+                    }.buttonStyle(.plain)
+                    Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
+                    Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
+                    HStack{ReaderSettingsLabel(title:"沉浸式导航栏",subtitle:"导航栏使用主题色");ReaderOriginalSwitch(label:"沉浸式导航栏",isOn:$themedBottom)}
+                    Button{shadowEditor=true}label:{ReaderSettingsLabel(title:"导航栏阴影",subtitle:"当前阴影大小（elevation）：\(Int(navShadow))")}.buttonStyle(.plain)
+                    Button{fontEditor=true}label:{ReaderSettingsLabel(title:"字体大小",subtitle:"当前字体大小：\(fontScale.formatted(.number.precision(.fractionLength(1...2))))")}.buttonStyle(.plain)
+                    Button{coverEditor=true}label:{ReaderSettingsLabel(title:"封面设置",subtitle:"通用封面规则及默认封面样式")}.buttonStyle(.plain)
                     Button{themeList=true}label:{ReaderSettingsLabel(title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
-                    Divider()
-                    Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
                 }
                 sectionTitle("白天")
                 settingsBlock{
@@ -96,7 +94,7 @@ struct AppearanceSettingsView:View{
                 }
                 sectionTitle("iOS 平台")
                 settingsBlock{
-                    NavigationLink{ReaderAlternateIconSettingsView()}label:{ReaderSettingsLabel(title:"应用图标",subtitle:"系统支持时切换已内置的原版备用图标")}.buttonStyle(.plain)
+                    NavigationLink{ReaderAlternateIconSettingsView()}label:{ReaderSettingsLabel(title:"应用图标（平台选项）",subtitle:"系统支持时切换已内置的原版备用图标")}.buttonStyle(.plain)
                     ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
                     ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
@@ -108,6 +106,11 @@ struct AppearanceSettingsView:View{
             Button("白天"){appearance = .light}
             Button("夜间"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
+        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);Text("\(Int(navShadow))");Slider(value:$navShadow,in:0...24,step:1);Button("确认"){shadowEditor=false}}.padding(24).presentationDetents([.height(190)])}
+        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);Text(fontScale.formatted(.number.precision(.fractionLength(2))));Slider(value:$fontScale,in:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).presentationDetents([.height(190)])}
+        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).presentationDetents([.medium])}
+        .alert("启动界面样式",isPresented:$startupInfo){Button("确定"){}}message:{Text("iOS 系统启动屏由应用构建时配置，无法像 Android 一样在运行时更换。")}
+        .alert("沉浸式状态栏",isPresented:$statusInfo){Button("确定"){}}message:{Text("iOS 状态栏由系统管理，文字与背景随主题适配，不提供独立透明开关。")}
         .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme)}
         .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .alert("保存主题",isPresented:$naming){TextField("主题名称",text:$themeName);Button("保存"){saveTheme()};Button("取消",role:.cancel){}}
@@ -116,7 +119,7 @@ struct AppearanceSettingsView:View{
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
     }
     private func settingsBlock<Content:View>(@ViewBuilder content:()->Content)->some View{
-        VStack(alignment:.leading,spacing:12,content:content).padding(.horizontal,16).padding(.vertical,12)
+        VStack(alignment:.leading,spacing:5,content:content).padding(.horizontal,16).padding(.vertical,8)
             .frame(maxWidth:.infinity,alignment:.leading)
     }
     private func sectionTitle(_ title:String)->some View{

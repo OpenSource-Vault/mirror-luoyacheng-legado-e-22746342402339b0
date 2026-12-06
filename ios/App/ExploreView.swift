@@ -48,7 +48,7 @@ import WebLoginCore
                             Spacer()
                             if selectedID==source.id,work != nil{ProgressView()}
                             Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
-                        }.padding(.horizontal,12).frame(minHeight:42).background(Color.primary.opacity(0.07),in:RoundedRectangle(cornerRadius:8))
+                        }.padding(.horizontal,10).frame(minHeight:34).background(Color.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:6))
                     }.buttonStyle(.plain).contextMenu{
                         Button("编辑"){editing=source}
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
