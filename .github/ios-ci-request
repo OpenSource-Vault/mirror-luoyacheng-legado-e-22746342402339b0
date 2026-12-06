@@ -1,2 +1,2 @@
-E
-Fix LocalShelfView type-check timeout in runs 47679386506 / 47679251792 by separating presentation chains and dialog bodies. Preserve all actions and state. Full tests and simulator + ARM64 builds; no release.
+F
+RC.6 build 30: user-authorized release of P0-P5 consolidation after successful E run 47681946341. Re-run complete tests, simulator and ARM64 builds, IPA and evidence gates. Independent prerelease.

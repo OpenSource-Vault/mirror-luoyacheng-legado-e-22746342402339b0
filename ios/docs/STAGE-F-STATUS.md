@@ -34,3 +34,6 @@ CI #79（6e99e7a）277/277 Swift tests、XcodeGen 通过；模拟器因 ReaderSe
 
 ## RC.5 / build 29 — P0 local import test candidate
 用户明确授权自动 Build 与 Release。基线 P0 d3ba2ea54472804e95ccdcfe659d1a1667495e35 的 E run 47670735578 已完成：418 tests，414 passed，4 指定私有输入缺失跳过，0 failed；模拟器及 ARM64 编译均成功。本次 F 仍在同提交重新执行完整验证，最低门槛提升至 418 总数/414 通过、0 失败、最多4个指定跳过，IPA、证据、SHA256 验证后独立发布 rc.5。实机文件选择器/464 条原文件导入和重启仍待用户验收；不宣称原版完全等效，不覆盖 RC.4。
+
+## RC.6 / Build 30
+基线 64fabae62fb01b75e7fd6fac4ac40282ddcc06d7；E run 47681946341 完整测试 420 项（416 通过、4 指定 fixture 跳过、0 失败），模拟器与 ARM64 编译成功。F 同提交重跑完整测试、双架构编译、校验 IPA 和证据后发布独立未签名预发行。门槛提高至 420/416，保留最多 4 指定跳过；不覆盖 RC.5。不宣称真机 UI 或全量在线规则兼容已验收。
