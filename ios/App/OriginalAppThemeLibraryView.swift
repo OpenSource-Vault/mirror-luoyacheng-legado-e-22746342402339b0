@@ -38,7 +38,7 @@ struct OriginalAppThemeLibraryView:View{
             .alert("保存主题",isPresented:$naming){TextField("主题名称",text:$name);Button("保存"){saveCurrent()};Button("取消",role:.cancel){}}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]){result in
                 do{let url=try result.get(),access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}}
-                    guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)<=128*1024 else{throw OriginalAppThemeExchange.Failure.limit}
+                    guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? Int.max)<=OriginalAppThemeExchange.maxBytes else{throw OriginalAppThemeExchange.Failure.limit}
                     let incoming=try OriginalAppThemeExchange.decode(Data(contentsOf:url)),ids=Set(incoming.map(\.id))
                     persist(themes.filter{!ids.contains($0.id)}+incoming)
                 }catch{message=error.localizedDescription}
@@ -57,7 +57,7 @@ struct OriginalAppThemeLibraryView:View{
     }
     private func saveCurrent(){
         let source=night ? currentNight:currentDay
-        do{let theme=try OriginalAppThemeExchange.validate(.init(name:name,night:night,primary:source.primary,accent:source.accent,background:source.background,bottom:source.bottom))
+        do{let theme=try OriginalAppThemeExchange.validate(source.renamed(name))
             persist(themes.filter{$0.id != theme.id}+[theme])
         }catch{message=error.localizedDescription}
     }
