@@ -228,7 +228,7 @@ import NetworkCore
                 let values=try await plan.load(using:transport)
                 try Task.checkCancellation()
                 guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
-                try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
+                try await repository.mergeAuthorizedFeed(expected:source,incoming:values,categoryID:plan.categoryID,lease:lease,issuer:transport.authorizationStore)
                 await reload();message="已刷新 \(values.count) 篇"
             }catch is CancellationError{message="已取消"}catch{message="刷新失败：订阅格式、静态规则或网络不支持"}
         }
@@ -252,7 +252,7 @@ import NetworkCore
                     let values=try await plan.load(using:transport)
                     try Task.checkCancellation()
                     guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
-                    try await repository.mergeFeed(expected:source,incoming:values,categoryID:plan.categoryID)
+                    try await repository.mergeAuthorizedFeed(expected:source,incoming:values,categoryID:plan.categoryID,lease:lease,issuer:transport.authorizationStore)
                     success+=1
                 }catch is CancellationError{break}catch{failed+=1}
             }
@@ -319,7 +319,7 @@ import NetworkCore
                 let body=try await OriginalFeedContentPlan(source:source,article:article,allowScript:allowScript,authorization:lease).load(using:transport)
                 try Task.checkCancellation()
                 guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
-                article=try await repository.saveFeedBody(expected:source,id:article.id,link:article.link,body:body);message="正文已更新"
+                article=try await repository.saveAuthorizedFeedBody(expected:source,id:article.id,link:article.link,body:body,lease:lease,issuer:transport.authorizationStore);message="正文已更新"
             }catch is CancellationError{}catch{message=error.localizedDescription}
         }
     }

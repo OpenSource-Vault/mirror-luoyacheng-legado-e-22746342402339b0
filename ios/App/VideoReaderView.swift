@@ -131,7 +131,7 @@ import VideoCore
                 let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
                 if streaming{
                     let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
-                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,authorization:lease,variant:streamVariant)
+                    let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,authorization:lease,sourceID:source.id,issuer:transport.authorizationStore,variant:streamVariant)
                     pendingStream=media
                     let local=try await media.start()
                     let asset=AVURLAsset(url:local)

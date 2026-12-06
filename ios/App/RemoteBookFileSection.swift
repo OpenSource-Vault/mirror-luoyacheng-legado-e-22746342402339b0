@@ -33,8 +33,10 @@ import NetworkCore
                       url.fragment==nil,url.pathExtension.lowercased()==extensionName else{throw NetworkError.invalidURL}
                 let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:maxBytes,loginOrigin:origin)
                 let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
-                let lease=try grants.grant(sourceKey:"file:"+UUID().uuidString,origin:origin,expiresAt:Date().addingTimeInterval(120))
-                let response=try await client.performAuthorized(SourceRequest(url:url),authorization:lease)
+                let sourceID="file:"+UUID().uuidString
+                let lease=try grants.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(120))
+                let context=try AuthorizedRequestContext(sourceID:sourceID,origin:origin,lease:lease,issuer:grants,capability:.page)
+                let response=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:client)
                 guard origin.allows(response.url),response.status==200,!response.data.isEmpty,response.data.count<=maxBytes else{throw NetworkError.invalidResponse}
                 let mime=response.contentType?.lowercased() ?? ""
                 if extensionName=="txt",mime.contains("text/html") || mime.contains("application/json"){throw NetworkError.invalidResponse}
