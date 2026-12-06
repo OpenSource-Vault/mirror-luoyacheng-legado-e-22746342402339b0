@@ -17,6 +17,8 @@ import NetworkCore
     @State private var address=""
     @State private var preview:[SourceDocument]=[]
     @State private var originalPreview:ImportPreviewTarget?
+    @State private var completedPreview:ManagedImportResult?
+    @State private var initialized=false
     @State private var pendingManifest:[String]=[]
     @State private var confirmManifest=false
     @State private var replace=false
@@ -47,7 +49,9 @@ import NetworkCore
                     Button("确认导入 \(preview.count) 条"){save()}.disabled(saving || work != nil)
                 }
             }.navigationTitle("网络导入")
-                .sheet(item:$originalPreview){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in onSave(result);dismiss()}}
+                .sheet(item:$originalPreview,onDismiss:{
+                    if let result=completedPreview{completedPreview=nil;onSave(result);dismiss()}
+                }){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in completedPreview=result}}
                 .confirmationDialog("获取集合中的 \(pendingManifest.count) 个书源地址？",isPresented:$confirmManifest,titleVisibility:.visible){
                     Button("确定"){loadManifest()}
                     Button("取消",role:.cancel){pendingManifest=[]}
@@ -55,7 +59,16 @@ import NetworkCore
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
                 .alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving).onDisappear{work?.cancel()}
-            .task{if address.isEmpty{address=initialAddress};if !initialManifest.isEmpty,pendingManifest.isEmpty,originalPreview==nil{pendingManifest=initialManifest;confirmManifest=true}}
+            .task{
+                guard !initialized else{return};initialized=true
+                if address.isEmpty{address=initialAddress}
+                if !initialManifest.isEmpty{
+                    do{
+                        for url in initialManifest{_ = try importRequest(url)}
+                        pendingManifest=initialManifest;confirmManifest=true
+                    }catch{self.error="集合包含不支持的地址："+error.localizedDescription}
+                }
+            }
     }
     private func load(){
         let raw=address.trimmingCharacters(in:.whitespacesAndNewlines)

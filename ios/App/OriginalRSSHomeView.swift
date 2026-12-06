@@ -5,6 +5,7 @@ import UIKit
 import SourceCore
 import StorageCore
 import BookSearchCore
+import NetworkCore
 import WebLoginCore
 
 @MainActor struct OriginalRSSHomeView:View{
@@ -71,17 +72,28 @@ import WebLoginCore
             try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
             return try await repository.delete(ids:[source.id])
         };deleting=nil}}}message:{Text("删除订阅源及普通缓存，保留已收藏文章："+(deleting?.name ?? ""))}
-        .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text("仅当前订阅源的匿名 HTTPS 访问；不执行脚本。")}
+        .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text(iconConsent)}
         .onChange(of:groupNames){_,names in if keyword.hasPrefix("group:"),!names.contains(String(keyword.dropFirst(6))){keyword=""}}
         .onDisappear{iconTask?.cancel();groupPopup=false}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func iconKey(_ source:SourceDocument)->String{source.id+"\u{1f}"+(source.fields["sourceIcon"]?.string ?? "")}
+    private var iconConsent:String{
+        guard let source=iconSource,let raw=source.fields["sourceIcon"]?.string,
+              let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let host=HTTPSOrigin(url) else{return "没有可授权的 HTTPS 图标地址。"}
+        return "仅访问 "+host.display+" 的这一张图标。匿名 HTTPS，不携带书源请求头、Cookie 或脚本，不跟随重定向。"
+    }
     private func loadIcon(_ source:SourceDocument){
         guard iconTask==nil,let raw=source.fields["sourceIcon"]?.string,!raw.isEmpty else{return}
         iconTask=Task{@MainActor in
             defer{iconTask=nil}
-            do{let image=try await ReaderSourceImage.load(raw,source:source,transport:transport);try Task.checkCancellation();guard sources.contains(source) else{return};if icons.count>=32{icons.removeAll()};icons[iconKey(source)]=image}
+            do{
+                guard try await repository.load().contains(source) else{throw SearchFailure.permission}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
+                try Task.checkCancellation()
+                guard try await repository.load().contains(source),sources.contains(source) else{return}
+                if icons.count>=32{icons.removeAll()};icons[iconKey(source)]=image
+            }
             catch is CancellationError{}catch{self.error="订阅图标加载失败，已保留默认图标"}
         }
     }

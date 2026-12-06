@@ -312,7 +312,7 @@ import UniformTypeIdentifiers
             }
             .onAppear{Task{await reload();startAutoRefresh()}}
             .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel()}
-            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text("仅匿名同源 HTTPS，不运行脚本；失败保留已有封面。")}
+            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
             .onChange(of:scenePhase){_,phase in
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
             }
@@ -723,11 +723,23 @@ import UniformTypeIdentifiers
         }
     }
     private func shelfImageKey(_ book:LibraryRecord)->String{book.id+"\u{1f}"+(book.fields["coverUrl"]?.string ?? "")}
+    private var shelfCoverConsent:String{
+        guard let book=coverTarget,let raw=book.fields["coverUrl"]?.string,
+              let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
+              let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let host=HTTPSOrigin(url) else{return "没有可授权的 HTTPS 封面地址。"}
+        return "仅访问 "+host.display+" 的这一张图片。匿名 HTTPS，不携带书源请求头、Cookie 或脚本，不跟随重定向。"
+    }
     private func loadShelfCover(_ book:LibraryRecord){
         guard shelfImageTask==nil,let raw=book.fields["coverUrl"]?.string,let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return}
         shelfImageTask=Task{@MainActor in
             defer{shelfImageTask=nil}
-            do{let image=try await ReaderSourceImage.load(raw,source:source,transport:transport);try Task.checkCancellation();guard books.contains(where:{$0.id==book.id && shelfImageKey($0)==shelfImageKey(book)}) else{return};if shelfImages.count>=32{shelfImages.removeAll()};shelfImages[shelfImageKey(book)]=image}
+            do{
+                guard try await repository.load().contains(source) else{throw SearchFailure.permission}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
+                try Task.checkCancellation()
+                guard try await repository.load().contains(source),books.contains(where:{$0.id==book.id && shelfImageKey($0)==shelfImageKey(book)}) else{return}
+                if shelfImages.count>=32{shelfImages.removeAll()};shelfImages[shelfImageKey(book)]=image
+            }
             catch is CancellationError{}catch{self.error="网络封面加载失败，保留原有封面"}
         }
     }

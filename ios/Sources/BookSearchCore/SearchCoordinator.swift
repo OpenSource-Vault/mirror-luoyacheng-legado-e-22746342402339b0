@@ -58,17 +58,28 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         guard source.bookType == .video,request.method == .get else{throw SearchFailure.permission}
         return try await bounded(request,source:source,permission:permission,limit:24*1024*1024)
     }
-    private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
+    /// Image requests have their own explicitly approved origin and no source
+    /// headers, scripts, cookies or cross-origin redirect permission.
+    public func fetchAnonymousImage(_ url:URL,source:SourceDocument,authorization:SourceAuthorizationLease)async throws->SourceResponse{
+        guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let imageOrigin=HTTPSOrigin(url) else{throw SearchFailure.permission}
+        let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:authorization)
+        return try await bounded(SourceRequest(url:url,redirectPolicy:.reject),source:source,permission:permission,limit:512*1024,imageOrigin:imageOrigin)
+    }
+    private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int,imageOrigin:HTTPSOrigin?=nil)async throws->SourceResponse {
         // Offline parse plans may carry no lease; actual transport cannot.
         guard source.enabled,source.id==permission.sourceID,let lease=permission.authorization,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw NetworkError.authorizationDenied}
         // The narrowed anonymousScriptGrant deliberately has no rule-script
         // permission, but retains the explicit script-network capability.
         let scriptOnly=permission.allowScriptNetwork && !permission.allowScript && !permission.allowLogin
-        let capability:SourceAuthorizationCapability=permission.allowLogin ? .login:(scriptOnly ? .script:.page)
-        let context=try AuthorizedRequestContext(sourceID:source.id,origin:permission.origin,lease:lease,issuer:authorizationStore,capability:capability)
+        let capability:SourceAuthorizationCapability=imageOrigin != nil ? .anonymousImage:(permission.allowLogin ? .login:(scriptOnly ? .script:.page))
+        let requestOrigin=imageOrigin ?? permission.origin
+        let context=try AuthorizedRequestContext(sourceID:source.id,origin:requestOrigin,lease:lease,issuer:authorizationStore,capability:capability)
         try context.validate(request)
-        let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
+        let prepared:SourceRequest
+        if imageOrigin != nil{prepared=request}
+        else{prepared=try await StaticPageRequest.prepare(request,source:source,permission:permission)}
+        let request=prepared
         try context.validate(request)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
@@ -81,10 +92,10 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             guard permission.allows(request) else{throw SearchFailure.permission}
             return response
         }
-        let id=source.id
+        let id=requestOrigin == permission.origin ? source.id:source.id+"\u{1f}image:"+requestOrigin.display
         let client:SourceHTTPClient
         let rate=RatePolicy(rule:source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
-        if let entry=entries[id],entry.origin==permission.origin,entry.rate==rate { client=entry.client }
+        if let entry=entries[id],entry.origin==requestOrigin,entry.rate==rate { client=entry.client }
         else {
             let now=clientClock.now
             if let old=entries[id]{
@@ -96,17 +107,21 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
                 entries.removeValue(forKey:retired)
             }
             guard entries.count<128 else { throw SearchFailure.limit }
-            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:24*1024*1024,loginOrigin:permission.origin)
-            entries[id]=Entry(origin:permission.origin,rate:rate,client:client,active:0,lastFinished:now)
+            client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:24*1024*1024,loginOrigin:requestOrigin)
+            entries[id]=Entry(origin:requestOrigin,rate:rate,client:client,active:0,lastFinished:now)
         }
         entries[id]?.active += 1
         defer{
             entries[id]?.active -= 1
             entries[id]?.lastFinished=clientClock.now
         }
-        guard permission.allows(request) else{throw SearchFailure.permission}
-        let response=try await SourceRequestExecutor.execute(request,context:context,client:client,acceptHTTPError:scriptOnly,responseLimit:limit,additionalCheck:{permission.allows(request)})
-        guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
+        let allowed:@Sendable ()->Bool={
+            if imageOrigin != nil{return lease.allows(request,capability:.anonymousImage)}
+            return permission.allows(request)
+        }
+        guard allowed() else{throw SearchFailure.permission}
+        let response=try await SourceRequestExecutor.execute(request,context:context,client:client,acceptHTTPError:scriptOnly,responseLimit:limit,additionalCheck:allowed)
+        guard allowed(),requestOrigin.allows(response.url) else{throw SearchFailure.permission}
         return response
     }
 }

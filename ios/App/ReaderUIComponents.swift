@@ -161,18 +161,18 @@ struct ReaderSettingsLabel:View{
 
 // Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
 @MainActor enum ReaderSourceImage {
-    static func target(_ raw:String,source:SourceDocument)->(HTTPSOrigin,URL)?{
+    static func target(_ raw:String,source:SourceDocument,allowCrossOrigin:Bool=false)->(HTTPSOrigin,URL)?{
         guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
-              let url=URL(string:raw,relativeTo:base)?.absoluteURL,origin.allows(url) else{return nil}
+              let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil,
+              allowCrossOrigin || origin.allows(url) else{return nil}
         return (origin,url)
     }
-    static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport,authorization:SourceAuthorizationLease?=nil) async throws -> UIImage {
-        guard let (origin,url)=target(raw,source:source) else{throw SearchFailure.permission}
+    static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport,authorization:SourceAuthorizationLease?=nil,allowCrossOrigin:Bool=false) async throws -> UIImage {
+        guard let (origin,url)=target(raw,source:source,allowCrossOrigin:allowCrossOrigin),let imageOrigin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         let lease:SourceAuthorizationLease
         if let authorization{lease=authorization}
-        else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)}
-        let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:false,allowScript:false,authorization:lease)
-        let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission)
+        else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:imageOrigin)}
+        let response=try await transport.fetchAnonymousImage(url,source:source,authorization:lease)
         try Task.checkCancellation()
         guard response.data.count<=512*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
               let image=CGImageSourceCreateWithData(response.data as CFData,nil),
@@ -180,7 +180,7 @@ struct ReaderSettingsLabel:View{
               let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
               w>0,h>0,w<=4096,h<=4096,
               let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
-        guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
+        guard lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
         return UIImage(cgImage:thumb)
     }
 }
@@ -268,7 +268,7 @@ struct ReaderResultBookCover:View{
             guard !Task.isCancelled else{return}
             let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
                 guard current.contains(item.source),
-                      let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail) else{return nil}
+                      let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail,approvedImageCDN:item.origin) else{return nil}
                 return (item,lease)
             }
             guard !grants.isEmpty else{status="封面授权失败或书源已更新";return}
@@ -276,10 +276,10 @@ struct ReaderResultBookCover:View{
             for (item,lease) in grants{
                 if Task.isCancelled{return}
                 do{
-                    guard try await repository.load().contains(item.source),lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                    guard try await repository.load().contains(item.source),lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
                     let image=try await ReaderSourceImage.load(item.key.url.absoluteString,source:item.source,transport:transport,authorization:lease)
                     try Task.checkCancellation()
-                    guard try await repository.load().contains(item.source),lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                    guard try await repository.load().contains(item.source),lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
                     try Task.checkCancellation()
                     entries[item.key]=Entry(source:item.source,image:image);loaded+=1
                 }catch is CancellationError{return}
