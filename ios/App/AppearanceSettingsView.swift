@@ -105,7 +105,7 @@ struct AppearanceSettingsView:View{
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(.bottom,20)
-        }.background{ReaderPageBackground()}.navigationTitle("主题设置").navigationBarTitleDisplayMode(.inline)
+        }.background{ReaderPageBackground()}.navigationTitle("主题设置").readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("跟随系统"){appearance = .system}
             Button("白天"){appearance = .light}

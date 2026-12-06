@@ -409,25 +409,44 @@ struct ReaderOriginalCheck:View{
     }
 }
 
-/// Original-style dropdown: flat, right aligned, scrolls long source groups,
-/// dismisses outside, and does not recreate a system floating menu.
+/// Unified application menus: light frosted surface, readable text,
+/// rounded corners and an outside dismissal target. System permission and
+/// Files panels remain native. Reduce Motion disables entrance movement.
 struct ReaderOriginalPopup<Content:View>:View{
     let count:Int
     let close:()->Void
     @ViewBuilder var content:()->Content
-    @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared=false
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.topTrailing){
-                Color.clear.contentShape(Rectangle()).onTapGesture(perform:close)
+                Rectangle().fill(.ultraThinMaterial).opacity(0.16)
+                    .contentShape(Rectangle()).onTapGesture(perform:close)
+                    .accessibilityHidden(true)
                 ScrollView{
                     VStack(spacing:0,content:content)
-                }.frame(width:min(geo.size.width*0.52,320),height:min(CGFloat(max(1,count))*48,geo.size.height))
-                    .background(chrome.background)
-                    .shadow(color:.black.opacity(0.20),radius:14,x:-5,y:8)
-                    .accessibilityElement(children:.contain)
+                }
+                .frame(width:min(max(geo.size.width*0.64,220),min(geo.size.width-16,340)),
+                       height:min(CGFloat(max(1,count))*48+12,max(48,geo.size.height-16)))
+                .background{
+                    RoundedRectangle(cornerRadius:24).fill(.regularMaterial)
+                    RoundedRectangle(cornerRadius:24).fill(Color.white.opacity(0.82))
+                }
+                .clipShape(RoundedRectangle(cornerRadius:24))
+                .overlay{RoundedRectangle(cornerRadius:24).strokeBorder(Color.black.opacity(0.08),lineWidth:0.5).allowsHitTesting(false)}
+                .environment(\.colorScheme,.light)
+                .shadow(color:.black.opacity(0.16),radius:16,x:0,y:8)
+                .padding(.top,6).padding(.trailing,8)
+                .scaleEffect(appeared || reduceMotion ? 1:0.96,anchor:.topTrailing)
+                .opacity(appeared || reduceMotion ? 1:0)
+                .accessibilityElement(children:.contain)
             }
         }
+        .onAppear{
+            withAnimation(reduceMotion ? nil:.easeOut(duration:0.18)){appeared=true}
+        }
+        .transition(.opacity)
     }
 }
 struct ReaderPopupRow:View{
@@ -435,12 +454,42 @@ struct ReaderPopupRow:View{
     var icon:String?=nil
     var checked:Bool?=nil
     @Environment(\.readerChrome) private var chrome
+    @Environment(\.isEnabled) private var enabled
     var body:some View{
         HStack(spacing:12){
-            if let icon{Image(systemName:icon).font(.system(size:19)).frame(width:24)}
+            if let icon{Image(systemName:icon).font(.system(size:18)).frame(width:23)}
             Text(title).font(.system(size:16*chrome.fontScale)).lineLimit(2)
             Spacer(minLength:0)
-            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? chrome.accent:.secondary)}
-        }.foregroundStyle(.primary).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
+            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? Color.black:Color.gray)}
+        }.foregroundStyle(enabled ? Color.black:Color.gray).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
+    }
+}
+
+private struct ReaderThemedNavigation:ViewModifier{
+    @Environment(\.readerChrome) private var chrome
+    func body(content:Content)->some View{
+        content.toolbarBackground(chrome.header,for:.navigationBar)
+            .toolbarBackground(.visible,for:.navigationBar)
+            .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+extension View{
+    func readerThemedNavigation()->some View{modifier(ReaderThemedNavigation())}
+}
+
+/// Preserve each NavigationStack and its list state. Animate only its
+/// presentation on selection, not the identity of the destination.
+struct ReaderTabEntrance:ViewModifier{
+    let active:Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible=true
+    func body(content:Content)->some View{
+        content.opacity(visible || reduceMotion ? 1:0.80)
+            .offset(x:visible || reduceMotion ? 0:5)
+            .onChange(of:active,initial:true){_,isActive in
+                if !isActive{visible=false}
+                else{withAnimation(reduceMotion ? nil:.easeOut(duration:0.20)){visible=true}}
+            }
     }
 }

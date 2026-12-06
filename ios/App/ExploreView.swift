@@ -81,7 +81,7 @@ import WebLoginCore
                     }
                 }
             }.padding(.horizontal,16).padding(.vertical,12)
-        }.background{ReaderPageBackground()}.navigationTitle("发现").navigationBarTitleDisplayMode(.inline)
+        }.background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
         .overlay{
             if groupPopup{
                 ReaderOriginalPopup(count:discoveryGroups.count+1,close:{groupPopup=false}){

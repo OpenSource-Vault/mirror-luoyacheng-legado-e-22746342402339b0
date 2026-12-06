@@ -29,6 +29,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var sidebar:ReaderSection? = .shelf
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("reader.ruleTasks.v1") private var taskData=Data()
     @AppStorage("reader.ruleTasks.paused.v1") private var tasksPaused=false
     @AppStorage("reader.ruleTasks.background.v1") private var backgroundTasks=false
@@ -130,10 +131,12 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var originalBottomBar:some View{
         HStack(spacing:0){
             ForEach(availableSections){item in
-                Button{section=item}label:{
+                Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.20)){section=item}}label:{
                     Image(item.icon+(item==section ? "_s":"_e")).renderingMode(.template).resizable().scaledToFit()
                         .frame(width:25,height:25)
                         .foregroundStyle(item==section ? chrome.accent:Color.secondary)
+                        .scaleEffect(item==section ? 1.06:1)
+                        .animation(reduceMotion ? nil:.easeInOut(duration:0.20),value:section)
                         .frame(maxWidth:.infinity).frame(height:50).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityAddTraits(item==section ? .isSelected:[])
             }
@@ -147,6 +150,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             ForEach(availableSections){item in
                 NavigationStack{
                     destination(item)
+                        .modifier(ReaderTabEntrance(active:item==section))
                         .safeAreaInset(edge:.bottom,spacing:0){originalBottomBar}
                         .toolbarBackground(chrome.header,for:.navigationBar)
                         .toolbarBackground(.visible,for:.navigationBar)
@@ -168,6 +172,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         List{
             Section{
                 NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","ic_cfg_source")}
+                NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("订阅源管理","导入与管理订阅源","ic_cfg_source")}
+                Button{importing=true}label:{preference("导入来源文件","从本地导入书源或订阅源","ic_cfg_source")}.buttonStyle(.plain).disabled(busy)
                 NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
                 NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
@@ -206,7 +212,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
-        .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
+        .readerThemedNavigation()
+        .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{ReaderHeaderIcon(name:"questionmark.circle")}}}
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:20){

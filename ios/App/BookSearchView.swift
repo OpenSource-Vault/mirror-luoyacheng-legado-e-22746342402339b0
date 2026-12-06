@@ -21,6 +21,8 @@ import SigmaCore
     @State private var query=""
     @AppStorage("reader.ccssne.searchHistory") private var historyData=Data()
     @State private var scopeSheet=false
+    @State private var searchPopup=false
+    @State private var searchSortPopup=false
     @State private var showLog=false
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
@@ -107,12 +109,13 @@ import SigmaCore
                         .accessibilityLabel("搜索 \(chosen.count) 个已选书源")
                 }
             }
-            ToolbarItem(placement:.topBarTrailing){Menu{
-                Toggle("精确搜索",isOn:$exact)
-                Button("分组或书源（\(chosen.count)）"){scopeSheet=true}
-                Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
-                Button("日志"){showLog=true}
-            }label:{ReaderHeaderIcon(name:"ellipsis")}}
+            ToolbarItem(placement:.topBarTrailing){
+                Button{searchSortPopup=false;searchPopup.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("搜索选项")
+            }
+        }
+        .overlay{
+            if searchPopup{searchMenu}
+            else if searchSortPopup{sortMenu}
         }
         .sheet(item:$editionGroup){group in
             NavigationStack{
@@ -163,13 +166,30 @@ import SigmaCore
                 else {Button("搜索"){scopeSheet=false;start()}.disabled(!canStart)}
                 Text("搜索会向已选的启用书源发送关键词并加载同源封面。默认匿名 HTTPS，JS 仅限隔离计算。POST、脚本联网、登录和变量保存为可选高级权限。仅选择可信且有权访问的来源。").font(.caption).foregroundStyle(.secondary)
             }
-                }.navigationTitle("搜索范围与高级设置")
+                }.navigationTitle("搜索范围与高级设置").readerThemedNavigation()
                     .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){scopeSheet=false}}}
             }
         }
         .onChange(of:mediaType){_,_ in selected=Set(eligible.map(\.id));hits=[];outcomes=[];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible.map(\.id)){_,ids in selected.formIntersection(Set(ids));covers.reset()}
-        .onDisappear{work?.cancel();covers.cancel()}
+        .onDisappear{work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}
+    }
+    private var searchMenu:some View{
+        ReaderOriginalPopup(count:6,close:{searchPopup=false}){
+            Button{exact.toggle();searchPopup=false}label:{ReaderPopupRow(title:"精准搜索",checked:exact)}.buttonStyle(.plain)
+            Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"多分组/书源（\(chosen.count)）")}.buttonStyle(.plain)
+            Button{selected=Set(eligible.map(\.id));searchPopup=false}label:{ReaderPopupRow(title:"全部书源",checked:!eligible.isEmpty && chosen.count==eligible.count)}.buttonStyle(.plain).disabled(work != nil)
+            Button{searchPopup=false;searchSortPopup=true}label:{ReaderPopupRow(title:"排序",icon:"arrow.up.arrow.down")}.buttonStyle(.plain)
+            Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"高级设置",icon:"gearshape")}.buttonStyle(.plain)
+            Button{showLog=true;searchPopup=false}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
+        }
+    }
+    private var sortMenu:some View{
+        ReaderOriginalPopup(count:3,close:{searchSortPopup=false}){
+            Button{sort = .relevance;searchSortPopup=false}label:{ReaderPopupRow(title:"相关度",checked:sort == .relevance)}.buttonStyle(.plain)
+            Button{sort = .sourceCount;searchSortPopup=false}label:{ReaderPopupRow(title:"来源数",checked:sort == .sourceCount)}.buttonStyle(.plain)
+            Button{sort = .title;searchSortPopup=false}label:{ReaderPopupRow(title:"书名",checked:sort == .title)}.buttonStyle(.plain)
+        }
     }
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){

@@ -50,7 +50,7 @@ import WebLoginCore
                     }
                 }
             }.padding(.horizontal,8).padding(.top,8)
-        }.background{ReaderPageBackground()}.navigationTitle("订阅").navigationBarTitleDisplayMode(.inline)
+        }.background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
         .overlay{
             if groupPopup{
                 ReaderOriginalPopup(count:groupNames.count+1,close:{groupPopup=false}){

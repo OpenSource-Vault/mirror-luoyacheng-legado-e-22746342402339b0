@@ -194,6 +194,9 @@ import UniformTypeIdentifiers
     let cache:ChapterCache
     @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
+    @State private var shelfPopup=false
+    @State private var shelfMenuDestination:String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing=false
     @State private var importingEPUB=false
     @State private var keyword=""
@@ -266,7 +269,13 @@ import UniformTypeIdentifiers
     @State private var error=""
     var body:some View {
         shelfList
-            .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("").readerThemedNavigation()
+            .overlay{if shelfPopup{shelfMenuPanel}}
+            .navigationDestination(isPresented:Binding(get:{shelfMenuDestination != nil},set:{if !$0{shelfMenuDestination=nil}})){
+                if shelfMenuDestination=="jobs"{jobList.readerThemedNavigation()}
+                else if shelfMenuDestination=="history"{historyList.readerThemedNavigation()}
+                else{DiagnosticsView().readerThemedNavigation()}
+            }
             .navigationDestination(isPresented:Binding(get:{openingBook != nil},set:{if !$0{openingBook=nil}})){if let openingBook{destination(openingBook)}}
             .toolbar{
                 ToolbarItem(placement:.topBarLeading){shelfHeaderTabs}
@@ -338,7 +347,7 @@ import UniformTypeIdentifiers
                 }.navigationTitle("自动更新")}
             }
             .onAppear{Task{await reload();startAutoRefresh()}}
-            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel()}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel();shelfPopup=false}
             .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
             .onChange(of:scenePhase){_,phase in
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
@@ -414,7 +423,7 @@ import UniformTypeIdentifiers
         }.frame(height:44).frame(maxWidth:230,alignment:.leading)
     }
     private func groupTab(_ name:String,value:String?)->some View{
-        Button{systemGroup=nil;group=value}label:{
+        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){systemGroup=nil;group=value}}label:{
             VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:systemGroup==nil && group==value ? .medium:.regular));Rectangle().fill(systemGroup==nil && group==value ? chrome.accent:.clear).frame(height:2)}
                 .foregroundStyle(chrome.headerInk.opacity(systemGroup==nil && group==value ? 1:0.72)).fixedSize(horizontal:true,vertical:false).padding(.top,8)
         }.buttonStyle(.plain)
@@ -448,7 +457,7 @@ import UniformTypeIdentifiers
         if !show && systemGroup==value{systemGroup=nil;group=nil}
     }
     private func systemTab(_ value:ShelfSystemGroup)->some View{
-        Button{group=nil;systemGroup=value}label:{VStack(spacing:7){Text(groupTitle(value.rawValue,key:value.key)).font(.system(size:16*chrome.fontScale));Rectangle().fill(systemGroup==value ? chrome.accent:.clear).frame(height:2)}.foregroundStyle(chrome.headerInk.opacity(systemGroup==value ? 1:0.72)).fixedSize(horizontal:true,vertical:false).padding(.top,8)}.buttonStyle(.plain)
+        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){group=nil;systemGroup=value}}label:{VStack(spacing:7){Text(groupTitle(value.rawValue,key:value.key)).font(.system(size:16*chrome.fontScale));Rectangle().fill(systemGroup==value ? chrome.accent:.clear).frame(height:2)}.foregroundStyle(chrome.headerInk.opacity(systemGroup==value ? 1:0.72)).fixedSize(horizontal:true,vertical:false).padding(.top,8)}.buttonStyle(.plain)
     }
     private var groupNames:[String]{
         let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
@@ -663,21 +672,24 @@ import UniformTypeIdentifiers
         }.navigationTitle("下载任务")
     }
     private var shelfMenu:some View{
-        Menu{
-            Button("更新目录"){batchRefresh=true}.disabled(refreshSelection.isEmpty)
-            Button("本地书籍"){localChoice=true}
-            Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
-            NavigationLink("缓存/导出"){jobList}
-            Button("分组管理"){groupSheet=true}
-            Button("导入原版分组"){androidGroupImport=true}
-            Button("书架布局"){layoutSheet=true}
-            Button("手动调整书籍顺序"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
-            Button("导出书架"){do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}
-            Button("导入书架"){shelfImport=true}
-            NavigationLink("阅读历史"){historyList}
-            Button("自动更新设置"){autoRefreshSettings=true}
-            NavigationLink("日志"){DiagnosticsView()}
-        }label:{ReaderHeaderIcon(name:"ellipsis").accessibilityLabel("更多")}.tint(chrome.headerInk)
+        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){shelfPopup.toggle()}}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90)).accessibilityLabel("更多")}.tint(chrome.headerInk)
+    }
+    private var shelfMenuPanel:some View{
+        ReaderOriginalPopup(count:13,close:{shelfPopup=false}){
+            Button{shelfPopup=false;batchRefresh=true}label:{ReaderPopupRow(title:"更新目录")}.buttonStyle(.plain).disabled(refreshSelection.isEmpty)
+            Button{shelfPopup=false;localChoice=true}label:{ReaderPopupRow(title:"本地书籍")}.buttonStyle(.plain)
+            Button{shelfPopup=false;selecting.toggle();selection.removeAll()}label:{ReaderPopupRow(title:selecting ? "退出管理":"书架管理")}.buttonStyle(.plain)
+            Button{shelfPopup=false;shelfMenuDestination="jobs"}label:{ReaderPopupRow(title:"缓存/导出")}.buttonStyle(.plain)
+            Button{shelfPopup=false;groupSheet=true}label:{ReaderPopupRow(title:"分组管理")}.buttonStyle(.plain)
+            Button{shelfPopup=false;androidGroupImport=true}label:{ReaderPopupRow(title:"导入原版分组")}.buttonStyle(.plain)
+            Button{shelfPopup=false;layoutSheet=true}label:{ReaderPopupRow(title:"书架布局")}.buttonStyle(.plain)
+            Button{shelfPopup=false;openManualOrder()}label:{ReaderPopupRow(title:"手动调整书籍顺序")}.buttonStyle(.plain).disabled(books.count<2 || books.count>4096)
+            Button{shelfPopup=false;do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}label:{ReaderPopupRow(title:"导出书架")}.buttonStyle(.plain)
+            Button{shelfPopup=false;shelfImport=true}label:{ReaderPopupRow(title:"导入书架")}.buttonStyle(.plain)
+            Button{shelfPopup=false;shelfMenuDestination="history"}label:{ReaderPopupRow(title:"阅读历史")}.buttonStyle(.plain)
+            Button{shelfPopup=false;autoRefreshSettings=true}label:{ReaderPopupRow(title:"自动更新设置")}.buttonStyle(.plain)
+            Button{shelfPopup=false;shelfMenuDestination="log"}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
+        }
     }
     private func openManualOrder(){
         guard books.count>=2,books.count<=4096 else{return}
