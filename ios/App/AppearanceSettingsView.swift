@@ -3,10 +3,13 @@ import TypographyCore
 import DiagnosticsCore
 import ContentCore
 import UIKit
+import PhotosUI
+import ImageIO
 
 struct AppearanceSettingsView:View{
     @Binding var appearance:AppAppearance
     @Binding var accent:AppAccent
+    @Environment(\.readerChrome) private var chrome
     @AppStorage("reader.preferences.v1") private var data=Data()
     @State private var preferences=ReadingPreferences()
     @State private var reading=false
@@ -22,38 +25,147 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.ccssne.night.background") private var nightBackground="212121"
     @AppStorage("reader.ccssne.night.bottom") private var nightBottom="303030"
     @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
+    @AppStorage("reader.ccssne.ui.fontScale") private var fontScale=1.0
+    @AppStorage("reader.ccssne.ui.navShadow") private var navShadow=12.0
+    @AppStorage("reader.ccssne.ui.immersiveNavigation") private var themedBottom=true
+    @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
+    @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
+    @AppStorage("reader.ccssne.ui.defaultCover") private var defaultCover=Data()
+    @AppStorage("reader.ccssne.customAppThemes") private var savedThemes=Data()
+    @State private var naming=false
+    @State private var saveNight=false
+    @State private var themeName=""
+    @State private var message:String?
+    private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom)}
+    private var currentNight:OriginalAppTheme{.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom)}
     var body:some View{
-        Form{
-            Section{
-                Picker("主题模式",selection:$appearance){Text("跟随系统").tag(AppAppearance.system);Text("日间").tag(AppAppearance.light);Text("夜间").tag(AppAppearance.dark)}
-                Toggle("使用原版日夜配色",isOn:$originalColors)
-                Button("主题列表"){themeList=true}
-                Button("阅读界面"){preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}
-            }
-            Section("日间"){
-                color("主色",$dayPrimary);color("强调色",$dayAccent);color("背景色",$dayBackground);color("导航栏颜色",$dayBottom)
-                Button("恢复默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE"}
-            }
-            Section("夜间"){
-                color("主色",$nightPrimary);color("强调色",$nightAccent);color("背景色",$nightBackground);color("导航栏颜色",$nightBottom)
-                Button("恢复默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030"}
-            }
-        }.navigationTitle("主题设置")
-        .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:.init(name:"日间",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom),currentNight:.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom),apply:applyTheme)}
+        ScrollView{
+            VStack(alignment:.leading,spacing:0){
+                settingsBlock{
+                    Toggle(isOn:$originalColors){ReaderSettingsLabel(title:"使用原版日夜配色",subtitle:"主色调、强调色、背景及底栏")}
+                    Divider()
+                    Toggle(isOn:$themedBottom){ReaderSettingsLabel(title:"底部操作栏使用主题色",subtitle:"iOS 底栏背景与系统安全区")}
+                    Divider()
+                    VStack(alignment:.leading,spacing:4){
+                        ReaderSettingsLabel(title:"导航栏阴影",subtitle:"当前阴影大小：\(Int(navShadow))")
+                        Slider(value:$navShadow,in:0...24,step:1).accessibilityLabel("导航栏阴影")
+                    }
+                    Divider()
+                    VStack(alignment:.leading,spacing:4){
+                        ReaderSettingsLabel(title:"字体大小",subtitle:"当前界面字体大小：\(fontScale.formatted(.number.precision(.fractionLength(2))))")
+                        Slider(value:$fontScale,in:0.85...1.30,step:0.05).accessibilityLabel("界面字体大小")
+                    }
+                    Divider()
+                    ReaderThemeImageRow(title:"封面设置",subtitle:"选择默认封面图片，不覆盖已有本地封面",bytes:$defaultCover)
+                    Divider()
+                    Button{themeList=true}label:{ReaderSettingsLabel(title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
+                    Divider()
+                    Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
+                }
+                sectionTitle("白天")
+                settingsBlock{
+                    color("主色调","白天，主色调",$dayPrimary)
+                    color("强调色","白天，强调色",$dayAccent)
+                    color("背景色","白天，背景色",$dayBackground)
+                    color("底部操作栏颜色","白天，底栏色",$dayBottom)
+                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:$dayImage)
+                    Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色以供调用和分享")}.buttonStyle(.plain)
+                    Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data()}
+                }
+                sectionTitle("夜间")
+                settingsBlock{
+                    color("主色调","夜间，主色调",$nightPrimary)
+                    color("强调色","夜间，强调色",$nightAccent)
+                    color("背景色","夜间，背景色",$nightBackground)
+                    color("底部操作栏颜色","夜间，底栏色",$nightBottom)
+                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:$nightImage)
+                    Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色以供调用和分享")}.buttonStyle(.plain)
+                    Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data()}
+                }
+                sectionTitle("iOS 平台")
+                settingsBlock{
+                    ReaderSettingsLabel(title:"应用图标与启动界面",subtitle:"当前使用内置阅读图标。iOS 的备用图标和启动屏需随应用构建；暂不支持动态更换。")
+                    ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
+                    Text("背景和默认封面图片仅保存在本机；主题 JSON 目前保存四项颜色，不包含图片。").font(.footnote).foregroundStyle(.secondary)
+                }
+            }.padding(.bottom,20)
+        }.background{ReaderPageBackground()}.navigationTitle("主题设置").navigationBarTitleDisplayMode(.inline)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+            Button("跟随系统"){appearance = .system}
+            Button("白天"){appearance = .light}
+            Button("夜间"){appearance = .dark}
+        }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
+        .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme)}
         .sheet(isPresented:$reading){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
+        .alert("保存主题",isPresented:$naming){TextField("主题名称",text:$themeName);Button("保存"){saveTheme()};Button("取消",role:.cancel){}}
+        .alert("主题设置",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
         .onChange(of:cleanup){_,value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}}
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
+    }
+    private func settingsBlock<Content:View>(@ViewBuilder content:()->Content)->some View{
+        VStack(alignment:.leading,spacing:12,content:content).padding(.horizontal,16).padding(.vertical,12)
+            .frame(maxWidth:.infinity,alignment:.leading)
+    }
+    private func sectionTitle(_ title:String)->some View{
+        Text(title).font(.system(size:15*chrome.fontScale,weight:.medium)).foregroundStyle(chrome.accent)
+            .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12)
+            .background(Color.primary.opacity(0.035))
+    }
+    private func beginSave(night:Bool){saveNight=night;themeName="";naming=true}
+    private func saveTheme(){
+        do{
+            let value=saveNight ? currentNight:currentDay
+            let theme=try OriginalAppThemeExchange.validate(.init(name:themeName,night:saveNight,primary:value.primary,accent:value.accent,background:value.background,bottom:value.bottom))
+            let old=savedThemes.isEmpty ? []:try OriginalAppThemeExchange.decode(savedThemes)
+            savedThemes=try OriginalAppThemeExchange.encode(old.filter{$0.id != theme.id}+[theme])
+            message="主题配色已保存"
+        }catch{message=error.localizedDescription}
     }
     private func applyTheme(_ theme:OriginalAppTheme){
         originalColors=true
         if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;appearance = .dark}
         else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;appearance = .light}
     }
-    private func color(_ title:String,_ hex:Binding<String>)->some View{
-        ColorPicker(title,selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
+    private func color(_ title:String,_ subtitle:String,_ hex:Binding<String>)->some View{
+        ColorPicker(selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
             let c=UIColor(value);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
             if c.getRed(&r,green:&g,blue:&b,alpha:&a){hex.wrappedValue=String(format:"%02X%02X%02X",Int(r*255),Int(g*255),Int(b*255))}
-        }),supportsOpacity:false)
+        }),supportsOpacity:false){ReaderSettingsLabel(title:title,subtitle:subtitle)}
+    }
+}
+
+// Local-only bounded photo selection. Store a downsampled JPEG, never original
+// metadata or a network URL. Preview and removal work without a new build.
+private struct ReaderThemeImageRow:View{
+    let title:String
+    let subtitle:String
+    @Binding var bytes:Data
+    @State private var item:PhotosPickerItem?
+    @State private var message:String?
+    var body:some View{
+        HStack(spacing:12){
+            PhotosPicker(selection:$item,matching:.images){ReaderSettingsLabel(title:title,subtitle:subtitle)}
+                .buttonStyle(.plain)
+            if let image=UIImage(data:bytes),!bytes.isEmpty{
+                Image(uiImage:image).resizable().scaledToFill().frame(width:44,height:54).clipped()
+                Button("清除"){bytes=Data();item=nil}.font(.subheadline)
+            }else{Image(systemName:"photo").foregroundStyle(.secondary)}
+        }
+        .task(id:item){
+            guard let item else{return}
+            do{
+                guard let raw=try await item.loadTransferable(type:Data.self),raw.count<=16*1024*1024,
+                      let source=CGImageSourceCreateWithData(raw as CFData,nil),
+                      let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                      let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+                      w>0,h>0,w<=12000,h<=12000,Double(w)*Double(h)<=48_000_000,
+                      let thumbnail=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1000] as CFDictionary),
+                      let jpeg=UIImage(cgImage:thumbnail).jpegData(compressionQuality:0.65),jpeg.count<=512*1024 else{throw CocoaError(.fileReadCorruptFile)}
+                try Task.checkCancellation()
+                bytes=jpeg
+            }catch is CancellationError{}catch{message="无法读取图片或图片超过大小限制"}
+        }
+        .alert("选择图片",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
     }
 }
 struct CompatibilityView:View{

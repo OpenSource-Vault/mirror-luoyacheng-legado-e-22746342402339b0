@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
+import UIKit
 import BookSearchCore
 import SigmaCore
 
@@ -88,7 +89,6 @@ struct OriginalTOCLabel:View{
 
 
 // Shared original-style chrome. Theme colors remain separate from reader paper.
-import UIKit
 struct ReaderChrome {
     var background=Color(uiColor:.systemBackground)
     var header=Color(uiColor:.systemBackground)
@@ -97,6 +97,7 @@ struct ReaderChrome {
     var fontScale:Double=1
     var shadow:Double=0
     var image:Data=Data()
+    var defaultCover:Data=Data()
     var darkHeader=false
 }
 private struct ReaderChromeKey:EnvironmentKey{static let defaultValue=ReaderChrome()}
@@ -114,7 +115,9 @@ struct ReaderPageBackground:View{
                     chrome.background.opacity(0.78)
                 }
             }
-        }.ignoresSafeArea(edges:.bottom).accessibilityHidden(true)
+        }.ignoresSafeArea(edges:.bottom)
+        .overlay(alignment:.top){if chrome.shadow>0{LinearGradient(colors:[.black.opacity(0.13),.clear],startPoint:.top,endPoint:.bottom).frame(height:chrome.shadow).allowsHitTesting(false)}}
+        .accessibilityHidden(true)
     }
 }
 struct ReaderHeaderSearch:View{
@@ -125,7 +128,7 @@ struct ReaderHeaderSearch:View{
         HStack(spacing:6){
             Image(systemName:"magnifyingglass").font(.system(size:16,weight:.medium))
                 .accessibilityHidden(true)
-            TextField("",text:$text,prompt:Text(placeholder).foregroundStyle(chrome.headerInk.opacity(0.92)))
+            TextField("",text:$text,prompt:Text(placeholder).foregroundColor(chrome.headerInk.opacity(0.92)))
                 .textFieldStyle(.plain).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .submitLabel(.search).accessibilityLabel(placeholder)
             if !text.isEmpty{Button{ text="" }label:{Image(systemName:"xmark.circle.fill").font(.system(size:14))}.buttonStyle(.plain).accessibilityLabel("清空搜索")}

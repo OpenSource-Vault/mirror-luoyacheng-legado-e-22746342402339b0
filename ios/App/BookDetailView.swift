@@ -193,6 +193,10 @@ import UniformTypeIdentifiers
     @AppStorage("reader.ccssne.shelf.groups") private var groupData=Data()
     @AppStorage("reader.ccssne.shelf.hiddenGroups") private var hiddenGroupData=Data()
     @State private var groupSortDraft:ShelfSort = .recent
+    @State private var groupError:String?
+    @State private var systemGroup:ShelfSystemGroup?
+    @State private var editingSystemGroup:ShelfSystemGroup?
+    @State private var editingAll=false
     @State private var groupRefreshDraft=true
     @AppStorage("reader.ccssne.shelf.groupOptions") private var groupOptionsData=Data()
     @State private var groupEditor:String?
@@ -215,7 +219,11 @@ import UniformTypeIdentifiers
     @State private var groupChange:ShelfGroupChange = .replace
     @State private var editing:LibraryRecord?
     @State private var jobs:[OfflineJob]=[]
-    private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:groupSettings[groupKey(group)]?.sort ?? sort)}
+    private var visible:[LibraryRecord]{
+        let items=systemGroup.map{selected in books.filter{selected.matches($0)}} ?? books
+        return ShelfQuery.filter(items,keyword:keyword,group:group,sort:groupSettings[activeGroupKey]?.sort ?? sort)
+    }
+    private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
     @State private var error=""
     var body:some View {
         shelfList
@@ -281,13 +289,14 @@ import UniformTypeIdentifiers
                     startAutoRefresh()
                 }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
             }
-            .refreshable{if groupSettings[groupKey(group)]?.refresh != false{await reload()}}
+            .refreshable{if groupSettings[activeGroupKey]?.refresh != false{await reload()}}
     }
     private var shelfList:some View{
         VStack(spacing:0){
             ScrollView(.horizontal,showsIndicators:false){
                 HStack(spacing:20){
                     if !hiddenGroups.contains(groupKey(nil)){groupTab("全部",value:nil)}
+                    ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in systemTab(item)}
                     if !hiddenGroups.contains(groupKey("")){groupTab("未分组",value:"")}
                     ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in groupTab(name,value:name)}
                 }.padding(.horizontal,16)
@@ -337,10 +346,35 @@ import UniformTypeIdentifiers
         }.background{ReaderPageBackground()}
     }
     private func groupTab(_ name:String,value:String?)->some View{
-        Button{group=value}label:{
-            VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:group==value ? .medium:.regular));Rectangle().fill(group==value ? chrome.accent:.clear).frame(height:2)}
+        Button{systemGroup=nil;group=value}label:{
+            VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:systemGroup==nil && group==value ? .medium:.regular));Rectangle().fill(systemGroup==nil && group==value ? chrome.accent:.clear).frame(height:2)}
                 .foregroundStyle(.primary).fixedSize(horizontal:true,vertical:false).padding(.top,10)
         }.buttonStyle(.plain)
+    }
+    private enum ShelfSystemGroup:String,CaseIterable{
+        case local="本地",audio="音频",networkNone="网络未分组",localNone="本地未分组",video="视频",failed="更新失败"
+        var key:String{"system:"+rawValue}
+        func matches(_ book:LibraryRecord)->Bool{
+            let type=book.fields["type"]?.int ?? 0
+            switch self{
+            case .local:return book.isLocalBook
+            case .audio:return book.isAudio
+            case .video:return book.isVideo
+            case .networkNone:return !book.isLocalBook && !book.isAudio && !book.isVideo && book.shelfGroups.isEmpty
+            case .localNone:return book.isLocalBook && book.shelfGroups.isEmpty
+            case .failed:return type & 16 != 0 || book.fields["readerUpdateFailed"] == .bool(true)
+            }
+        }
+    }
+    private func systemGroupVisible(_ value:ShelfSystemGroup)->Bool{!hiddenGroups.contains(value.key) && (value != .localNone || hiddenGroups.contains("show:"+value.key))}
+    private func setSystemGroupVisible(_ value:ShelfSystemGroup,_ show:Bool){
+        var keys=hiddenGroups
+        if show{keys.remove(value.key);keys.insert("show:"+value.key)}else{keys.insert(value.key);keys.remove("show:"+value.key)}
+        hiddenGroupData=(try? JSONEncoder().encode(keys.sorted())) ?? Data()
+        if !show && systemGroup==value{systemGroup=nil;group=nil}
+    }
+    private func systemTab(_ value:ShelfSystemGroup)->some View{
+        Button{group=nil;systemGroup=value}label:{VStack(spacing:7){Text(value.rawValue).font(.system(size:16*chrome.fontScale));Rectangle().fill(systemGroup==value ? chrome.accent:.clear).frame(height:2)}.foregroundStyle(.primary).fixedSize(horizontal:true,vertical:false).padding(.top,10)}.buttonStyle(.plain)
     }
     private var groupNames:[String]{
         let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
@@ -358,10 +392,10 @@ import UniformTypeIdentifiers
         if show{keys.remove(key)}else{keys.insert(key)}
         // Always keep the All tab available as a safe navigation fallback.
         keys.remove("all");hiddenGroupData=(try? JSONEncoder().encode(keys.sorted())) ?? Data()
-        if !show && group==value{group=nil}
+        if !show && systemGroup==nil && group==value{group=nil}
     }
     private func editGroup(_ value:String?){
-        groupEditor=value;groupName=value ?? "";let options=groupSettings[groupKey(value)]
+        editingSystemGroup=nil;editingAll=false;groupError=nil;groupEditor=value;groupName=value ?? "";let options=groupSettings[groupKey(value)]
         groupSortDraft=options?.sort ?? sort;groupRefreshDraft=options?.refresh ?? true;groupEditing=true
     }
     private var groupManager:some View{
@@ -371,6 +405,7 @@ import UniformTypeIdentifiers
             ScrollView{
                 VStack(spacing:0){
                     groupManagerRow("全部",value:nil,builtin:true)
+                    ForEach(ShelfSystemGroup.allCases,id:\.self){item in systemGroupRow(item)}
                     groupManagerRow("未分组",value:"",builtin:true)
                     ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
                 }
@@ -379,17 +414,22 @@ import UniformTypeIdentifiers
         }.background(chrome.background).presentationDetents([.large]).presentationDragIndicator(.hidden)
         .sheet(isPresented:$groupEditing){
             VStack(alignment:.leading,spacing:16){
-                Text(groupEditor==nil ? "添加分组":"编辑分组").font(.system(size:21,weight:.medium)).foregroundStyle(chrome.headerInk).frame(maxWidth:.infinity,alignment:.leading).padding(16).background(chrome.header)
-                TextField("分组名称",text:$groupName).textFieldStyle(.roundedBorder).disabled(groupEditor=="")
+                Text(groupEditor==nil && editingSystemGroup==nil && !editingAll ? "添加分组":"编辑分组").font(.system(size:21,weight:.medium)).foregroundStyle(chrome.headerInk).frame(maxWidth:.infinity,alignment:.leading).padding(16).background(chrome.header)
+                TextField("分组名称",text:$groupName).textFieldStyle(.roundedBorder).disabled(groupEditor=="" || editingSystemGroup != nil || editingAll)
                     .padding(.horizontal,16)
                 Picker("排序",selection:$groupSortDraft){Text("默认 / 最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}.padding(.horizontal,16)
                 Toggle("允许下拉刷新",isOn:$groupRefreshDraft).padding(.horizontal,16)
+                if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(.horizontal,16)}
                 Spacer(minLength:8)
                 HStack{Spacer();Button("取消"){groupEditing=false};Button("确认"){
                     let old=groupEditor,new=groupName.trimmingCharacters(in:.whitespacesAndNewlines)
-                    if old==""{saveGroupOptions("",sort:groupSortDraft,refresh:groupRefreshDraft)}
-                    else{guard !new.isEmpty else{return};renameGroup(old,to:new);saveGroupOptions(new,sort:groupSortDraft,refresh:groupRefreshDraft)}
-                    groupEditing=false
+                    if let editingSystemGroup{saveGroupOptions(key:editingSystemGroup.key,sort:groupSortDraft,refresh:groupRefreshDraft);groupEditing=false}
+                    else if editingAll || old==""{saveGroupOptions(key:groupKey(old),sort:groupSortDraft,refresh:groupRefreshDraft);groupEditing=false}
+                    else{
+                        guard !new.isEmpty,new.utf8.count<=256,!new.contains(","),!new.contains("，"),new==old || !groupNames.contains(new) else{groupError="分组名称无效或已存在";return}
+                        let nextSort=groupSortDraft,nextRefresh=groupRefreshDraft
+                        renameGroup(old,to:new){saveGroupOptions(key:groupKey(new),sort:nextSort,refresh:nextRefresh);groupEditing=false}
+                    }
                 }}.padding(16)
             }.background(chrome.background).presentationDetents([.medium])
         }
@@ -397,18 +437,25 @@ import UniformTypeIdentifiers
     private func groupManagerRow(_ title:String,value:String?,builtin:Bool)->some View{
         VStack(spacing:0){
             HStack(spacing:12){Text(title).font(.system(size:16*chrome.fontScale));Spacer(minLength:0)
-                if value != nil{Button("编辑"){editGroup(value)}.buttonStyle(.plain).foregroundStyle(.secondary)}
+                Button("编辑"){if value==nil{editGroup(nil);editingAll=true;groupName="全部"}else{editGroup(value)}}.buttonStyle(.plain).foregroundStyle(.secondary)
                 if !builtin,let value{Menu{Button("删除",role:.destructive){renameGroup(value,to:nil)}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}}
                 Toggle("显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).labelsHidden().disabled(value==nil)
             }.padding(.horizontal,16).frame(minHeight:62)
             Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)
         }
     }
-    private func saveGroupOptions(_ value:String?,sort:ShelfSort,refresh:Bool){
-        var options=groupSettings;options[groupKey(value)]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh);groupOptionsData=(try? JSONEncoder().encode(options)) ?? Data()
+    private func systemGroupRow(_ item:ShelfSystemGroup)->some View{
+        VStack(spacing:0){HStack(spacing:12){Text(item.rawValue).font(.system(size:16*chrome.fontScale));Spacer(minLength:0);Button("编辑"){
+            editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort ?? sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true
+        }.buttonStyle(.plain).foregroundStyle(.secondary)
+        Toggle("显示 "+item.rawValue,isOn:Binding(get:{systemGroupVisible(item)},set:{setSystemGroupVisible(item,$0)})).labelsHidden()}.padding(.horizontal,16).frame(minHeight:62)
+        Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)}
+    }
+    private func saveGroupOptions(key:String,sort:ShelfSort,refresh:Bool){
+        var options=groupSettings;options[key]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh);groupOptionsData=(try? JSONEncoder().encode(options)) ?? Data()
     }
     private func saveGroups(_ names:[String]){groupData=(try? JSONEncoder().encode(names)) ?? Data()}
-    private func renameGroup(_ old:String?,to raw:String?){
+    private func renameGroup(_ old:String?,to raw:String?,onSuccess:@escaping @MainActor ()->Void = {}){
         let name=raw?.trimmingCharacters(in:.whitespacesAndNewlines)
         if let name, name.isEmpty || name.utf8.count>256 || name.contains(",") || name.contains("，"){error="分组名称无效";return}
         if let name,name != old,groupNames.contains(name){error="分组已存在";return}
@@ -417,8 +464,14 @@ import UniformTypeIdentifiers
                 let names=groupNames
                 if let old{try await repository.renameShelfGroup(old,to:name)}
                 saveGroups(old.map{previous in names.flatMap{$0==previous ? (name.map{[$0]} ?? []):[$0]}} ?? (names+(name.map{[$0]} ?? [])))
-                if group==old{group=name};await reload()
-            }catch{self.error=error.localizedDescription}
+                if let old,old != name{
+                    var hidden=hiddenGroups,options=groupSettings
+                    let wasHidden=hidden.remove(groupKey(old)) != nil,previous=options.removeValue(forKey:groupKey(old))
+                    if let name{if wasHidden{hidden.insert(groupKey(name))};if let previous{options[groupKey(name)]=previous}}
+                    hiddenGroupData=(try? JSONEncoder().encode(hidden.sorted())) ?? Data();groupOptionsData=(try? JSONEncoder().encode(options)) ?? Data()
+                }
+                if systemGroup==nil,group==old{group=name};await reload();onSuccess()
+            }catch{self.error=error.localizedDescription;groupError=error.localizedDescription}
         }
     }
     private func setSelectedUpdate(_ enabled:Bool){let ids=selection;Task{@MainActor in do{try await repository.setShelfCanUpdate(ids:ids,enabled:enabled);await reload()}catch{self.error=error.localizedDescription}}}
@@ -705,14 +758,16 @@ import UniformTypeIdentifiers
 }
 
 private struct OriginalBookCover:View{
+    @Environment(\.readerChrome) private var chrome
     let book:LibraryRecord
     let repository:SourceRepository
     var body:some View{
         ZStack{
             RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12))
             if let asset=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:asset,repository:repository)}
+            else if !chrome.defaultCover.isEmpty,let image=UIImage(data:chrome.defaultCover){Image(uiImage:image).resizable().scaledToFill()}
             else{VStack(spacing:5){Image(systemName:"book.closed").font(.title2);Text(book.title).font(.caption2).lineLimit(3).multilineTextAlignment(.center)}.foregroundStyle(.secondary).padding(6)}
-        }.clipped()
+        }.clipShape(RoundedRectangle(cornerRadius:3))
     }
 }
 
