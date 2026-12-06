@@ -19,7 +19,7 @@ import BookSearchCore
     @State private var confirm=false
     @State private var status=""
     private var eligible:[LibraryRecord]{books.filter{book in
-        !book.isLocalBook && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}
+        !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}
     }}
     var body:some View{
         NavigationStack{
@@ -48,17 +48,19 @@ import BookSearchCore
             var success=0,failed=0
             for book in selected{
                 if Task.isCancelled{status="已停止 · 成功 \(success) · 失败 \(failed)";return}
+                var attempted:LibraryRecord?,attemptedSource:SourceDocument?
                 do{
                     guard let current=try await repository.libraryBook(id:book.id),let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==current.origin}),
                           let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
                     let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,purpose:.detail)
                     let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,authorization:lease))
+                    attempted=current;attemptedSource=source
                     let detail=try await plan.load(using:transport)
                     try Task.checkCancellation()
                     try await repository.refreshAuthorizedBook(expected:current,refreshed:detail.book,chapters:detail.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                     success+=1;results.append("\(book.title) · \(detail.chapters.count) 章")
                 }catch is CancellationError{status="已停止 · 成功 \(success) · 失败 \(failed)";return}
-                catch{failed+=1;results.append("\(book.title) · 更新失败，保留旧目录")}
+                catch{failed+=1;if !Task.isCancelled,let attempted,let attemptedSource{try? await repository.markShelfRefreshFailure(expected:attempted,source:attemptedSource)};results.append("\(book.title) · 更新失败，保留旧目录")}
             }
             status="已完成 · 成功 \(success) · 失败 \(failed)"
         }
