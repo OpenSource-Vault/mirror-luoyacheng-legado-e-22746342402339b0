@@ -479,6 +479,21 @@ final class StageBTests:XCTestCase{
         let reversed=try await detail(source(reverse:true)).load(using:fixture)
         XCTAssertEqual(reversed.chapters.map(\.title),["三","二","一"])
     }
+    func testLinklessVolumePreservesOriginalHeading()async throws{
+        let original=try source()
+        var fields=original.fields
+        fields["ruleToc"] = .object(["chapterList":.string("$.chapters[*]"),"chapterName":.string("$.name"),"chapterUrl":.string("$.url"),"isVolume":.string("$.volume"),"updateTime":.string("$.tag")])
+        let plan=try detail(SourceDocument(kind:.book,fields:fields))
+        let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"第一卷","volume":true,"tag":"卷简介"},{"name":"第一章","url":"/1"}]}"#])
+        let result=try await plan.load(using:fixture)
+        XCTAssertEqual(result.chapters.map(\.title),["第一卷","第一章"])
+        XCTAssertEqual(result.chapters.first?.requestURL,"第一卷0")
+        XCTAssertEqual(result.chapters.first?.volumeHeadingText,"卷简介")
+        XCTAssertEqual(result.chapters.last?.index,1)
+        XCTAssertFalse(result.chapters.last?.isLocalVolumeHeading ?? true)
+        let response=try await fixture.fetchPage(plan.tocRequest(result.book),source:plan.source,permission:plan.permission)
+        XCTAssertEqual(try plan.parseTOC(response,book:result.book),result.chapters)
+    }
     func testTOCCycleAndCrossOrigin()async throws{
         let plan=try detail(source())
         for next in ["/toc","https://other.test/toc"]{

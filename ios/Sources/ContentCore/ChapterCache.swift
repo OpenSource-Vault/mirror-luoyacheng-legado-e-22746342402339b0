@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import NetworkCore
 
 public enum ChapterCacheError:Error {case invalidKey,limit}
 /// Disposable app-private cache. Atomic writes, bounded LRU, no permanent downloads.
@@ -35,6 +36,14 @@ public actor ChapterCache {
         try fm.createDirectory(at:folder,withIntermediateDirectories:true)
         try data.write(to:file,options:.atomic)
         try prune()
+    }
+    /// Commit inside the cache actor, with the same lease lock used for SQLite.
+    /// Offline fixtures keep the existing write API; real transport requires a lease.
+    public func writeAuthorized(_ content:ChapterContent,key:String,lease:SourceAuthorizationLease)throws{
+        try lease.withAuthorizedCommit(capability:.page){
+            try Task.checkCancellation()
+            try write(content,key:key)
+        }
     }
     private func prune()throws{
         let fm=FileManager.default

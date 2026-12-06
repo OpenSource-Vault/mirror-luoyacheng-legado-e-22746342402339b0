@@ -28,6 +28,19 @@ public struct ChapterRecord: Codable, Equatable, Sendable {
         return requestURL
     }
     public var title: String { fields["title"]?.string ?? "" }
+    /// A first-level volume without a link is an inert heading, not a URL.
+    /// Match Android WebBook's title+index placeholder and retain the tag.
+    public var isLocalVolumeHeading:Bool {
+        fields["isVolume"] == .bool(true) &&
+        fields["readerVolumeHeading"] == .bool(true)
+    }
+    public var volumeHeadingText:String? {
+        guard isLocalVolumeHeading else{return nil}
+        let tag=fields["tag"]?.string ?? ""
+        // The reader needs a nonempty display page even when Android's
+        // volume body is empty; display the heading rather than fetch a URL.
+        return tag.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? title:tag
+    }
     public var index: Int { fields["index"]?.int ?? 0 }
     public init(fields: [String: JSONValue]) { self.fields = fields }
     public init(from decoder: Decoder) throws { fields = try decoder.singleValueContainer().decode([String: JSONValue].self) }

@@ -164,6 +164,20 @@ public struct BookDetailPlan:Sendable {
         guard book.id==hit.bookURL.absoluteString,let raw=book.tocURL,let url=URL(string:raw) else{throw SearchFailure.invalidResponse}
         return try RuleRequestAddress.request(url:url,rule:book.fields["readerTOCRequestRule"]?.string,source:source,permission:permission)
     }
+    private func chapterFields(book:LibraryRecord,title:String,raw:String?,volume:JSONValue,index:Int,base:URL)->[String:JSONValue]?{
+        var fields:[String:JSONValue]=["bookUrl":.string(book.id),"title":.string(title),"index":.integer(Int64(index)),"isVolume":volume]
+        if let raw{
+            guard let address=try? RuleRequestAddress.resolve(raw,base:base,source:source,permission:permission) else{return nil}
+            fields["url"] = .string(address.url.absoluteString)
+            if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+        }else if volume == .bool(true){
+            // Android BookChapterList generates title+index for a linkless volume.
+            // Mark it explicitly so iOS never treats the placeholder as a request.
+            fields["url"] = .string(title+String(index))
+            fields["readerVolumeHeading"] = .bool(true)
+        }else{return nil}
+        return fields
+    }
     public func parseTOC(_ response:SourceResponse,book:LibraryRecord)throws->[ChapterRecord] {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         let input=try text(response),engine=ScriptDOMArena()
@@ -180,13 +194,13 @@ public struct BookDetailPlan:Sendable {
                 guard let rule=toc[key] else{return ""}
                 return try engine.readStrings(rule,in:item,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             }
-            let title=try field("chapterName")
-            guard !title.isEmpty,let raw=try engine.readStrings(toc["chapterUrl"]!,in:item,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
-                  let address=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
+            let title=String(try field("chapterName").prefix(1024))
+            guard !title.isEmpty else{continue}
+            let raw=try engine.readStrings(toc["chapterUrl"]!,in:item,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})
             func flag(_ key:String)throws->JSONValue { .bool(["true","1"].contains(try field(key).lowercased())) }
-            var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
-                "index":.integer(Int64(output.count)),"isVolume":try flag("isVolume"),"isVip":try flag("isVip"),"isPay":try flag("isPay")]
-            if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            let volume=try flag("isVolume")
+            guard var fields=chapterFields(book:book,title:title,raw:raw,volume:volume,index:output.count,base:response.url) else{continue}
+            fields["isVip"]=try flag("isVip");fields["isPay"]=try flag("isPay")
             if toc["updateTime"] != nil{fields["tag"] = .string(try field("updateTime"))}
             fields["baseUrl"] = .string(response.url.absoluteString)
             output.append(ChapterRecord(fields:fields))
@@ -210,13 +224,13 @@ public struct BookDetailPlan:Sendable {
                 guard let rule=toc[key] else{return ""}
                 return try await engine.strings(rule,in:item,baseURL:response.url,page:page,book:book.fields).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             }
-            let title=try await field("chapterName")
-            guard !title.isEmpty,let raw=try await engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,page:page,book:book.fields).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
-                  let address=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
+            let title=String(try await field("chapterName").prefix(1024))
+            guard !title.isEmpty else{continue}
+            let raw=try await engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,page:page,book:book.fields).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty})
             func flag(_ key:String)async throws->JSONValue { .bool(["true","1"].contains(try await field(key).lowercased())) }
-            var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
-                "index":.integer(Int64(output.count)),"isVolume":try await flag("isVolume"),"isVip":try await flag("isVip"),"isPay":try await flag("isPay")]
-            if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            let volume=try await flag("isVolume")
+            guard var fields=chapterFields(book:book,title:title,raw:raw,volume:volume,index:output.count,base:response.url) else{continue}
+            fields["isVip"]=try await flag("isVip");fields["isPay"]=try await flag("isPay")
             if toc["updateTime"] != nil{fields["tag"] = .string(try await field("updateTime"))}
             fields["baseUrl"] = .string(response.url.absoluteString)
             output.append(ChapterRecord(fields:fields))

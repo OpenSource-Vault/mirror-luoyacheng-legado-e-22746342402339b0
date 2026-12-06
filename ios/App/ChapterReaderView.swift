@@ -286,7 +286,8 @@ import LocalBookCore
                     let next=chapters[position+1]
                     do{
                         let saved:Bool
-                        if book.isLocalBook{saved=try await repository.localChapterText(bookID:book.id,url:next.url) != nil}
+                        if next.isLocalVolumeHeading{saved=true}
+                        else if book.isLocalBook{saved=try await repository.localChapterText(bookID:book.id,url:next.url) != nil}
                         else if grantedNetwork,source != nil,next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true),next.fields["isVolume"] != .bool(true){saved=true}
                         else{saved=try await repository.offlineChapter(bookID:book.id,url:next.url) != nil}
                         guard saved,autoReading,!Task.isCancelled,work==nil else{autoReading=false;return}
@@ -470,6 +471,7 @@ import LocalBookCore
         Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title2);Text(title).font(.caption)}.frame(maxWidth:.infinity)}.buttonStyle(.plain)
     }
     private func authorizeReading(allowScript:Bool){
+        if chapter?.isLocalVolumeHeading==true{if work==nil{readCache()};return}
         guard work==nil,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
         preloadTask?.cancel()
         do{
@@ -492,7 +494,9 @@ import LocalBookCore
             defer{work=nil}
             do{
                 let cached:ChapterContent?
-                if book.isLocalBook {
+                if let chapter,let text=chapter.volumeHeadingText{
+                    cached=ChapterContent(title:chapter.title,text:text)
+                }else if book.isLocalBook {
                     guard let chapter,let text=try await repository.localChapterText(bookID:book.id,url:chapter.url) else{throw SearchFailure.invalidResponse}
                     cached=ChapterContent(title:chapter.title,text:text)
                 }else if let chapter,let saved=try await repository.offlineChapter(bookID:book.id,url:chapter.url){
@@ -517,6 +521,7 @@ import LocalBookCore
         }
     }
     private func loadNetwork(allowScript:Bool=false){
+        if chapter?.isLocalVolumeHeading==true{readCache();return}
         let force=refresh
         work=Task{@MainActor in
             defer{work=nil}

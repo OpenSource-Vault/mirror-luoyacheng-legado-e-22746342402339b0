@@ -39,6 +39,37 @@ final class ContentTests:XCTestCase{
         XCTAssertNotEqual(RuleRequestAddress.fingerprint(one),RuleRequestAddress.fingerprint(two))
         XCTAssertEqual(RuleRequestAddress.fingerprint(one),RuleRequestAddress.fingerprint(one,canonicalURL:URL(string:"https://example.test/read#top")!))
     }
+    func testSameAddressPOSTChapterBoundary()async throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","nextContentUrl":"$.next"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let grant=SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!)),allowPOST:true)
+        func row(_ index:Int,_ body:String)->ChapterRecord{
+            ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/read"),"title":.string("chapter"+String(index)),"index":.integer(Int64(index)),"readerChapterRequestRule":.string("https://example.test/read,{\"method\":\"POST\",\"body\":\""+body+"\"}")])
+        }
+        let chapters=try ChapterIdentity.normalize([row(0,"p=1"),row(1,"p=3")])
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:grant,knownChapters:chapters)
+        func response(_ body:String)throws->SourceResponse{
+            let link="https://example.test/read,{\"method\":\"POST\",\"body\":\""+body+"\"}"
+            return SourceResponse(data:try JSONSerialization.data(withJSONObject:["body":"text","next":link]),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        }
+        let page=try await plan.nextRequestOnline(response("p=2"))
+        XCTAssertEqual(page?.body,Data("p=2".utf8))
+        let nextChapter=try await plan.nextRequestOnline(response("p=3"))
+        XCTAssertNil(nextChapter)
+    }
+    func testRevokedCacheCommitCannotWrite()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let cache=ChapterCache(folder:folder),store=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))
+        let lease=try store.grant(sourceKey:"source",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        try store.revoke(sourceKey:"source")
+        let key=String(repeating:"a",count:64)
+        do{try await cache.writeAuthorized(ChapterContent(title:"title",text:"body"),key:key,lease:lease);XCTFail("revoked cache write")}
+        catch SourceAuthorizationError.denied{}
+        let cached=try await cache.read(key)
+        XCTAssertNil(cached)
+    }
     func testJSON()throws{
         let plan=try plan()
         let response=SourceResponse(data:Data(#"{"body":"第一段\n第二段","title":"新标题"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)

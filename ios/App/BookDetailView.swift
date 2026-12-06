@@ -574,7 +574,9 @@ import UniformTypeIdentifiers
         }
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
-        if chapter.fields["isVolume"] == .bool(true){
+        if chapter.isLocalVolumeHeading,book.isTextBook{
+            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
+        }else if chapter.fields["isVolume"] == .bool(true){
             OriginalTOCLabel(chapter:chapter).foregroundStyle(.secondary)
         }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
