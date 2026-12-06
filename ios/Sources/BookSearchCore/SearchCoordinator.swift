@@ -22,8 +22,16 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         let origin:HTTPSOrigin
         let rate:RatePolicy?
         let client:SourceHTTPClient
+        var active:Int
+        var lastFinished:ContinuousClock.Instant
     }
+    private let clientClock=ContinuousClock()
     private var entries:[String:Entry]=[:]
+    // Keep all active sessions and any rate window that could still be live.
+    // Only retired, anonymous, cookie-free sessions are eligible for eviction.
+    private func canRetire(_ entry:Entry,now:ContinuousClock.Instant)->Bool{
+        entry.active==0 && entry.lastFinished.duration(to:now) >= .milliseconds(entry.rate?.milliseconds ?? 0)
+    }
     private let loginRegistry:LoginRegistry?
     public nonisolated let authorizationStore:SourceAuthorizationStore
     public init(loginRegistry:LoginRegistry?=nil,authorizationStore:SourceAuthorizationStore?=nil){
@@ -75,11 +83,23 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         let rate=RatePolicy(rule:source.fields["concurrentRate"]?.string) ?? RatePolicy(rule:"1/1000")
         if let entry=entries[id],entry.origin==permission.origin,entry.rate==rate { client=entry.client }
         else {
-            // Do not reset a live source rate gate merely because metadata changed.
-            if entries[id] != nil { throw SearchFailure.permission }
+            let now=clientClock.now
+            if let old=entries[id]{
+                guard canRetire(old,now:now) else{throw SearchFailure.permission}
+                entries.removeValue(forKey:id)
+            }
+            if entries.count>=128,
+               let retired=entries.filter({canRetire($0.value,now:now)}).min(by:{$0.value.lastFinished<$1.value.lastFinished})?.key{
+                entries.removeValue(forKey:retired)
+            }
             guard entries.count<128 else { throw SearchFailure.limit }
             client=SourceHTTPClient(rate:rate,cookiesEnabled:false,maxConcurrent:1,maxBytes:24*1024*1024,loginOrigin:permission.origin)
-            entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
+            entries[id]=Entry(origin:permission.origin,rate:rate,client:client,active:0,lastFinished:now)
+        }
+        entries[id]?.active += 1
+        defer{
+            entries[id]?.active -= 1
+            entries[id]?.lastFinished=clientClock.now
         }
         guard permission.allows(request) else{throw SearchFailure.permission}
         let response=try await SourceRequestExecutor.execute(request,context:context,client:client,acceptHTTPError:scriptOnly,responseLimit:limit,additionalCheck:{permission.allows(request)})

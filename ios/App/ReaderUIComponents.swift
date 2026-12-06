@@ -6,6 +6,7 @@ import SigmaCore
 import NetworkCore
 import SourceCore
 import ImageIO
+import StorageCore
 
 struct ReaderPill:View{
     let title:String
@@ -33,6 +34,8 @@ struct ReaderMetric:View{
 struct DiscoveryBookTile:View{
     let hit:SearchHit
     let grid:Bool
+    var image:UIImage?=nil
+    @Environment(\.readerChrome) private var chrome
     var body:some View{
         if grid{
             VStack(alignment:.leading,spacing:8){
@@ -48,14 +51,11 @@ struct DiscoveryBookTile:View{
         }
     }
     private var cover:some View{
-        ZStack{
-            RoundedRectangle(cornerRadius:8).fill(Color.accentColor.opacity(0.1))
-            Image(systemName:"book.closed").font(.title2).foregroundStyle(Color.accentColor)
-        }.accessibilityHidden(true)
+        ReaderResultBookCover(title:hit.name,image:image)
     }
     private var metadata:some View{
         VStack(alignment:.leading,spacing:4){
-            Text(hit.name).font(.headline).lineLimit(grid ? 2:3)
+            Text(hit.name).font(.system(size:16*chrome.fontScale,weight:.medium)).lineLimit(grid ? 2:3)
             if !hit.author.isEmpty{Text(hit.author).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
             if !hit.kind.isEmpty{Text(hit.kind).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
             if !grid,!hit.intro.isEmpty{Text(hit.intro).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)}
@@ -160,9 +160,16 @@ struct ReaderSettingsLabel:View{
 
 // Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
 @MainActor enum ReaderSourceImage {
-    static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport) async throws -> UIImage {
-        guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),let url=URL(string:raw,relativeTo:base)?.absoluteURL,origin.allows(url) else{throw SearchFailure.permission}
-        let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+    static func target(_ raw:String,source:SourceDocument)->(HTTPSOrigin,URL)?{
+        guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
+              let url=URL(string:raw,relativeTo:base)?.absoluteURL,origin.allows(url) else{return nil}
+        return (origin,url)
+    }
+    static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport,authorization:SourceAuthorizationLease?=nil) async throws -> UIImage {
+        guard let (origin,url)=target(raw,source:source) else{throw SearchFailure.permission}
+        let lease:SourceAuthorizationLease
+        if let authorization{lease=authorization}
+        else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)}
         let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:false,allowScript:false,authorization:lease)
         let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission)
         try Task.checkCancellation()
@@ -172,6 +179,105 @@ struct ReaderSettingsLabel:View{
               let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
               w>0,h>0,w<=4096,h<=4096,
               let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
+        guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
         return UIImage(cgImage:thumb)
+    }
+}
+
+
+/// Same fallback for search and discovery; no implicit network side effects.
+struct ReaderResultBookCover:View{
+    let title:String
+    var image:UIImage?=nil
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        GeometryReader{geo in
+            ZStack{
+                RoundedRectangle(cornerRadius:4).fill(Color.accentColor.opacity(0.10))
+                if let cover=image ?? UIImage(data:chrome.defaultCover){
+                    Image(uiImage:cover).resizable().scaledToFill()
+                        .frame(width:geo.size.width,height:geo.size.height).clipped()
+                }else{
+                    VStack(spacing:6){
+                        Image(systemName:"book.closed").font(.caption)
+                        Text(title).font(.caption2).multilineTextAlignment(.center).lineLimit(4)
+                    }.foregroundStyle(.secondary).padding(5)
+                }
+            }.frame(width:geo.size.width,height:geo.size.height)
+                .clipShape(RoundedRectangle(cornerRadius:4))
+        }.accessibilityHidden(true)
+    }
+}
+
+/// Session-only results cache. A tap authorizes a bounded batch; scrolling,
+/// navigation, appearance changes and source edits never start requests.
+@MainActor final class ReaderResultCoverCache:ObservableObject{
+    private struct Key:Hashable{let sourceID:String;let url:URL}
+    private struct Entry{let source:SourceDocument;let image:UIImage}
+    private struct Candidate{let key:Key;let source:SourceDocument;let origin:HTTPSOrigin}
+    @Published private var entries:[Key:Entry]=[:]
+    @Published private(set) var busy=false
+    @Published private(set) var status=""
+    @Published private var attempted=Set<Key>()
+    private var work:Task<Void,Never>?
+    private let capacity=48
+    private let batchLimit=24
+
+    func image(for hit:SearchHit,source:SourceDocument?)->UIImage?{
+        guard let source,source.id==hit.sourceID,let url=hit.coverURL,
+              let entry=entries[Key(sourceID:hit.sourceID,url:url)],entry.source==source else{return nil}
+        return entry.image
+    }
+    private func candidates(_ hits:[SearchHit],sources:[SourceDocument])->[Candidate]{
+        let byID=Dictionary(sources.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
+        var seen=attempted
+        var result:[Candidate]=[]
+        let limit=min(batchLimit,max(0,capacity-entries.count))
+        guard limit>0 else{return []}
+        for hit in hits{
+            guard let source=byID[hit.sourceID],let url=hit.coverURL,
+                  let (origin,target)=ReaderSourceImage.target(url.absoluteString,source:source) else{continue}
+            let key=Key(sourceID:hit.sourceID,url:target)
+            guard seen.insert(key).inserted else{continue}
+            result.append(Candidate(key:key,source:source,origin:origin))
+            if result.count==limit{break}
+        }
+        return result
+    }
+    func canLoad(_ hits:[SearchHit],sources:[SourceDocument])->Bool{
+        !busy && !candidates(hits,sources:sources).isEmpty
+    }
+    func cancel(){work?.cancel()}
+    func reset(){cancel();entries.removeAll();attempted.removeAll();status=""}
+    func load(_ hits:[SearchHit],sources:[SourceDocument],repository:SourceRepository,transport:AnonymousSearchTransport){
+        guard !busy else{return}
+        let selected=candidates(hits,sources:sources)
+        guard !selected.isEmpty else{return}
+        // Grant only in this user-confirmed action, never inside a later
+        // retry or after revocation. All requests are anonymous same-origin.
+        let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
+            guard let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail) else{return nil}
+            return (item,lease)
+        }
+        guard !grants.isEmpty else{status="封面授权失败";return}
+        busy=true;status="正在加载封面"
+        work=Task{@MainActor in
+            defer{busy=false;work=nil}
+            var loaded=0,failed=selected.count-grants.count
+            for (item,lease) in grants{
+                if Task.isCancelled{return}
+                do{
+                    guard try await repository.load().contains(item.source),lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                    let image=try await ReaderSourceImage.load(item.key.url.absoluteString,source:item.source,transport:transport,authorization:lease)
+                    try Task.checkCancellation()
+                    guard try await repository.load().contains(item.source),lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                    try Task.checkCancellation()
+                    entries[item.key]=Entry(source:item.source,image:image);loaded+=1
+                }catch is CancellationError{return}
+                catch{if Task.isCancelled{return};failed+=1}
+                attempted.insert(item.key)
+                status="封面：已加载 \(loaded)，失败 \(failed)"
+            }
+        }
     }
 }

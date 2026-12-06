@@ -131,6 +131,9 @@ import WebLoginCore
     @State private var message=""
     @State private var grid=false
     @State private var settingsExpanded=false
+    @State private var advancedExpanded=false
+    @StateObject private var covers=ReaderResultCoverCache()
+    @State private var coverConfirm=false
     @State private var loadedPage:Int?
     @State private var initialPrompt=false
     var body:some View {
@@ -140,16 +143,19 @@ import WebLoginCore
             if work != nil{HStack{ProgressView();Button("取消"){work?.cancel()}}}
             else if loadedPage != nil,!hits.isEmpty{Button("加载更多"){page=min(100,(loadedPage ?? 1)+1);confirm=true}.disabled((loadedPage ?? 0)>=100)}
             if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
-        }.listStyle(.plain)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("刷新"){page=1;confirm=true}.disabled(work != nil)
             Button(grid ? "列表":"宫格"){grid.toggle()}
             Button("访问设置"){settingsExpanded.toggle()}
-        }label:{Image(systemName:"ellipsis")}}}
+        }label:{ReaderHeaderIcon(name:"ellipsis")}}}
         .onAppear{if !initialPrompt{initialPrompt=true;confirm=true}}
         .confirmationDialog("访问此可信书源分类？",isPresented:$confirm,titleVisibility:.visible){Button(MainSourceEngine.isMain(source) ? "允许 JS 并加载":"加载"){load()}}
-        .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;message="书源已更新，请重新加载"}
-        .onDisappear{work?.cancel()}
+        .confirmationDialog("加载发现结果封面？",isPresented:$coverConfirm,titleVisibility:.visible){
+            Button("加载（最多 24 张）"){covers.load(hits,sources:[source],repository:repository,transport:transport)}
+        }message:{Text("仅匿名访问当前书源的同源 HTTPS 图片，不使用登录 Cookie、脚本或跨域地址。")}
+        .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;covers.reset();message="书源已更新，请重新加载"}
+        .onDisappear{work?.cancel();covers.cancel()}
     }
     private var resultSection:some View{
             Section{
@@ -159,24 +165,32 @@ import WebLoginCore
                     Button{grid.toggle()}label:{Image(systemName:grid ? "list.bullet":"square.grid.2x2")}
                         .buttonStyle(.plain).accessibilityLabel(grid ? "切换列表":"切换网格")
                 }
+                if !hits.isEmpty{
+                    HStack{
+                        Button("加载封面"){coverConfirm=true}.disabled(!covers.canLoad(hits,sources:[source]) || work != nil)
+                        Spacer()
+                        if covers.busy{Button("取消"){covers.cancel()}}
+                        else if !covers.status.isEmpty{Text(covers.status).font(.caption).foregroundStyle(.secondary)}
+                    }.buttonStyle(.borderless)
+                }
                 if hits.isEmpty{
                     Text(loadedPage==nil ? "确认加载后显示书籍":"该页暂无书籍").foregroundStyle(.secondary)
                 }else if grid{
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:130),spacing:12)],alignment:.leading,spacing:12){
                         ForEach(hits){hit in
                             NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository)}label:{
-                                DiscoveryBookTile(hit:hit,grid:true)
+                                DiscoveryBookTile(hit:hit,grid:true,image:covers.image(for:hit,source:source))
                             }.buttonStyle(.plain)
                         }
                     }.padding(.vertical,4)
                 }else{
                     ForEach(hits){hit in
                         NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository)}label:{
-                            DiscoveryBookTile(hit:hit,grid:false)
+                            DiscoveryBookTile(hit:hit,grid:false,image:covers.image(for:hit,source:source))
                         }
                     }
                 }
-            }footer:{Text("卡片使用本地占位图，不自动请求第三方封面。")}
+            }footer:{Text("默认使用本地封面；确认后可分批加载同源图片。")}
     }
     private var requestSection:some View{
         Section{
@@ -189,7 +203,7 @@ import WebLoginCore
                 Spacer()
                 if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
             }.buttonStyle(.borderless)
-            DisclosureGroup("访问授权与高级设置",isExpanded:$settingsExpanded){
+            DisclosureGroup("访问授权与高级设置",isExpanded:$advancedExpanded){
                 Toggle("允许 POST 请求",isOn:$allowPOST)
                 Toggle("允许执行 JS 字段",isOn:$allowFieldScripts)
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(!(allowScript || allowFieldScripts || MainSourceEngine.isMain(source)))
@@ -217,7 +231,7 @@ import WebLoginCore
                     result=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
                 try Task.checkCancellation()
-                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":"加载完成"
+                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":"加载完成"
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
     }
