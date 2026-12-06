@@ -22,7 +22,7 @@ private actor ChainFixture:BookPageTransport {
 }
 final class SourceChainTests:XCTestCase {
     private enum Scenario {case json,post,script,html,pages,listed}
-    private func run(_ scenario:Scenario)async throws{
+    private func run(_ scenario:Scenario,diagnostic:Bool=false)async throws{
         let html=scenario == .html,listed=scenario == .listed,paged=scenario == .pages || listed,script=scenario == .script,post=scenario == .post
         let origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://chain.example.test")!))
         let search=post ? #"/search,{"method":"POST","body":"q={{key}}"}"#:script ? "/search?p={{page+1}}":"/search?q={{key}}"
@@ -98,15 +98,20 @@ final class SourceChainTests:XCTestCase {
         let chapter=try XCTUnwrap(chapters.first)
         let contentPlan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:plan.permission,knownChapters:chapters)
         let cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
-        let loader=ChapterLoader(transport:fixture,cache:cache)
+        let loader=diagnostic ? ChapterLoader(transport:fixture):ChapterLoader(transport:fixture,cache:cache)
         let content=try await loader.load(contentPlan,refresh:true)
         XCTAssertEqual(content.text,listed ? "正文一\n\n正文二\n\n正文三":(paged ? "正文一\n\n正文二":"正文一"))
         let visits=await fixture.requests()
         XCTAssertEqual(visits.map{$0.url.path},listed ? ["/search","/book","/toc","/toc2","/toc3","/read","/read2","/read3"]:(paged ? ["/search","/book","/toc","/toc2","/read","/read2"]:["/search","/book","/toc","/read"]))
-        let cached=try await loader.load(contentPlan)
-        XCTAssertEqual(cached,content)
-        let after=await fixture.requests()
-        XCTAssertEqual(after.count,visits.count)
+        if diagnostic{
+            let cached=try await cache.read(contentPlan.cacheKey)
+            XCTAssertNil(cached)
+        }else{
+            let cached=try await loader.load(contentPlan)
+            XCTAssertEqual(cached,content)
+            let after=await fixture.requests()
+            XCTAssertEqual(after.count,visits.count)
+        }
         try store.revoke(sourceKey:source.id)
         do{_=try await loader.load(contentPlan,refresh:true);XCTFail("revoked network refresh")}
         catch SearchFailure.invalidResponse{}
@@ -118,4 +123,5 @@ final class SourceChainTests:XCTestCase {
     func testHTMLDOMChain()async throws{try await run(.html)}
     func testPaginatedChain()async throws{try await run(.pages)}
     func testExplicitPageListChain()async throws{try await run(.listed)}
+    func testDiagnosticUsesFullChainWithoutCache()async throws{try await run(.listed,diagnostic:true)}
 }

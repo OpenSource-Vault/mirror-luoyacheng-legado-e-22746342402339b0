@@ -232,10 +232,12 @@ public enum PlainChapterText {
 }
 public struct ChapterLoader:Sendable {
     private let transport:any BookPageTransport
-    private let cache:ChapterCache
+    private let cache:ChapterCache?
     public init(transport:any BookPageTransport,cache:ChapterCache){self.transport=transport;self.cache=cache}
+    /// Diagnostic execution shares the full production loader without reading or persisting cache.
+    public init(transport:any BookPageTransport){self.transport=transport;self.cache=nil}
     private func storeResult(_ result:ChapterContent,plan:ChapterContentPlan,request:SourceRequest)async throws{
-        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil{
+        if let cache,!plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil{
             if let lease=plan.permission.authorization{
                 guard plan.permission.allows(request) else{throw SearchFailure.permission}
                 do{try await cache.writeAuthorized(result,key:plan.cacheKey,lease:lease)}
@@ -247,11 +249,11 @@ public struct ChapterLoader:Sendable {
     }
     public func cached(_ plan:ChapterContentPlan)async throws->ChapterContent?{
         guard !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil else{return nil}
-        return try await cache.read(plan.cacheKey)
+        return try await cache?.read(plan.cacheKey)
     }
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
-        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil,!refresh,let value=try await cache.read(plan.cacheKey){return value}
+        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil,!refresh,let value=try await cache?.read(plan.cacheKey){return value}
         if MainSourceEngine.isMain(plan.source){
             let text=try await MainSourceEngine.content(source:plan.source,book:plan.bookFields,chapter:plan.chapter,nextChapterURL:plan.nextChapterURL,permission:plan.permission,transport:transport)
             let result=ChapterContent(title:plan.chapter.title,text:PlainChapterText.normalize(text))

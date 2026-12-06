@@ -53,7 +53,7 @@ import StorageCore
                 else{Button("开始检测"){confirm=true}.disabled(selected.isEmpty || keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || keyword.utf8.count>512)}
                 Text(message)
                 ForEach(Array(reports.enumerated()),id:\.offset){item in Text(item.element).font(.caption)}
-                Text("按顺序检测最多 12 个明确选择的书源；JS 字段需要授权，不自动修改启用状态。空结果不证明失效。正文检测仅检查第一个未标记付费/卷名的章节首屏（独立 JS 源为函数结果），不写缓存，不验证自动登录。").font(.caption)
+                Text("按顺序检测最多 12 个明确选择的书源；JS 字段需要授权，不自动修改启用状态。空结果不证明失效。正文检测完整加载第一个未标记付费/卷名的章节及其分页，不写缓存，不验证自动登录。检测通过不等于与 Android 原版等效。").font(.caption)
             }
         }.navigationTitle("书源检测")
         .task{if !initialized{initialized=true;if let id=initialSourceID,sources.contains(where:{$0.id==id}){selected.insert(id)}}}
@@ -81,14 +81,8 @@ import StorageCore
                     if content{
                         probe={ detail,grant in
                             guard let chapter=detail.chapters.first(where:{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}) else{return nil}
-                            if MainSourceEngine.isMain(source){
-                                let next=detail.chapters.first(where:{$0.index==chapter.index+1})?.url
-                                let text=try await MainSourceEngine.content(source:source,book:detail.book.fields,chapter:chapter,nextChapterURL:next,permission:grant,transport:client)
-                                return !PlainChapterText.normalize(text).isEmpty
-                            }
                             let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:grant,knownChapters:detail.chapters)
-                            let response=try await client.fetchPage(plan.request,source:source,permission:grant)
-                            let value=try await plan.parseOnline(response,transport:client)
+                            let value=try await ChapterLoader(transport:client).load(plan,refresh:true)
                             return !value.text.isEmpty
                         }
                     }else{probe=nil}

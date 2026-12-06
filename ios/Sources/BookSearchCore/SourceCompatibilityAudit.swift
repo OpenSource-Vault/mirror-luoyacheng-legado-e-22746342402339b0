@@ -62,6 +62,9 @@ public enum SourceCompatibilityAudit{
             let origin=URL(string:source.url).flatMap{HTTPSOrigin($0)}
             if origin==nil{findings.append("非受支持 HTTPS 来源或非URL标识")}
             if source.bookType != .text{findings.append("非文本类型，另行功能验收")}
+            if !(source.fields["loginCheckJs"]?.string ?? "").isEmpty{findings.append("含登录检查脚本，需独立授权与对照")}
+            if let header=source.fields["header"]?.string,header.lowercased().contains("authorization"){findings.append("请求头可能含登录凭据，需独立授权")}
+            if case .object(let rules)=source.fields["ruleToc"],let url=rules["chapterUrl"]?.string,url.contains("getLoginHeader"){findings.append("目录地址依赖登录状态，需独立验收")}
             if MainSourceEngine.isMain(source){
                 findings.append("独立 mainJs，需要脚本授权与实测")
                 if source.fields["maxBatchSize"] != nil || source.fields["ruleContent"] != nil{
