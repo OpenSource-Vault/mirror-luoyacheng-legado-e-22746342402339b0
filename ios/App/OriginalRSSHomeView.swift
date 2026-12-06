@@ -14,7 +14,6 @@ import WebLoginCore
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
-    @State private var group:String?
     @State private var groupPopup=false
     private var groupNames:[String]{SourceQuery.groups(in:sources.filter{$0.kind == .rss && $0.enabled},kind:.rss)}
     @State private var editing:SourceDocument?
@@ -24,7 +23,7 @@ import WebLoginCore
     @State private var iconTask:Task<Void,Never>?
     @State private var iconSource:SourceDocument?
     private var visible:[SourceDocument]{SourceQuery(kind:.rss,enabled:.enabled,sort:.priority).apply(to:sources).filter{source in
-        source.kind == .rss && source.enabled && (group.map{g in source.groups.contains(g)} ?? true) && (keyword.isEmpty || (keyword.hasPrefix("group:") ? source.groups.contains(String(keyword.dropFirst(6))):source.name.localizedCaseInsensitiveContains(keyword)))
+        source.matchesHomeQuery(keyword)
     }}
     var body:some View{
         ScrollView{
@@ -54,9 +53,9 @@ import WebLoginCore
         .overlay{
             if groupPopup{
                 ReaderOriginalPopup(count:groupNames.count+1,close:{groupPopup=false}){
-                    Button{group=nil;keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
                     ForEach(groupNames,id:\.self){name in
-                        Button{group=name;keyword="";groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
+                        Button{keyword="group:"+name;groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
                     }
                 }
             }
@@ -73,7 +72,8 @@ import WebLoginCore
             return try await repository.delete(ids:[source.id])
         };deleting=nil}}}message:{Text("删除订阅源及普通缓存，保留已收藏文章："+(deleting?.name ?? ""))}
         .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text("仅当前订阅源的匿名 HTTPS 访问；不执行脚本。")}
-        .onDisappear{iconTask?.cancel()}
+        .onChange(of:groupNames){_,names in if keyword.hasPrefix("group:"),!names.contains(String(keyword.dropFirst(6))){keyword=""}}
+        .onDisappear{iconTask?.cancel();groupPopup=false}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func iconKey(_ source:SourceDocument)->String{source.id+"\u{1f}"+(source.fields["sourceIcon"]?.string ?? "")}

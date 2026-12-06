@@ -30,11 +30,10 @@ import WebLoginCore
     }
     private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
     @State private var keyword=""
-    @State private var group:String?=nil
     @State private var groupPopup=false
     private var discoveryGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var shown:[SourceDocument]{eligible.filter{source in
-        (group.map{source.groups.contains($0)} ?? true) && (keyword.isEmpty || (keyword.hasPrefix("group:") ? source.groups.contains(String(keyword.dropFirst(6))):source.name.localizedCaseInsensitiveContains(keyword)))
+        source.matchesHomeQuery(keyword)
     }}
     var body:some View{
         ScrollView{
@@ -83,9 +82,9 @@ import WebLoginCore
         .overlay{
             if groupPopup{
                 ReaderOriginalPopup(count:discoveryGroups.count+1,close:{groupPopup=false}){
-                    Button{group=nil;keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
                     ForEach(discoveryGroups,id:\.self){name in
-                        Button{group=name;keyword="";groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
+                        Button{keyword="group:"+name;groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
                     }
                 }
             }
@@ -101,7 +100,12 @@ import WebLoginCore
         .sheet(item:$loggingIn){source in if let policy=try? LoginPolicy(source:source){NavigationStack{WebLoginView(policy:policy,registry:loginRegistry)}}}
         .confirmationDialog("删除发现源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}}message:{Text("同时删除对应书源："+(deleting?.name ?? ""))}
         .alert("发现",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
-        .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID="";if let group,!discoveryGroups.contains(group){self.group=nil}}
+        .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID=""
+            if keyword.hasPrefix("group:"),!discoveryGroups.contains(String(keyword.dropFirst(6))){keyword=""}
+        }
+        .onChange(of:keyword){_,_ in
+            if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
+        }
         .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
             Button("允许离线计算"){prepare()}
             Button("允许同源匿名网络并计算"){prepare(network:true)}

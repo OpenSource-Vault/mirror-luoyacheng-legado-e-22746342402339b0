@@ -65,6 +65,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var importing=false
     @State private var externalImport:ImportPreviewTarget?
     @State private var externalImportResult:ManagedImportResult?
+    @State private var importedManifest:[String]=[]
+    @State private var showImportedManifest=false
+    @State private var mixedImport:[SourceDocument]=[]
+    @State private var chooseImportKind=false
     @State private var status:String?
     @State private var busy=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
@@ -99,17 +103,33 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     let scoped=url.startAccessingSecurityScopedResource()
                     Task{@MainActor in
                         defer{if scoped{url.stopAccessingSecurityScopedResource()}}
-                        do{externalImport=ImportPreviewTarget(preview:try await repository.previewSourceFile(url,kind:.book))}
-                        catch{status=error.localizedDescription}
+                        await importSource(.success(url))
                     }
                 }
             }
             .sheet(item:$externalImport,onDismiss:{
                 if let result=externalImportResult{
                     externalImportResult=nil
-                    status="新增 \(result.inserted) 条，更新 \(result.replaced) 条，当前共 \(result.records.filter{$0.kind == .book}.count) 条书源；未验证在线可用性。"
+                    status="新增 \(result.inserted) 条，更新 \(result.replaced) 条，跳过 \(result.skipped) 条；当前共有 \(result.records.filter{$0.kind == .book}.count) 条书源、\(result.records.filter{$0.kind == .rss}.count) 条订阅源。未验证在线可用性。"
+                    Task{await DiagnosticsJournal.shared.record(.sourceImportOK)}
                 }
             }){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in sources=result.records;externalImportResult=result}}
+            .sheet(isPresented:$showImportedManifest,onDismiss:{
+                importedManifest=[]
+                if let result=externalImportResult{
+                    externalImportResult=nil
+                    status="新增 \(result.inserted) 条，更新 \(result.replaced) 条，跳过 \(result.skipped) 条；未验证在线可用性。"
+                }
+            }){
+                NetworkSourceImportView(repository:repository,initialManifest:importedManifest){result in
+                    sources=result.records;externalImportResult=result
+                }
+            }
+            .confirmationDialog("文件包含书源与订阅源",isPresented:$chooseImportKind,titleVisibility:.visible){
+                Button("预览书源"){previewMixed(.book)}
+                Button("预览订阅源"){previewMixed(.rss)}
+                Button("取消",role:.cancel){mixedImport=[]}
+            }message:{Text("请选择本次导入的类型；另一类可再次打开文件导入。")}
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
             .onChange(of:scenePhase){_,value in
                 if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
@@ -291,12 +311,28 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         }
     }
     private func importSource(_ result:Result<URL,Error>)async{
-        guard !busy else{return}
+        guard !busy,externalImport==nil,!showImportedManifest,!chooseImportKind else{return}
         busy=true;defer{busy=false}
         do{
-            let outcome=try await repository.importManagedFile(result.get(),mode:.keepExisting)
-            sources=outcome.records;status="新增 \(outcome.inserted) 条，跳过 \(outcome.skipped) 条，文件内重复 \(outcome.duplicates) 条。未验证可用性。"
-            await DiagnosticsJournal.shared.record(.sourceImportOK)
+            switch try await repository.readSourcePayload(result.get()){
+            case .manifest(let urls):
+                importedManifest=urls;showImportedManifest=true
+            case .documents(let incoming):
+                let kinds=Set(incoming.map(\.kind))
+                if kinds.count>1{mixedImport=incoming;chooseImportKind=true}
+                else if let kind=incoming.first?.kind{
+                    externalImport=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind))
+                }
+            }
         }catch{if (error as NSError).code != NSUserCancelledError{status="导入失败：\(error.localizedDescription)";await DiagnosticsJournal.shared.record(.sourceImportFailed)}}
+    }
+    private func previewMixed(_ kind:SourceKind){
+        let incoming=mixedImport;mixedImport=[]
+        guard !busy else{return};busy=true
+        Task{@MainActor in
+            defer{busy=false}
+            do{externalImport=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind))}
+            catch{status="导入预览失败："+error.localizedDescription}
+        }
     }
 }

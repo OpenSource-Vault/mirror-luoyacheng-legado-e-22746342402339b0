@@ -32,6 +32,17 @@ extension SourceDocument {
         if case .bool(let value)=fields["enabledExplore"] { return value };return true
     }
     public var priority:Int { fields["customOrder"]?.int ?? 0 }
+    /// Original discovery/subscription search: exact group token or text
+    /// matching name and groups. Clearing the field restores every eligible row.
+    public func matchesHomeQuery(_ query:String)->Bool{
+        let value=query.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value.isEmpty{return true}
+        if value.hasPrefix("group:"){
+            let name=String(value.dropFirst(6)).trimmingCharacters(in:.whitespacesAndNewlines)
+            return name.isEmpty || groups.contains(name)
+        }
+        return ([name]+groups).contains{$0.localizedCaseInsensitiveContains(value)}
+    }
     public static func splitGroups(_ input:String)->[String] {
         var seen=Set<String>()
         return input.split(whereSeparator:{ ",;，；".contains($0) }).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{ !$0.isEmpty && seen.insert($0).inserted }
