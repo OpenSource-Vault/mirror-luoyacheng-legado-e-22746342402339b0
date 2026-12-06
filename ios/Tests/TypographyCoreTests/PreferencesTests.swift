@@ -55,6 +55,16 @@ final class PreferencesTests:XCTestCase{
             XCTAssertEqual(restored.layout.header[0],tip)
         }
     }
+    func testOriginalThemeMetadataAndBoundedImageExchange()throws{
+        let json=Data(#"{"themeName":"原版","isNightTheme":true,"primaryColor":"#000000","accentColor":"#FFFFFF","backgroundColor":"#212121","bottomBackground":"#303030","transparentNavBar":true,"backgroundImgPath":"https://example.com/bg.jpg","backgroundImgBlur":18}"#.utf8)
+        let value=try XCTUnwrap(OriginalAppThemeExchange.decode(json).first)
+        XCTAssertEqual(value.transparentNavBar,true)
+        XCTAssertEqual(value.backgroundImgPath,"https://example.com/bg.jpg")
+        XCTAssertEqual(value.backgroundImgBlur,18)
+        XCTAssertEqual(try OriginalAppThemeExchange.decode(OriginalAppThemeExchange.encode([value])),[value])
+        XCTAssertEqual(value.renamed("新主题").backgroundImgPath,value.backgroundImgPath)
+        XCTAssertThrowsError(try OriginalAppThemeExchange.validate(.init(name:"bad",night:false,primary:"000000",accent:"FFFFFF",background:"000000",bottom:"000000",backgroundJPEG:Data([0xff,0xd8,0xff]))))
+    }
     func testFontSizeRepagination()throws{
         let raw=String(repeating:"中文阅读测试。新的段落。\n",count:200)
         let size=CGSize(width:250,height:350)
