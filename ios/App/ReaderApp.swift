@@ -43,6 +43,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.ccssne.ui.immersiveNavigation") private var immersiveNavigation=true
     @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
     @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
+    @AppStorage("reader.ccssne.day.imageBlur") private var dayBlur=0
+    @AppStorage("reader.ccssne.night.imageBlur") private var nightBlur=0
+    @AppStorage("reader.ccssne.day.transparentNavBar") private var dayTransparent=false
+    @AppStorage("reader.ccssne.night.transparentNavBar") private var nightTransparent=false
     @AppStorage("reader.ccssne.ui.defaultCover") private var defaultCover=Data()
     @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
     @AppStorage("reader.ccssne.day.accent") private var dayAccent="E53935"
@@ -120,7 +124,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
         let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)
         let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
-        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),defaultCover:defaultCover,darkHeader:dark)
+        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark)
     }
     private var navigation:some View{
         TabView(selection:$section){
@@ -130,7 +134,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     .toolbarBackground(.visible,for:.navigationBar)
                     .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
                     .toolbarBackground(immersiveNavigation ? (originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground)):Color(uiColor:.systemBackground),for:.tabBar)
-                    .toolbarBackground(.visible,for:.tabBar)
+                    .toolbarBackground(originalColors && (darkTheme ? nightTransparent:dayTransparent) ? .hidden:.visible,for:.tabBar)
                 }
                     .tabItem{Label{Text(item.title)}icon:{Image(item.icon+(item==section ? "_s":"_e"))}}.tag(item)
             }
