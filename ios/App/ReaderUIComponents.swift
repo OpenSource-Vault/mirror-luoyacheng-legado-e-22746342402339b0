@@ -161,12 +161,12 @@ struct ReaderSettingsLabel:View{
 // Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
 @MainActor enum ReaderSourceImage {
     static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport) async throws -> UIImage {
-        guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil else{throw SearchFailure.permission}
+        guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),let url=URL(string:raw,relativeTo:base)?.absoluteURL,origin.allows(url) else{throw SearchFailure.permission}
         let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
         let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:false,allowScript:false,authorization:lease)
         let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission)
         try Task.checkCancellation()
-        guard response.data.count<=4*1024*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
+        guard response.data.count<=512*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
               let image=CGImageSourceCreateWithData(response.data as CFData,nil),
               let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
               let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
