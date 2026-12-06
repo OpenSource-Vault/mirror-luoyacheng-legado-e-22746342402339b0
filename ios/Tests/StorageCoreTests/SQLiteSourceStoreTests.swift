@@ -24,6 +24,25 @@ final class SQLiteSourceStoreTests: XCTestCase {
         XCTAssertEqual(imported.inserted,464)
         XCTAssertEqual(try SQLiteSourceStore(file:db).load(),records)
     }
+    func testShelfRefreshFailureOnlyChangesCurrentBookAndClearsOnSuccess() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=SQLiteSourceStore(file:folder.appendingPathComponent("shelf.sqlite"))
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"bookSourceName":.string("示例")])
+        _ = try db.merge([source])
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"name":.string("测试"),"type":.integer(8)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/c1"),"title":.string("第一章"),"index":.integer(0)])
+        try db.addBookWithChapters(book,chapters:[chapter])
+        try db.markShelfRefreshFailure(expected:book,source:source)
+        let failed=try XCTUnwrap(db.book(id:book.id))
+        XCTAssertEqual(failed.fields["readerUpdateFailed"],.bool(true))
+        XCTAssertEqual(try db.chapters(bookID:book.id),[chapter])
+        XCTAssertThrowsError(try db.markShelfRefreshFailure(expected:book,source:source))
+        try db.replaceChapters(bookID:book.id,chapters:[chapter],expected:failed,refreshed:book,expectedSource:source)
+        let recovered=try XCTUnwrap(db.book(id:book.id))
+        XCTAssertNil(recovered.fields["readerUpdateFailed"])
+        XCTAssertEqual(try db.chapters(bookID:book.id),[chapter])
+    }
     func testMigrationAndMerge() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
