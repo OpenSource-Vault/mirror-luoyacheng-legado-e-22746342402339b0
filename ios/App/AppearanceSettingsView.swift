@@ -30,14 +30,20 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.ccssne.ui.immersiveNavigation") private var themedBottom=true
     @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
     @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
+    @AppStorage("reader.ccssne.day.imagePath") private var dayPath=""
+    @AppStorage("reader.ccssne.night.imagePath") private var nightPath=""
+    @AppStorage("reader.ccssne.day.imageBlur") private var dayBlur=0
+    @AppStorage("reader.ccssne.night.imageBlur") private var nightBlur=0
+    @AppStorage("reader.ccssne.day.transparentNavBar") private var dayTransparent=false
+    @AppStorage("reader.ccssne.night.transparentNavBar") private var nightTransparent=false
     @AppStorage("reader.ccssne.ui.defaultCover") private var defaultCover=Data()
     @AppStorage("reader.ccssne.customAppThemes") private var savedThemes=Data()
     @State private var naming=false
     @State private var saveNight=false
     @State private var themeName=""
     @State private var message:String?
-    private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom)}
-    private var currentNight:OriginalAppTheme{.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom)}
+    private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom,transparentNavBar:dayTransparent,backgroundImgPath:dayPath.isEmpty ? nil:dayPath,backgroundImgBlur:dayBlur,backgroundJPEG:dayImage.isEmpty ? nil:dayImage)}
+    private var currentNight:OriginalAppTheme{.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom,transparentNavBar:nightTransparent,backgroundImgPath:nightPath.isEmpty ? nil:nightPath,backgroundImgBlur:nightBlur,backgroundJPEG:nightImage.isEmpty ? nil:nightImage)}
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:0){
@@ -68,9 +74,12 @@ struct AppearanceSettingsView:View{
                     color("强调色","白天，强调色",$dayAccent)
                     color("背景色","白天，背景色",$dayBackground)
                     color("底部操作栏颜色","白天，底栏色",$dayBottom)
-                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:$dayImage)
-                    Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色以供调用和分享")}.buttonStyle(.plain)
-                    Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data()}
+                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:Binding(get:{dayImage},set:{dayImage=$0;dayPath=""}))
+                    if !dayPath.isEmpty && dayImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
+                    blurRow($dayBlur)
+                    Toggle("透明底部导航栏",isOn:$dayTransparent)
+                    Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色及本地背景以供调用和分享")}.buttonStyle(.plain)
+                    Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data();dayPath="";dayBlur=0;dayTransparent=false}
                 }
                 sectionTitle("夜间")
                 settingsBlock{
@@ -78,15 +87,18 @@ struct AppearanceSettingsView:View{
                     color("强调色","夜间，强调色",$nightAccent)
                     color("背景色","夜间，背景色",$nightBackground)
                     color("底部操作栏颜色","夜间，底栏色",$nightBottom)
-                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:$nightImage)
-                    Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色以供调用和分享")}.buttonStyle(.plain)
-                    Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data()}
+                    ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:Binding(get:{nightImage},set:{nightImage=$0;nightPath=""}))
+                    if !nightPath.isEmpty && nightImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
+                    blurRow($nightBlur)
+                    Toggle("透明底部导航栏",isOn:$nightTransparent)
+                    Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色及本地背景以供调用和分享")}.buttonStyle(.plain)
+                    Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data();nightPath="";nightBlur=0;nightTransparent=false}
                 }
                 sectionTitle("iOS 平台")
                 settingsBlock{
                     ReaderSettingsLabel(title:"应用图标与启动界面",subtitle:"当前使用内置阅读图标。iOS 的备用图标和启动屏需随应用构建；暂不支持动态更换。")
                     ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
-                    Text("背景和默认封面图片仅保存在本机；主题 JSON 目前保存四项颜色，不包含图片。").font(.footnote).foregroundStyle(.secondary)
+                    Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(.bottom,20)
         }.background{ReaderPageBackground()}.navigationTitle("主题设置").navigationBarTitleDisplayMode(.inline)
@@ -115,17 +127,18 @@ struct AppearanceSettingsView:View{
     private func saveTheme(){
         do{
             let value=saveNight ? currentNight:currentDay
-            let theme=try OriginalAppThemeExchange.validate(.init(name:themeName,night:saveNight,primary:value.primary,accent:value.accent,background:value.background,bottom:value.bottom))
+            let theme=try OriginalAppThemeExchange.validate(value.renamed(themeName))
             let old=savedThemes.isEmpty ? []:try OriginalAppThemeExchange.decode(savedThemes)
             savedThemes=try OriginalAppThemeExchange.encode(old.filter{$0.id != theme.id}+[theme])
-            message="主题配色已保存"
+            message="主题配置已保存"
         }catch{message=error.localizedDescription}
     }
     private func applyTheme(_ theme:OriginalAppTheme){
         originalColors=true
-        if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;appearance = .dark}
-        else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;appearance = .light}
+        if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;nightImage=theme.backgroundJPEG ?? Data();nightPath=theme.backgroundImgPath ?? "";nightBlur=theme.backgroundImgBlur ?? 0;nightTransparent=theme.transparentNavBar ?? false;appearance = .dark}
+        else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;dayImage=theme.backgroundJPEG ?? Data();dayPath=theme.backgroundImgPath ?? "";dayBlur=theme.backgroundImgBlur ?? 0;dayTransparent=theme.transparentNavBar ?? false;appearance = .light}
     }
+    private func blurRow(_ value:Binding<Int>)->some View{VStack(alignment:.leading,spacing:4){ReaderSettingsLabel(title:"背景图片模糊度",subtitle:"当前：\(value.wrappedValue)");Slider(value:Binding(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0)}),in:0...100,step:1).accessibilityLabel("背景图片模糊度")}}
     private func color(_ title:String,_ subtitle:String,_ hex:Binding<String>)->some View{
         ColorPicker(selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
             let c=UIColor(value);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0
