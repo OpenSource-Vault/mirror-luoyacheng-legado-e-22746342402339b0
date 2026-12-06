@@ -60,8 +60,13 @@ public struct OriginalAppTheme:Identifiable,Equatable,Sendable{
     public let accent:String
     public let background:String
     public let bottom:String
+    public let transparentNavBar:Bool?
+    public let backgroundImgPath:String?
+    public let backgroundImgBlur:Int?
+    public let backgroundJPEG:Data?
     public var id:String{(night ? "night:":"day:")+name}
-    public init(name:String,night:Bool,primary:String,accent:String,background:String,bottom:String){self.name=name;self.night=night;self.primary=primary;self.accent=accent;self.background=background;self.bottom=bottom}
+    public init(name:String,night:Bool,primary:String,accent:String,background:String,bottom:String,transparentNavBar:Bool?=nil,backgroundImgPath:String?=nil,backgroundImgBlur:Int?=nil,backgroundJPEG:Data?=nil){self.name=name;self.night=night;self.primary=primary;self.accent=accent;self.background=background;self.bottom=bottom;self.transparentNavBar=transparentNavBar;self.backgroundImgPath=backgroundImgPath;self.backgroundImgBlur=backgroundImgBlur;self.backgroundJPEG=backgroundJPEG}
+    public func renamed(_ name:String)->Self{.init(name:name,night:night,primary:primary,accent:accent,background:background,bottom:bottom,transparentNavBar:transparentNavBar,backgroundImgPath:backgroundImgPath,backgroundImgBlur:backgroundImgBlur,backgroundJPEG:backgroundJPEG)}
     public static let defaults:[Self]=[
         .init(name:"默认",night:false,primary:"795548",accent:"E53935",background:"F5F5F5",bottom:"EEEEEE"),
         .init(name:"典雅蓝",night:false,primary:"03A9F4",accent:"AD1457",background:"F5F5F5",bottom:"EEEEEE"),
