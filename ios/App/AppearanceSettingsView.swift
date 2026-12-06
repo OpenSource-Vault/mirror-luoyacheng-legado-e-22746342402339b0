@@ -158,36 +158,43 @@ struct AppearanceSettingsView:View{
 
 // Local-only bounded photo selection. Store a downsampled JPEG, never original
 // metadata or a network URL. Preview and removal work without a new build.
-struct ReaderThemeImageRow:View{
+@MainActor struct ReaderThemeImageRow:View{
     let title:String
     let subtitle:String
     @Binding var bytes:Data
     @State private var item:PhotosPickerItem?
     @State private var message:String?
+
     var body:some View{
         HStack(spacing:12){
-            PhotosPicker(selection:$item,matching:.images){ReaderSettingsLabel(title:title,subtitle:subtitle)}
-                .buttonStyle(.plain)
-            if let image=UIImage(data:bytes),!bytes.isEmpty{
-                Image(uiImage:image).resizable().scaledToFill().frame(width:44,height:54).clipped()
-                Button("清除"){bytes=Data();item=nil}.font(.subheadline)
-            }else{Image(systemName:"photo").foregroundStyle(.secondary)}
+            PhotosPicker(selection:$item,matching:.images){
+                ReaderSettingsLabel(title:title,subtitle:subtitle)
+            }.buttonStyle(.plain)
+            preview
         }
-        .task(id:item){
-            guard let item else{return}
-            do{
-                guard let raw=try await item.loadTransferable(type:Data.self),raw.count<=16*1024*1024,
-                      let source=CGImageSourceCreateWithData(raw as CFData,nil),
-                      let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
-                      let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
-                      w>0,h>0,w<=12000,h<=12000,Double(w)*Double(h)<=48_000_000,
-                      let thumbnail=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1000] as CFDictionary),
-                      let jpeg=UIImage(cgImage:thumbnail).jpegData(compressionQuality:0.65),jpeg.count<=512*1024 else{throw CocoaError(.fileReadCorruptFile)}
-                try Task.checkCancellation()
-                bytes=jpeg
-            }catch is CancellationError{}catch{message="无法读取图片或图片超过大小限制"}
+        .task(id:item){await loadImage()}
+        .alert("选择图片",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){
+            Button("确定"){message=nil}
+        }message:{Text(message ?? "")}
+    }
+    @ViewBuilder private var preview:some View{
+        if let image=UIImage(data:bytes),!bytes.isEmpty{
+            Image(uiImage:image).resizable().scaledToFill().frame(width:44,height:54).clipped()
+            Button("清除"){item=nil;bytes=Data()}.font(.subheadline)
+        }else{
+            Image(systemName:"photo").foregroundStyle(.secondary)
         }
-        .alert("选择图片",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
+    }
+    private func loadImage()async{
+        guard let selected=item else{return}
+        do{
+            let jpeg=try await ReaderLocalImageJPEG.load(selected,maxPixelSize:1000)
+            try Task.checkCancellation()
+            guard item==selected else{return}
+            bytes=jpeg
+        }catch is CancellationError{}catch{
+            if !Task.isCancelled,item==selected{message="无法读取图片或图片超过大小限制"}
+        }
     }
 }
 struct CompatibilityView:View{

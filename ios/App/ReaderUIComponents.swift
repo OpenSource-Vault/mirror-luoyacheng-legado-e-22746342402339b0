@@ -320,42 +320,94 @@ struct ReaderOriginalCheck:View{
         }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "开启":"关闭")
     }
 }
-struct ReaderOriginalGroupCover:View{
-    @Binding var bytes:Data
-    @Environment(\.readerChrome) private var chrome
-    @State private var selected:PhotosPickerItem?
-    @State private var error=false
-    var body:some View{
-        PhotosPicker(selection:$selected,matching:.images){
-            Group{
-                if let image=UIImage(data:bytes.isEmpty ? chrome.defaultCover:bytes){
-                    Image(uiImage:image).resizable().scaledToFill()
-                }else{
-                    ZStack{
-                        Color(uiColor:.secondarySystemBackground)
-                        Rectangle().strokeBorder(Color.secondary.opacity(0.35),lineWidth:1).padding(3)
-                        Image(systemName:"book.closed").foregroundStyle(.secondary)
-                    }
-                }
-            }.frame(width:88,height:124).clipped()
-        }.buttonStyle(.plain).accessibilityLabel("选择分组封面")
-        .contextMenu{Button("清除分组封面"){bytes=Data();selected=nil}}
-        .task(id:selected){
-            guard let selected else{return}
-            do{
-                guard let data=try await selected.loadTransferable(type:Data.self),data.count<=16*1024*1024,
-                      let source=CGImageSourceCreateWithData(data as CFData,nil),
-                      let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
-                      let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
-                      w>0,h>0,w<=12000,h<=12000,Double(w)*Double(h)<=48_000_000,
-                      let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:800] as CFDictionary),
-                      let jpeg=UIImage(cgImage:cg).jpegData(compressionQuality:0.65),jpeg.count<=512*1024 else{throw CocoaError(.fileReadCorruptFile)}
-                try Task.checkCancellation();bytes=jpeg
-            }catch is CancellationError{}catch{error=true}
-        }.alert("无法读取封面",isPresented:$error){Button("确定"){}}
+/// Shared local-only image pipeline. Explicitly typed ImageIO options and
+/// small validation steps keep SwiftUI's result-builder type checking bounded.
+@MainActor enum ReaderLocalImageJPEG {
+    static func load(_ item:PhotosPickerItem,maxPixelSize:Int) async throws -> Data {
+        guard let raw=try await item.loadTransferable(type:Data.self) else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try Task.checkCancellation()
+        return try thumbnail(raw,maxPixelSize:maxPixelSize)
+    }
+
+    private static func thumbnail(_ raw:Data,maxPixelSize:Int)throws->Data{
+        guard raw.count<=16*1024*1024,
+              let source=CGImageSourceCreateWithData(raw as CFData,nil) else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=props[kCGImagePropertyPixelWidth] as? Int,
+              let height=props[kCGImagePropertyPixelHeight] as? Int else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard width>0,height>0,width<=12000,height<=12000,
+              Double(width)*Double(height)<=48_000_000 else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let options:[CFString:Any]=[
+            kCGImageSourceCreateThumbnailFromImageAlways:true,
+            kCGImageSourceCreateThumbnailWithTransform:true,
+            kCGImageSourceThumbnailMaxPixelSize:maxPixelSize
+        ]
+        guard let image=CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary) else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        guard let jpeg=UIImage(cgImage:image).jpegData(compressionQuality:0.65),
+              jpeg.count<=512*1024 else{
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try Task.checkCancellation()
+        return jpeg
     }
 }
 
+@MainActor struct ReaderOriginalGroupCover:View{
+    @Binding var bytes:Data
+    @Environment(\.readerChrome) private var chrome
+    @State private var selected:PhotosPickerItem?
+    @State private var showError=false
+
+    var body:some View{
+        picker
+            .contextMenu{Button("清除分组封面"){clearCover()}}
+            .task(id:selected){await loadCover()}
+            .alert("无法读取封面",isPresented:$showError){Button("确定"){}}
+    }
+    private var picker:some View{
+        PhotosPicker(selection:$selected,matching:.images){
+            preview.frame(width:88,height:124).clipped()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("选择分组封面")
+    }
+    @ViewBuilder private var preview:some View{
+        if let image=UIImage(data:bytes.isEmpty ? chrome.defaultCover:bytes){
+            Image(uiImage:image).resizable().scaledToFill()
+        }else{
+            ZStack{
+                Color(uiColor:.secondarySystemBackground)
+                Rectangle().strokeBorder(Color.secondary.opacity(0.35),lineWidth:1).padding(3)
+                Image(systemName:"book.closed").foregroundStyle(.secondary)
+            }
+        }
+    }
+    private func clearCover(){
+        selected=nil
+        bytes=Data()
+    }
+    private func loadCover()async{
+        guard let item=selected else{return}
+        do{
+            let jpeg=try await ReaderLocalImageJPEG.load(item,maxPixelSize:800)
+            try Task.checkCancellation()
+            guard selected==item else{return}
+            bytes=jpeg
+        }catch is CancellationError{}catch{
+            if !Task.isCancelled,selected==item{showError=true}
+        }
+    }
+}
 
 /// Original-style dropdown: flat, right aligned, scrolls long source groups,
 /// dismisses outside, and does not recreate a system floating menu.
