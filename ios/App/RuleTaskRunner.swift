@@ -100,7 +100,7 @@ import ContentCore
             }else{
                 let docs=try SourceCodec.decode(response.data)
                 guard !docs.isEmpty,docs.count<=10000,docs.allSatisfy({$0.kind == (claimed.type==0 ? .book:.rss)}) else{throw SourceEditError.invalid}
-                let imported=try await repository.importPreview(docs,mode:.keepExisting)
+                let imported=try await repository.importAuthorizedTask(docs,context:context,commitCheck:{Self.stillAuthorized(claimed,background:background)})
                 result="新增 \(imported.inserted) 条，跳过 \(imported.skipped) 条"
             }
             success=true

@@ -77,6 +77,24 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
+      - name: Archive unsigned Stage E builder
+        if: steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        env:
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p builder
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app" builder/Reader-unsigned.app.zip
+          printf '%s\n' "commit=$BUILD_SHA" "unsigned=true" "device_installation=not-tested" "release=false" > builder/BUILD-INFO.txt
+          (cd builder && shasum -a 256 Reader-unsigned.app.zip > SHA256SUMS.txt)
+      - name: Upload Stage E builder (not an IPA or release)
+        if: steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-stage-e-builder-${{ github.sha }}
+          path: ios/builder/
+          if-no-files-found: error
+          retention-days: 30
       - name: F entry gate and package candidate
         if: steps.options.outputs.stage == 'F'
         env:

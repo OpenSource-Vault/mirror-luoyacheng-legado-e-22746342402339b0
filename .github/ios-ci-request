@@ -1,2 +1,2 @@
 E
-C65 audit-based integration: explicit downloads, secure cookies, DOM ownText/base, UTF8 form, nested POST and bounded AnalyzeURL lexer. No F/E2E claim.
+C66: repair UTF8 golden expectation, authorized shelf and scheduled commits, late WebKit cookie cleanup, unsigned Stage E builder artifact. No Stage F or real E2E claim.

@@ -53,7 +53,7 @@ import BookSearchCore
                     let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:script,authorization:lease))
                     let detail=try await plan.load(using:transport)
                     try Task.checkCancellation()
-                    try await repository.refreshBook(expected:current,refreshed:detail.book,chapters:detail.chapters)
+                    try await repository.refreshAuthorizedBook(expected:current,refreshed:detail.book,chapters:detail.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                     success+=1;results.append("\(book.title) · \(detail.chapters.count) 章")
                 }catch is CancellationError{status="已停止 · 成功 \(success) · 失败 \(failed)";return}
                 catch{failed+=1;results.append("\(book.title) · 更新失败，保留旧目录")}

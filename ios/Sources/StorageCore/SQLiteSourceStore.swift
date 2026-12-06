@@ -39,7 +39,7 @@ public struct SQLiteSourceStore: Sendable {
             }
         }
     }
-    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode,expected:SourceUpdatePreview?=nil)throws->ManagedImportResult {
+    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode,expected:SourceUpdatePreview?=nil,commitCheck:(@Sendable ()->Bool)?=nil)throws->ManagedImportResult {
         try withDatabase { db in
             try migrate(db)
             return try transaction(db) {
@@ -62,6 +62,8 @@ public struct SQLiteSourceStore: Sendable {
                         guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
                     }
                 }
+                try Task.checkCancellation()
+                guard commitCheck?() ?? true else{throw NetworkError.authorizationDenied}
                 return ManagedImportResult(records:merged,inserted:inserted,replaced:updated,skipped:unique.count-inserted-updated,duplicates:incoming.count-unique.count)
             }
         }
@@ -862,7 +864,7 @@ extension SQLiteSourceStore {
             }
         }
     }
-    public func replaceChapters(bookID: String, chapters: [ChapterRecord],expected:LibraryRecord?=nil,refreshed:LibraryRecord?=nil,preserveOfflineJob:Bool=false) throws {
+    public func replaceChapters(bookID: String, chapters: [ChapterRecord],expected:LibraryRecord?=nil,refreshed:LibraryRecord?=nil,preserveOfflineJob:Bool=false,expectedSource:SourceDocument?=nil) throws {
         // The online TOC refresh must never cascade-delete imported local text.
         guard !bookID.hasPrefix("reader-local://"),validKey(bookID), chapters.allSatisfy({ $0.bookURL == bookID && validKey($0.url) && $0.index >= 0 }),
               Set(chapters.map(\.url)).count == chapters.count, Set(chapters.map(\.index)).count == chapters.count else {
@@ -877,6 +879,7 @@ extension SQLiteSourceStore {
                     try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
                 }
                 guard let current else{throw StorageError("Book not found")}
+                if let expectedSource{guard expectedSource.enabled,expectedSource.url==current.origin,try read(db).contains(expectedSource) else{throw SourceEditError.conflict}}
                 if let expected,expected != current{throw ReadingStateError.conflict}
                 if preserveOfflineJob{
                     guard try readOfflineJob(db,bookID:bookID)==nil else{throw ReadingStateError.conflict}
@@ -1060,6 +1063,21 @@ public actor SourceRepository {
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
     public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord],preserveOfflineJob:Bool=false)throws{
         try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed,preserveOfflineJob:preserveOfflineJob)
+    }
+    public func refreshAuthorizedBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,lease:SourceAuthorizationLease,issuer:SourceAuthorizationStore,preserveOfflineJob:Bool=false)throws{
+        guard source.kind == .book,source.enabled,source.url==expected.origin,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw NetworkError.authorizationDenied}
+        _=try AuthorizedRequestContext(sourceID:source.id,origin:origin,lease:lease,issuer:issuer,capability:.page)
+        try lease.withAuthorizedCommit(capability:.page){
+            try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed,preserveOfflineJob:preserveOfflineJob,expectedSource:source)
+        }
+    }
+    public func importAuthorizedTask(_ documents:[SourceDocument],context:AuthorizedRequestContext,commitCheck:@escaping @Sendable ()->Bool)throws->ManagedImportResult{
+        guard context.capability == .page,context.sourceID.hasPrefix("rule-task:") else{throw NetworkError.authorizationDenied}
+        let incoming=try SourceCodec.decode(SourceCodec.encode(documents))
+        return try context.lease.withAuthorizedCommit(capability:.page){
+            guard commitCheck() else{throw NetworkError.authorizationDenied}
+            return try store.importManaged(incoming,mode:.keepExisting,commitCheck:commitCheck)
+        }
     }
     public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
     public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB,originalTXT:originalTXT)}

@@ -479,7 +479,7 @@ import UniformTypeIdentifiers
                             let detail=try await plan.load(using:transport)
                             try Task.checkCancellation()
                             guard autoRefreshEnabled,scenePhase == .active,!batchRefresh,!selecting else{throw CancellationError()}
-                            try await repository.refreshBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters,preserveOfflineJob:true)
+                            try await repository.refreshAuthorizedBook(expected:baseline,refreshed:detail.book,chapters:detail.chapters,source:source,lease:lease,issuer:transport.authorizationStore,preserveOfflineJob:true)
                             success+=1
                         }catch is CancellationError{throw CancellationError()}
                         catch{failed+=1}
@@ -614,7 +614,7 @@ import UniformTypeIdentifiers
                 let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,authorization:lease))
                 let result=try await plan.load(using:transport)
                 try Task.checkCancellation()
-                try await repository.refreshBook(expected:baseline,refreshed:result.book,chapters:result.chapters)
+                try await repository.refreshAuthorizedBook(expected:baseline,refreshed:result.book,chapters:result.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                 await reload()
                 refreshStatus="目录已更新 · \(result.chapters.count) 章"
             }catch is CancellationError{refreshStatus="已取消更新"}catch{refreshStatus="目录更新失败，旧数据未被替换"}

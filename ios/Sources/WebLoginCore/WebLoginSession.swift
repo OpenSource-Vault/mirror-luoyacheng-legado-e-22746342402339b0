@@ -63,7 +63,13 @@ import NetworkCore
             for cookie in cookies {
                 guard !closed else { throw WebLoginError.closed }
                 guard policy.isAuthorized else{throw WebLoginError.denied}
-                await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+                let store=webView.configuration.websiteDataStore.httpCookieStore
+                await store.setCookie(cookie)
+                // The asynchronous write may finish after close() cleared the jar.
+                if closed || !policy.isAuthorized || Task.isCancelled{
+                    await store.deleteCookie(cookie)
+                    throw WebLoginError.denied
+                }
             }
             guard !closed else { throw WebLoginError.closed }
             try Task.checkCancellation()

@@ -191,7 +191,8 @@ public actor SourceScriptSession {
         let value=try await runtime.evaluate(script,limits:limits,utilities:bridge,bindings:context.bindings,library:library)
         try Task.checkCancellation()
         let next=bridge.snapshot()
-        guard authorizationCheck?() ?? true else{throw CancellationError()}
+        guard authorizationCheck?() ?? true,
+              commitLease.map({$0.sourceKey==sourceID && $0.isActive(capability:commitCapability)}) ?? true else{throw CancellationError()}
         if let storage,next != before {
             let payload=try JSONEncoder().encode(next)
             if let lease=commitLease {
