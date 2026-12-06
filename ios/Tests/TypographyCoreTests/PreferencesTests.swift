@@ -6,7 +6,10 @@ final class PreferencesTests:XCTestCase{
     func testDefaultChineseNovelLayout()throws{
         let value=ReadingPreferences.decode(Data())
         XCTAssertEqual(value.layout.indent,2)
-        XCTAssertEqual(value.layout.letterSpacing,0.5)
+        XCTAssertEqual(value.layout.letterSpacing,0.2)
+        XCTAssertEqual(value.fontSize,21.9)
+        XCTAssertEqual(value.paragraphSpacing,25)
+        XCTAssertEqual(value.layout.left,27)
         XCTAssertEqual(value.layout.animation,.slide)
         var saved=value;saved.layout.indent=0
         XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(saved)).layout.indent,0)

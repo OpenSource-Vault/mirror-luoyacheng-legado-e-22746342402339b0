@@ -58,6 +58,14 @@ public struct ReaderInteraction:Codable,Equatable,Sendable{
     public var interval:Double=15
     public var crossChapter=false
     public var preloadNext:Bool?
+    public var tapEnabled:Bool?
+    public var swipeEnabled:Bool?
+    public var reverseDirection:Bool?
+    public var turnSeconds:Double?
+    public var allowTap:Bool{get{tapEnabled ?? true}set{tapEnabled=newValue}}
+    public var allowSwipe:Bool{get{swipeEnabled ?? true}set{swipeEnabled=newValue}}
+    public var rightToLeft:Bool{get{reverseDirection ?? false}set{reverseDirection=newValue}}
+    public var animationSeconds:Double{get{let v=turnSeconds ?? 0.22;return v.isFinite ? min(0.65,max(0.1,v)):0.22}set{turnSeconds=newValue}}
     public var menuOrder:[ReaderMenuAction]?
     public var menu:[ReaderMenuAction]{
         get{
@@ -171,8 +179,8 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         var value=self
         func clamp(_ n:Double,_ range:ClosedRange<Double>,_ fallback:Double)->Double{n.isFinite ? min(range.upperBound,max(range.lowerBound,n)):fallback}
         value.fontSize=clamp(fontSize,12...40,20)
-        value.lineSpacing=clamp(lineSpacing,0...24,8)
-        value.paragraphSpacing=clamp(paragraphSpacing,0...24,4)
+        value.lineSpacing=clamp(lineSpacing,0...40,8)
+        value.paragraphSpacing=clamp(paragraphSpacing,0...40,4)
         value.margin=clamp(margin,8...40,16)
         if let interaction{value.interaction=interaction.validated}
         if let originalLayout{value.originalLayout=originalLayout.validated}
@@ -185,8 +193,16 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
         if Self.rgb(customForeground)==nil{value.customForeground="38352E"}
         return value
     }
+    public static var whiteIndented:Self{
+        var v=Self();v.theme = .paper;v.fontSize=21.9;v.lineSpacing=15;v.paragraphSpacing=25
+        v.layout.letterSpacing=0.2;v.layout.indent=2;v.layout.justify=true
+        v.layout.left=27;v.layout.right=27;v.layout.top=18;v.layout.bottom=11
+        v.layout.header=[.chapter,.none,.timeBattery];v.layout.footer=[.page,.book,.progress]
+        v.layout.headerTop=2;v.layout.footerBottom=10;v.layout.tipSize=12
+        v.layout.animation = .slide;return v.validated
+    }
     public static func decode(_ data:Data)->ReadingPreferences {
-        guard data.count<=8192,let value=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
+        guard data.count<=8192,let value=try? JSONDecoder().decode(Self.self,from:data) else{return data.isEmpty ? .whiteIndented:Self()}
         return value.validated
     }
     public static func rgb(_ raw:String)->CGColor?{

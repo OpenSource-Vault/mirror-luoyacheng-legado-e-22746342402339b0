@@ -46,6 +46,8 @@ import LocalBookCore
     @State private var settings=false
     @State private var readerMenuVisible=false
     @State private var interfaceSheet=false
+    @State private var layoutUpdate:Task<Void,Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var brightnessSheet=false
     @State private var sourceAdvancedSheet=false
     @State private var cacheSheet=false
@@ -159,7 +161,10 @@ import LocalBookCore
         .statusBarHidden(layout.hideStatusBar && !readerMenuVisible)
         .persistentSystemOverlays(layout.hideStatusBar && !readerMenuVisible ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
-        .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible{originalReadMenu}}
+        .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
+        .overlay{
+            if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,onClose:{interfaceSheet=false}).transition(.opacity)}
+        }.animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:interfaceSheet)
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
         if inlineSelection{
@@ -178,8 +183,10 @@ import LocalBookCore
                     performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(viewport.width),height:Double(viewport.height)))
                 })
                 .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
-                    if value.translation.width < -CGFloat(layout.touchSlop){turn(1)}
-                    else if value.translation.width > CGFloat(layout.touchSlop){turn(-1)}
+                    guard !readerMenuVisible,!interfaceSheet,preferences.controls.allowSwipe else{return}
+                    let direction=preferences.controls.rightToLeft ? -1:1
+                    if value.translation.width < -CGFloat(layout.touchSlop){turn(direction)}
+                    else if value.translation.width > CGFloat(layout.touchSlop){turn(-direction)}
                 })
         }
     }
@@ -257,7 +264,6 @@ import LocalBookCore
     }
     private func settingsSheets<V:View>(_ view:V)->some View{
         view
-        .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
         .sheet(isPresented:$brightnessSheet){
             NavigationStack{Form{HStack{Image(systemName:"sun.min");Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max")};Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
         }
@@ -397,9 +403,13 @@ import LocalBookCore
         view
         .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
         .onChange(of:page){_,_ in inlineSelection=false;selectionRange=NSRange(location:0,length:0);if layout.pageSlider{sliderPosition=Double(page)}}
-        .onChange(of:preferences){_,value in
-            if let data=try? JSONEncoder().encode(value.validated){preferenceData=data}
-            rebuild()
+        .onChange(of:preferences){_,_ in
+            layoutUpdate?.cancel()
+            layoutUpdate=Task{@MainActor in
+                do{try await Task.sleep(for:.milliseconds(85));try Task.checkCancellation()}catch{return}
+                if let data=try? JSONEncoder().encode(preferences.validated){preferenceData=data}
+                rebuild()
+            }
         }
 
     }
@@ -413,7 +423,11 @@ import LocalBookCore
         }
         .onChange(of:scheme){_,_ in rebuild()}
         .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
-        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false;grantedPOST=false}
+        .onDisappear{
+            layoutUpdate?.cancel()
+            if initialized,let data=try? JSONEncoder().encode(preferences.validated){preferenceData=data}
+            autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false;grantedPOST=false
+        }
     }
     private var directoryChapters:[ChapterRecord]{
         let filtered=chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}
@@ -472,7 +486,7 @@ import LocalBookCore
                 menuControl("日夜","circle.lefthalf.filled"){preferences.theme=preferences.theme == .dark ? .paper:.dark}
             }
             HStack{
-                Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.disabled(position==0 || work != nil)
+                Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.font(.system(size:16,weight:.medium)).disabled(position==0 || work != nil)
                 Slider(value:$sliderPosition,in:0...Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),step:1,onEditingChanged:{editing in
                     if !editing{
                         let index=Int(sliderPosition.rounded())
@@ -481,8 +495,8 @@ import LocalBookCore
                             let target=chapters[index];jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
                         }
                     }
-                }).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
-                Button("下一章"){readerMenuVisible=false;changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
+                }).controlSize(.small).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
+                Button("下一章"){readerMenuVisible=false;changeChapter(1)}.font(.system(size:16,weight:.medium)).disabled(position+1>=chapters.count || work != nil)
             }.font(.caption)
             HStack{
                 menuControl("目录","list.bullet"){readerMenuVisible=false;directory=true}
@@ -612,7 +626,7 @@ import LocalBookCore
         guard work==nil,delta != 0 else{return}
         guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
-        withAnimation(layout.animation == .none ? nil:.easeInOut(duration:0.22)){page+=delta}
+        withAnimation(layout.animation == .none || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
         anchor=pages[page].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
@@ -739,6 +753,9 @@ import LocalBookCore
     }
     private func performTap(_ action:ReaderTapAction){
         guard work==nil else{return}
+        if interfaceSheet{interfaceSheet=false;return}
+        if readerMenuVisible{readerMenuVisible=false;return}
+        if !preferences.controls.allowTap,action != .settings{return}
         switch action{
         case .none:break
         case .previousPage:turn(-1)

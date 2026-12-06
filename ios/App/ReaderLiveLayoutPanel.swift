@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import TypographyCore
+
+struct ReaderNumberRow:View{
+    let title:String
+    @Binding var value:Double
+    let range:ClosedRange<Double>
+    var step:Double=1
+    var body:some View{
+        HStack(spacing:8){
+            Text(title).font(.subheadline)
+            Spacer(minLength:4)
+            button("minus",delta:-step)
+            Text(value.formatted(.number.precision(.fractionLength(0...2))))
+                .font(.system(size:14,weight:.medium,design:.monospaced)).frame(minWidth:40)
+            button("plus",delta:step)
+        }.padding(.vertical,3)
+    }
+    private func button(_ symbol:String,delta:Double)->some View{
+        Button{value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}label:{
+            Image(systemName:symbol).font(.system(size:13,weight:.semibold)).frame(width:36,height:40)
+                .background(Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(.plain).accessibilityLabel((delta<0 ? "减少":"增加")+title)
+    }
+}
+
+struct ReaderLiveLayoutPanel:View{
+    @Binding var preferences:ReadingPreferences
+    let onClose:()->Void
+    @State private var section=0
+    @State private var translucent=false
+    @State private var library=false
+    @State private var images=false
+    @AppStorage("reader.ccssne.shareLayout") private var shareLayout=true
+    private let names=["界面","正文排版","边距","信息","阅读背景","翻页设置"]
+    private func bind<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{
+        Binding(get:{preferences.layout[keyPath:key]},set:{var v=preferences.layout;v[keyPath:key]=$0;preferences.layout=v})
+    }
+    var body:some View{
+        GeometryReader{geo in
+            ZStack(alignment:.bottom){
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform:onClose)
+                VStack(spacing:0){
+                    HStack{
+                        if section != 0{Button{section=0}label:{Image(systemName:"chevron.left")}}
+                        Text(names[section]).font(.headline)
+                        Spacer()
+                        Button{translucent.toggle()}label:{Image(systemName:translucent ? "eye.fill":"eye")}
+                            .accessibilityLabel("透视正文")
+                        Button("完成",action:onClose)
+                    }.font(.subheadline).padding(12)
+                    Divider()
+                    ScrollView{VStack(alignment:.leading,spacing:12){panelContent}.padding(14)}
+                        .frame(maxHeight:min(geo.size.height*0.46,400))
+                }
+                .background{RoundedRectangle(cornerRadius:20).fill(.regularMaterial).opacity(translucent ? 0.25:0.98)}
+                .background{RoundedRectangle(cornerRadius:20).fill(Color(uiColor:.systemBackground)).opacity(translucent ? 0.08:0.8)}
+                .overlay{RoundedRectangle(cornerRadius:20).strokeBorder(Color.secondary.opacity(0.18),lineWidth:0.5).allowsHitTesting(false)}
+                .shadow(color:.black.opacity(translucent ? 0:0.12),radius:10,y:3)
+                .padding(8)
+            }
+        }
+        .sheet(isPresented:$library){OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout)}
+        .sheet(isPresented:$images){
+            NavigationStack{ScrollView{LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:4)){
+                ForEach(OriginalReaderStyle.backgrounds){item in
+                    Button{preferences.backgroundAsset=item.asset;images=false}label:{
+                        VStack{Image(item.asset).resizable().scaledToFill().frame(height:78).clipped();Text(item.name).font(.caption2)}
+                    }.buttonStyle(.plain)
+                }
+            }.padding()}.navigationTitle("背景图片").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){images=false}}}}
+        }
+    }
+    @ViewBuilder private var panelContent:some View{
+        switch section{
+        case 0:
+            Picker("字体",selection:$preferences.font){Text("常规黑体").tag(ReaderFont.sans);Text("宋体").tag(ReaderFont.serif);Text("粗体").tag(ReaderFont.bold)}.pickerStyle(.segmented)
+            ReaderNumberRow(title:"字号",value:$preferences.fontSize,range:12...40,step:0.5)
+            link(1,"text.alignleft");link(2,"rectangle.inset.filled");link(3,"info.circle");link(4,"paintpalette");link(5,"book.pages")
+        case 1:
+            ReaderNumberRow(title:"行距",value:$preferences.lineSpacing,range:0...40)
+            ReaderNumberRow(title:"段距",value:$preferences.paragraphSpacing,range:0...40)
+            ReaderNumberRow(title:"字间距",value:bind(\.letterSpacing),range:0...12,step:0.1)
+            ReaderNumberRow(title:"段首缩进（字）",value:bind(\.indent),range:0...4)
+            Toggle("两端对齐",isOn:bind(\.justify));Toggle("下划线",isOn:bind(\.underline))
+        case 2:
+            ReaderNumberRow(title:"正文左边距",value:bind(\.left),range:0...60)
+            ReaderNumberRow(title:"正文右边距",value:bind(\.right),range:0...60)
+            ReaderNumberRow(title:"正文上边距",value:bind(\.top),range:0...60)
+            ReaderNumberRow(title:"正文下边距",value:bind(\.bottom),range:0...60)
+        case 3:
+            Toggle("页眉",isOn:bind(\.headerVisible));Toggle("页脚",isOn:bind(\.footerVisible))
+            ForEach(0..<6,id:\.self){index in
+                Picker((index<3 ? "页眉":"页脚")+["左","中","右"][index%3],selection:Binding(get:{index<3 ? preferences.layout.header[index]:preferences.layout.footer[index-3]},set:{var v=preferences.layout;if index<3{v.header[index]=$0}else{v.footer[index-3]=$0};preferences.layout=v})){
+                    ForEach(OriginalTipContent.allCases,id:\.self){Text($0.title).tag($0)}
+                }
+            }
+            ReaderNumberRow(title:"信息字号",value:bind(\.tipSize),range:8...20)
+        case 4:
+            HStack{Button("主题样式库"){library=true};Spacer();Button("背景图片"){images=true}}
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8){
+                ForEach(Array(ReaderTheme.allCases.enumerated()),id:\.offset){index,theme in
+                    Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
+                        VStack(spacing:4){Text(String(index+1)).font(.headline);Text(theme.rawValue).font(.caption2)}
+                            .frame(maxWidth:.infinity,minHeight:48)
+                            .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
+                            .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.theme==theme ? Color.primary:Color.clear,lineWidth:1.5)}
+                    }.buttonStyle(.plain)
+                }
+            }
+            if preferences.backgroundAsset != nil{ReaderNumberRow(title:"背景透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05);Button("移除背景图片"){preferences.backgroundAsset=nil}}
+            Button("应用纯白缩进模板"){preferences = .whiteIndented}
+        default:
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:10){
+                ForEach(OriginalPageAnimation.allCases,id:\.self){mode in
+                    Button{preferences.layout.animation=mode}label:{
+                        VStack(spacing:5){Image(systemName:mode == .scroll ? "arrow.up.arrow.down":mode == .none ? "doc.text":"book.pages").font(.title2);Text(mode.title).font(.caption)}
+                            .frame(maxWidth:.infinity,minHeight:58).background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
+                            .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.layout.animation==mode ? Color.primary:Color.clear,lineWidth:1.5)}
+                    }.buttonStyle(.plain)
+                }
+            }
+            Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))
+            Toggle("启用滑动翻页",isOn:Binding(get:{preferences.controls.allowSwipe},set:{preferences.controls.allowSwipe=$0}))
+        }
+    }
+    private func link(_ index:Int,_ symbol:String)->some View{
+        Button{section=index}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)
+    }
+}

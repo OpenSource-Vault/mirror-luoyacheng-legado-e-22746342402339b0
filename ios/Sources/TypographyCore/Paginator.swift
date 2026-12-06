@@ -14,8 +14,8 @@ public enum PaginationError:Error {case invalidSize,limit,noProgress}
 public enum Paginator {
     public static func attributed(_ text:String,fontName:String="PingFangSC-Regular",fontSize:CGFloat=20,lineSpacing:CGFloat=8,paragraphSpacing:CGFloat=0,color:CGColor=CGColor(gray:0,alpha:1),letterSpacing:CGFloat=0,indent:CGFloat=0,justify:Bool=false,underline:Bool=false)->NSAttributedString{
         let font=CTFontCreateWithName(fontName as CFString,max(12,min(40,fontSize)),nil)
-        var spacing=max(0,min(24,lineSpacing))
-        var paragraph=max(0,min(24,paragraphSpacing))
+        var spacing=max(0,min(40,lineSpacing))
+        var paragraph=max(0,min(40,paragraphSpacing))
         var firstIndent=max(0,min(4,indent))*max(12,min(40,fontSize))
         var alignment:CTTextAlignment=justify ? .justified:.natural
         let style=withUnsafePointer(to:&spacing){line in

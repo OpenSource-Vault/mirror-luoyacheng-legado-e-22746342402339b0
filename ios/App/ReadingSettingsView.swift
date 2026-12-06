@@ -23,11 +23,15 @@ struct ReadingSettingsView:View{
                     }
                     if let name=preferences.systemFontName{Text(name).font(.caption);Button("使用内置字体"){preferences.systemFontName=nil}}
                     slider("字号",value:$preferences.fontSize,range:12...40)
-                    slider("行距",value:$preferences.lineSpacing,range:0...24)
-                    slider("段距",value:$preferences.paragraphSpacing,range:0...24)
-                    slider("字间距",value:layout(\.letterSpacing),range:0...12)
-                    slider("段首缩进（字）",value:layout(\.indent),range:0...4)
-                    Toggle("下划线",isOn:layout(\.underline))
+                    NavigationLink("正文排版"){
+                        Form{
+                            ReaderNumberRow(title:"行距",value:$preferences.lineSpacing,range:0...40)
+                            ReaderNumberRow(title:"段距",value:$preferences.paragraphSpacing,range:0...40)
+                            ReaderNumberRow(title:"字间距",value:layout(\.letterSpacing),range:0...12,step:0.1)
+                            ReaderNumberRow(title:"段首缩进（字）",value:layout(\.indent),range:0...4)
+                            Toggle("两端对齐",isOn:layout(\.justify));Toggle("下划线",isOn:layout(\.underline))
+                        }.navigationTitle("正文排版")
+                    }
                     Picker("简繁转换",selection:$conversion){Text("原文").tag(ChineseConversion.original);Text("简体").tag(ChineseConversion.simplified);Text("繁体").tag(ChineseConversion.traditional)}
                     NavigationLink("边距"){OriginalReaderPaddingView(preferences:$preferences)}
                     NavigationLink("信息"){OriginalReaderTipsView(preferences:$preferences)}
@@ -54,7 +58,7 @@ struct ReadingSettingsView:View{
                         .padding(CGFloat(preferences.validated.margin)).frame(maxWidth:.infinity,alignment:.leading)
                         .background{ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().opacity(preferences.backgroundOpacity).clipped()}}.clipped()}
                 }
-                Button("应用中文小说默认排版"){preferences=ReadingPreferences()}
+                Button("应用纯白缩进模板"){preferences = .whiteIndented}
             }.sheet(isPresented:$styleLibrary){OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout)}
             .sheet(isPresented:$backgroundLibrary){NavigationStack{ScrollView{LazyVGrid(columns:[GridItem(.adaptive(minimum:100))]){ForEach(OriginalReaderStyle.backgrounds){item in Button{preferences.backgroundAsset=item.asset;backgroundLibrary=false}label:{VStack{Image(item.asset).resizable().scaledToFill().frame(height:120).clipped();Text(item.name).font(.caption)}}.buttonStyle(.plain)}}.padding()}.navigationTitle("背景图片").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){backgroundLibrary=false}}}}}
             .navigationTitle("界面").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){preferences=preferences.validated;dismiss()}}}
@@ -62,9 +66,6 @@ struct ReadingSettingsView:View{
     }
     private func layout<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{Binding(get:{preferences.layout[keyPath:key]},set:{var next=preferences.layout;next[keyPath:key]=$0;preferences.layout=next})}
     private func slider(_ title:String,value:Binding<Double>,range:ClosedRange<Double>)->some View{
-        VStack(alignment:.leading){
-            Text("\(title) · \(Int(value.wrappedValue))")
-            Slider(value:value,in:range,step:1)
-        }
+        ReaderNumberRow(title:title,value:value,range:range,step:0.5)
     }
 }

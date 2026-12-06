@@ -13,7 +13,7 @@ struct OriginalReaderBehaviorView:View{
             Toggle("正文两端对齐",isOn:binding(\.justify))
             Toggle("选择文字",isOn:binding(\.selectText))
             Toggle("显示亮度调节",isOn:binding(\.showBrightness))
-            VStack(alignment:.leading){Text("翻页触摸阈值 · \(Int(preferences.layout.touchSlop))");Slider(value:binding(\.touchSlop),in:15...100,step:1)}
+            ReaderNumberRow(title:"翻页触摸阈值",value:binding(\.touchSlop),range:15...100,step:5)
             ReaderInteractionSettings(value:Binding(get:{preferences.controls},set:{preferences.controls=$0}))
         }.navigationTitle("阅读设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
     }
@@ -21,7 +21,7 @@ struct OriginalReaderBehaviorView:View{
 struct OriginalReaderPaddingView:View{
     @Binding var preferences:ReadingPreferences
     private func binding<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{Binding(get:{preferences.layout[keyPath:key]},set:{var value=preferences.layout;value[keyPath:key]=$0;preferences.layout=value})}
-    private func row(_ name:String,_ key:WritableKeyPath<OriginalReaderLayout,Double>,max:Double)->some View{VStack(alignment:.leading){Text(name+" · "+String(Int(preferences.layout[keyPath:key])));Slider(value:binding(key),in:0...max,step:1)}}
+    private func row(_ name:String,_ key:WritableKeyPath<OriginalReaderLayout,Double>,max:Double)->some View{ReaderNumberRow(title:name,value:binding(key),range:0...max)}
     var body:some View{
         Form{
             Section("页眉"){Toggle("显示分隔线",isOn:binding(\.headerLine));row("上",\.headerTop,max:30);row("下",\.headerBottom,max:30);row("左",\.headerLeft,max:30);row("右",\.headerRight,max:30)}
@@ -41,7 +41,7 @@ struct OriginalReaderTipsView:View{
         Form{
             Section("页眉"){Toggle("显示",isOn:binding(\.headerVisible));positions(true)}
             Section("页脚"){Toggle("显示",isOn:binding(\.footerVisible));positions(false)}
-            Section("页眉页脚"){VStack(alignment:.leading){Text("字号 · \(Int(preferences.layout.tipSize))");Slider(value:binding(\.tipSize),in:8...20,step:1)}
+            Section("页眉页脚"){ReaderNumberRow(title:"字号",value:binding(\.tipSize),range:8...20)
                 TextField("文字颜色 HEX（留空默认）",text:Binding(get:{preferences.layout.tipColor ?? ""},set:{var v=preferences.layout;v.tipColor=$0.isEmpty ? nil:$0;if $0.isEmpty || ReadingPreferences.rgb($0) != nil{preferences.layout=v}}))
                 TextField("分隔线颜色 HEX（留空默认）",text:Binding(get:{preferences.layout.dividerColor ?? ""},set:{var v=preferences.layout;v.dividerColor=$0.isEmpty ? nil:$0;if $0.isEmpty || ReadingPreferences.rgb($0) != nil{preferences.layout=v}}))
             }
