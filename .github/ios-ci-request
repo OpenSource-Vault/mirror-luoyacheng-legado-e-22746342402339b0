@@ -1,2 +1,2 @@
-E
-P0 local source import: UIKit Files picker + dismissal-gated preview, mixed import and readback regression. Validate tests and both unsigned builds; no release.
+F
+RC.5 build 29: user authorized P0 local source import test candidate. E baseline passed 418 tests (414 passed, 4 named private skips) and both builds. Revalidate same commit and publish distinct unsigned prerelease only after every gate passes.
