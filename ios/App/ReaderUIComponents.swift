@@ -190,7 +190,7 @@ struct ReaderSettingsLabel:View{
               let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
         guard lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
         let result=UIImage(cgImage:thumb)
-        if shared.count>=64{shared.removeAll()}
+        if shared.count>=64,shared[key(url,source:source)]==nil{shared.removeValue(forKey:shared.keys.sorted().first ?? "")}
         shared[key(url,source:source)]=Cached(source:source,image:result)
         return result
     }

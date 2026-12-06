@@ -850,7 +850,8 @@ import UniformTypeIdentifiers
     private func displayedShelfCover(_ book:LibraryRecord)->UIImage?{
         guard let raw=book.fields["coverUrl"]?.string,
               let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return nil}
-        return ReaderSourceImage.cached(raw,source:source) ?? shelfImages[shelfImageKey(book)]
+        // Do not display a stale image after source definition changes.
+        return ReaderSourceImage.cached(raw,source:source)
     }
     private func shelfImageKey(_ book:LibraryRecord)->String{book.id+"\u{1f}"+(book.fields["coverUrl"]?.string ?? "")}
     private var shelfCoverConsent:String{

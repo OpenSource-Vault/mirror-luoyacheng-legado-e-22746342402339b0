@@ -24,10 +24,7 @@ import WebLoginCore
     @State private var message=""
     @State private var categoryRequestID=UUID()
     private var selected:SourceDocument?{eligible.first{$0.id==selectedID}}
-    private var categories:[ExploreCategory]{
-        guard let source=selected else{return []}
-        return ExploreCategory.usesScript(source) ? dynamic : ((try? ExploreCategory.categories(source)) ?? [])
-    }
+    private var categories:[ExploreCategory]{selected == nil ? []:dynamic}
     private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
     @State private var keyword=""
     @State private var groupPopup=false
@@ -43,7 +40,7 @@ import WebLoginCore
                     Button{
                         work?.cancel();dynamic=[];message=""
                         selectedID=selectedID==source.id ? "":source.id
-                        if selectedID==source.id,ExploreCategory.usesScript(source){prepare()}
+                        if selectedID==source.id{prepare()}
                     }label:{
                         HStack{
                             Text(source.name).font(.system(size:16*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2)
@@ -56,12 +53,12 @@ import WebLoginCore
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         if (try? LoginPolicy(source:source)) != nil{Button("登录"){loggingIn=source}}
                         Button("搜索"){searching=source}
-                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";if ExploreCategory.usesScript(source){prepare()}}
+                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";prepare()}
                         if ExploreCategory.usesScript(source){Button("允许此分类脚本同源联网并重试"){selectedID=source.id;prepare(network:true)}}
                         Button("删除",role:.destructive){deleting=source}
                     }
                     if selectedID==source.id{
-                        if ExploreCategory.usesScript(source),categories.isEmpty{
+                        if categories.isEmpty{
                             if work != nil{ProgressView().padding(8)}
                             else if !message.isEmpty{Button("重试"){prepare()}.padding(8)}
                         }
@@ -85,7 +82,7 @@ import WebLoginCore
         .overlay{
             if groupPopup{
                 ReaderOriginalPopup(count:discoveryGroups.count+1,close:{groupPopup=false}){
-                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部",centered:true)}.buttonStyle(.plain)
                     ForEach(discoveryGroups,id:\.self){name in
                         Button{keyword="group:"+name;groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
                     }
@@ -113,10 +110,20 @@ import WebLoginCore
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
     private func prepare(network:Bool=false){
-        guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
+        guard let source=selected else{return}
         work?.cancel()
         let requestID=UUID();categoryRequestID=requestID
-        dynamic=[];message=""
+        work=nil;dynamic=[];message=""
+        guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{
+            message="书源地址不是受支持的 HTTPS 地址，无法加载分类。";return
+        }
+        if !ExploreCategory.usesScript(source){
+            do{
+                dynamic=try ExploreCategory.categories(source)
+                if dynamic.isEmpty{message="没有可用的分类：分类为空、格式不受支持或地址不在书源允许的域名内。"}
+            }catch{message="分类规则解析失败："+error.localizedDescription}
+            return
+        }
         work=Task{@MainActor in
             defer{if categoryRequestID==requestID{work=nil}}
             do{
@@ -125,7 +132,7 @@ import WebLoginCore
                 let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network,authorization:lease),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
                 guard selected==source,categoryRequestID==requestID else{return}
-                dynamic=values;message=values.isEmpty ? "暂无分类":""
+                dynamic=values;message=values.isEmpty ? "脚本未返回可用分类，可能为空或返回了不支持的地址。":""
             }catch is CancellationError{}catch{if selected==source,categoryRequestID==requestID{message="分类加载失败："+error.localizedDescription+"。可重试或查看书源设置。"}}
         }
     }

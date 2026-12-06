@@ -5,6 +5,7 @@ import UIKit
 @MainActor struct ReaderAlternateIconSettingsView:View{
     @Environment(\.readerChrome) private var chrome
     @AppStorage("reader.appliedAlternateIcon") private var appliedIcon=""
+    @AppStorage("reader.hasAppliedAlternateIcon") private var hasAppliedIcon=false
     @Environment(\.scenePhase) private var scenePhase
     private var selected:String?{appliedIcon.isEmpty ? nil:appliedIcon}
     @State private var changing=false
@@ -31,7 +32,7 @@ import UIKit
         .alert("应用图标",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func reconcile(){
-        if let name=UIApplication.shared.alternateIconName,choices.contains(name){appliedIcon=name}
+        if !hasAppliedIcon,let name=UIApplication.shared.alternateIconName,choices.contains(Optional(name)){appliedIcon=name;hasAppliedIcon=true}
         // A nil read during an icon change is not proof of a default icon.
         // Retain the last successful system callback until a new change succeeds.
     }
@@ -42,7 +43,7 @@ import UIKit
             Task{@MainActor in
                 changing=false
                 if let failure{error=failure.localizedDescription}
-                else{appliedIcon=name ?? ""}
+                else{appliedIcon=name ?? "";hasAppliedIcon=true}
             }
         }
     }

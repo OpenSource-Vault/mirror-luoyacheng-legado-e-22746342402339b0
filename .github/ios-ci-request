@@ -1,2 +1,2 @@
 E
-RC.6 device-feedback: UI, icon, paging, local import hub, reader defaults and cover reuse. Full tests and unsigned builds, no release.
+RC.6 device feedback follow-up: static discovery diagnostics, icon callback reconciliation, source-bound cover cache. Full tests and builds without release.
