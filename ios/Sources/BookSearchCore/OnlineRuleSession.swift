@@ -31,19 +31,25 @@ public actor OnlineRuleSession {
     private enum Stage{
         case selector(String),script(String)
     }
-    // Parse an explicitly delimited chain, preflight every stage before executing
-    // any script. Embedded closing tags in a JS string are not supported.
+    // Original AnalyzeRule also permits selector@js:script. Preflight every
+    // selector before evaluating any source script; extracted output is data.
     private static func stages(_ raw:String,list:Bool,permission:SearchPermission)throws->[Stage]{
         var rule=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if list && (rule.hasPrefix("-") || rule.hasPrefix("+")){rule.removeFirst()}
         guard !rule.isEmpty,rule.utf8.count<=64*1024,!rule.contains("\0") else{throw SearchFailure.unsupported}
         var stages:[Stage]=[]
         while !rule.isEmpty{
-            if rule.lowercased().hasPrefix("@js:"){
+            let opening=rule.range(of:"<js>",options:.caseInsensitive)
+            if let suffix=rule.range(of:"@js:",options:.caseInsensitive),
+               opening.map({suffix.lowerBound<$0.lowerBound}) ?? true{
                 guard permission.allowScript else{throw SearchFailure.permission}
-                stages.append(.script(rule));break
+                let prefix=String(rule[..<suffix.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
+                let script=String(rule[suffix.upperBound...])
+                guard !script.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{throw SearchFailure.unsupported}
+                if !prefix.isEmpty{stages.append(.selector(prefix))}
+                stages.append(.script("@js:"+script));break
             }
-            if let opening=rule.range(of:"<js>",options:.caseInsensitive){
+            if let opening{
                 let prefix=String(rule[..<opening.lowerBound]).trimmingCharacters(in:.whitespacesAndNewlines)
                 if !prefix.isEmpty{stages.append(.selector(prefix))}
                 let rest=rule[opening.upperBound...]

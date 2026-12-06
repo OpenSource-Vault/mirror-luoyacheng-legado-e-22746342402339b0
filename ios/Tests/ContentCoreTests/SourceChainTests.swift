@@ -39,6 +39,11 @@ final class SourceChainTests:XCTestCase {
             "/toc":#"{"chapters":[{"name":"一","url":"/read","tag":"2026-12-06"}]}"#,
             "/read":#"{"body":"正文一"}"#
         ]
+        if script{
+            definition["ruleSearch"]=["bookList":"$.books[*]","name":"$.name@js:result","bookUrl":"$.url@js:result"]
+            definition["ruleToc"]=["chapterList":"$.chapters[*]","chapterName":"$.name@js:result","chapterUrl":"$.url@js:result","updateTime":"$.tag"]
+            definition["ruleContent"]=["content":"$.body@js:result"]
+        }
         if html{
             definition["ruleSearch"]=["bookList":"@CSS:div.book","name":"@CSS:a@text","bookUrl":"@CSS:a@href"]
             definition["ruleBookInfo"]=["name":"@CSS:h1@text","tocUrl":"@CSS:a@href"]

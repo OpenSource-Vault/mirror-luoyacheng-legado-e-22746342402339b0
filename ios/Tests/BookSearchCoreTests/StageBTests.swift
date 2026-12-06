@@ -317,6 +317,17 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(online.title,"新名")
         XCTAssertEqual(online.tocURL,"https://books.example.test/toc")
     }
+    func testOriginalSelectorAtJSSuffix()async throws{
+        let src=try source(),denied=try permission(src),grant=denied.grantingScript(true)
+        let rule="$.name@js:result.toUpperCase()"
+        XCTAssertThrowsError(try OnlineRuleSession.validate(rule,list:false,permission:denied))
+        XCTAssertThrowsError(try OnlineRuleSession.validate("$.name@js:",list:false,permission:grant))
+        let session=OnlineRuleSession(source:src,permission:grant)
+        let values=try await session.strings(rule,in:#"{"name":"abc"}"#)
+        XCTAssertEqual(values,["ABC"])
+        let mixed=try await session.strings("$.name<js>result+'!'</js>@js:result.toUpperCase()",in:#"{"name":"abc"}"#)
+        XCTAssertEqual(mixed,["ABC!"])
+    }
     func testSelectorThenScriptPipeline()async throws{
         let src=try source()
         let denied=try permission(src)
