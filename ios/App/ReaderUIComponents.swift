@@ -100,6 +100,7 @@ struct ReaderChrome {
     var fontScale:Double=1
     var shadow:Double=0
     var image:Data=Data()
+    var imageBlur:Double=0
     var defaultCover:Data=Data()
     var darkHeader=false
 }
@@ -114,7 +115,7 @@ struct ReaderPageBackground:View{
             ZStack{
                 chrome.background
                 if !chrome.image.isEmpty,let image=UIImage(data:chrome.image){
-                    Image(uiImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
+                    Image(uiImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).blur(radius:CGFloat(chrome.imageBlur)).clipped()
                     chrome.background.opacity(0.78)
                 }
             }
@@ -162,7 +163,7 @@ struct ReaderSettingsLabel:View{
     static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport) async throws -> UIImage {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil else{throw SearchFailure.permission}
         let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-        let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:lease)
+        let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:false,allowScript:false,authorization:lease)
         let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission)
         try Task.checkCancellation()
         guard response.data.count<=4*1024*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
