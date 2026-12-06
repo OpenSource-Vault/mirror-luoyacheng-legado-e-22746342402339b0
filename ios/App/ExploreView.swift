@@ -10,6 +10,7 @@ import WebLoginCore
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
+    @Environment(\.readerChrome) private var chrome
     @State private var editing:SourceDocument?
     @State private var searching:SourceDocument?
     @State private var loggingIn:SourceDocument?
@@ -35,7 +36,7 @@ import WebLoginCore
     }}
     var body:some View{
         ScrollView{
-            LazyVStack(spacing:0){
+            LazyVStack(spacing:12){
                 if shown.isEmpty{Text("当前没有发现源！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
                 ForEach(shown){source in
                     Button{
@@ -43,11 +44,11 @@ import WebLoginCore
                         selectedID=selectedID==source.id ? "":source.id
                     }label:{
                         HStack{
-                            Text(source.name).font(.system(size:16)).foregroundStyle(.primary)
+                            Text(source.name).font(.system(size:16*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2)
                             Spacer()
                             if selectedID==source.id,work != nil{ProgressView()}
                             Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
-                        }.padding(.horizontal,10).padding(.vertical,12).background(Color(uiColor:.secondarySystemBackground))
+                        }.padding(.horizontal,12).frame(minHeight:42).background(Color.primary.opacity(0.07),in:RoundedRectangle(cornerRadius:8))
                     }.buttonStyle(.plain).contextMenu{
                         Button("编辑"){editing=source}
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
@@ -74,16 +75,15 @@ import WebLoginCore
                             }
                         }.padding(10)
                     }
-                    Divider()
                 }
-            }
-        }.navigationTitle("发现").navigationBarTitleDisplayMode(.inline)
+            }.padding(.horizontal,16).padding(.vertical,12)
+        }.background{ReaderPageBackground()}.navigationTitle("发现").navigationBarTitleDisplayMode(.inline)
         .toolbar{
-            ToolbarItem(placement:.principal){TextField("搜索",text:$keyword).textFieldStyle(.plain).font(.subheadline)}
+            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"筛选发现源",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("全部"){group=nil;keyword=""}
-                ForEach(Array(Set(eligible.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=nil;keyword="group:"+name}}
-            }label:{Image(systemName:"square.stack")}}
+                ForEach(Array(Set(eligible.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=name;keyword=""}}
+            }label:{ReaderHeaderIcon(name:"square.stack")}.tint(chrome.headerInk)}
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.book,original:source,repository:repository){records=$0}}
         .sheet(item:$searching){source in NavigationStack{BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)}}

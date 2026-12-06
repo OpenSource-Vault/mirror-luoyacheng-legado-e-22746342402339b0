@@ -85,3 +85,68 @@ struct OriginalTOCLabel:View{
         }.accessibilityElement(children:.combine)
     }
 }
+
+
+// Shared original-style chrome. Theme colors remain separate from reader paper.
+import UIKit
+struct ReaderChrome {
+    var background=Color(uiColor:.systemBackground)
+    var header=Color(uiColor:.systemBackground)
+    var headerInk=Color.primary
+    var accent=Color.accentColor
+    var fontScale:Double=1
+    var shadow:Double=0
+    var image:Data=Data()
+    var darkHeader=false
+}
+private struct ReaderChromeKey:EnvironmentKey{static let defaultValue=ReaderChrome()}
+extension EnvironmentValues{
+    var readerChrome:ReaderChrome{get{self[ReaderChromeKey.self]}set{self[ReaderChromeKey.self]=newValue}}
+}
+struct ReaderPageBackground:View{
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        GeometryReader{geo in
+            ZStack{
+                chrome.background
+                if !chrome.image.isEmpty,let image=UIImage(data:chrome.image){
+                    Image(uiImage:image).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
+                    chrome.background.opacity(0.78)
+                }
+            }
+        }.ignoresSafeArea(edges:.bottom).accessibilityHidden(true)
+    }
+}
+struct ReaderHeaderSearch:View{
+    let placeholder:String
+    @Binding var text:String
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        HStack(spacing:6){
+            Image(systemName:"magnifyingglass").font(.system(size:16,weight:.medium))
+                .accessibilityHidden(true)
+            TextField("",text:$text,prompt:Text(placeholder).foregroundStyle(chrome.headerInk.opacity(0.92)))
+                .textFieldStyle(.plain).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .submitLabel(.search).accessibilityLabel(placeholder)
+            if !text.isEmpty{Button{ text="" }label:{Image(systemName:"xmark.circle.fill").font(.system(size:14))}.buttonStyle(.plain).accessibilityLabel("清空搜索")}
+        }.font(.system(size:16*chrome.fontScale)).foregroundStyle(chrome.headerInk)
+        .padding(.horizontal,10).frame(minHeight:34)
+        .background(chrome.headerInk.opacity(0.12),in:Capsule())
+    }
+}
+struct ReaderHeaderIcon:View{
+    let name:String
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{Image(systemName:name).font(.system(size:20,weight:.regular)).foregroundStyle(chrome.headerInk)}
+}
+struct ReaderSettingsLabel:View{
+    let title:String
+    var subtitle:String=""
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        VStack(alignment:.leading,spacing:6){
+            Text(title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary)
+            if !subtitle.isEmpty{Text(subtitle).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary)}
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,9)
+    }
+}

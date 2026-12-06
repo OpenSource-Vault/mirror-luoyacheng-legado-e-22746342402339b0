@@ -11,6 +11,7 @@ import WebLoginCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     let loginRegistry:LoginRegistry
+    @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
     @State private var group:String?
     @State private var editing:SourceDocument?
@@ -22,15 +23,15 @@ import WebLoginCore
     var body:some View{
         ScrollView{
             if visible.isEmpty{Text("RSS 源目前为空！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:4),spacing:0){
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:4),spacing:14){
                 ForEach(visible){source in
                     NavigationLink{
                         FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialSourceID:source.id)
                     }label:{
-                        VStack(spacing:16){
-                            Image("image_rss").resizable().scaledToFill().frame(width:50,height:50).clipped()
-                            Text(source.name).font(.system(size:13)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2,reservesSpace:true)
-                        }.frame(maxWidth:.infinity).padding(.vertical,16).padding(.horizontal,4)
+                        VStack(spacing:10){
+                            Image("image_rss").resizable().scaledToFit().frame(width:52,height:52).padding(2).background(Color.white,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
+                            Text(source.name).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2,reservesSpace:true)
+                        }.frame(maxWidth:.infinity).padding(.vertical,12).padding(.horizontal,3)
                     }.buttonStyle(.plain).contextMenu{
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         Button("编辑"){editing=source}
@@ -41,16 +42,16 @@ import WebLoginCore
                         Button("删除",role:.destructive){deleting=source}
                     }
                 }
-            }
-        }.navigationTitle("订阅").navigationBarTitleDisplayMode(.inline)
+            }.padding(.horizontal,8).padding(.top,8)
+        }.background{ReaderPageBackground()}.navigationTitle("订阅").navigationBarTitleDisplayMode(.inline)
         .toolbar{
-            ToolbarItem(placement:.principal){TextField("搜索",text:$keyword).textFieldStyle(.plain).font(.subheadline)}
-            ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{Image(systemName:"star")}}
+            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"订阅",text:$keyword)}
+            ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("全部"){group=nil;keyword=""}
-                ForEach(Array(Set(sources.filter{$0.kind == .rss && $0.enabled}.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=nil;keyword="group:"+name}}
-            }label:{Image(systemName:"square.stack")}}
-            ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}label:{Image(systemName:"gearshape")}}
+                ForEach(Array(Set(sources.filter{$0.kind == .rss && $0.enabled}.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=name;keyword=""}}
+            }label:{ReaderHeaderIcon(name:"square.stack")}.tint(chrome.headerInk)}
+            ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry)}label:{ReaderHeaderIcon(name:"gearshape")}}
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
         .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{

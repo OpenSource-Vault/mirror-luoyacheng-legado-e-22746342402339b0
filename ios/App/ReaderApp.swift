@@ -38,6 +38,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.accent.v1") private var accent:AppAccent = .blue
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
+    @AppStorage("reader.ccssne.ui.fontScale") private var uiFontScale=1.0
+    @AppStorage("reader.ccssne.ui.navShadow") private var navShadow=12.0
+    @AppStorage("reader.ccssne.ui.immersiveNavigation") private var immersiveNavigation=true
+    @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
+    @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
     @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
     @AppStorage("reader.ccssne.day.accent") private var dayAccent="E53935"
     @AppStorage("reader.ccssne.day.background") private var dayBackground="F5F5F5"
@@ -106,19 +111,29 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         if originalColors,let color=ReadingPreferences.rgb(darkTheme ? nightAccent:dayAccent){return Color(cgColor:color)}
         switch accent{case .blue:return .blue;case .teal:return .teal;case .purple:return .purple;case .rose:return .pink;case .neutral:return .primary}
     }
+    private var chrome:ReaderChrome{
+        let raw=darkTheme ? nightPrimary:dayPrimary
+        let hex=UInt32(raw.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) ?? 0x795548
+        let r=Double((hex>>16)&255)/255,g=Double((hex>>8)&255)/255,b=Double(hex&255)/255
+        func linear(_ value:Double)->Double{value<=0.04045 ? value/12.92:pow((value+0.055)/1.055,2.4)}
+        let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
+        let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)
+        let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
+        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),darkHeader:dark)
+    }
     private var navigation:some View{
         TabView(selection:$section){
             ForEach(availableSections){item in
                 NavigationStack{destination(item)
-                    .toolbarBackground(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightPrimary:dayPrimary) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground),for:.navigationBar)
+                    .toolbarBackground(chrome.header,for:.navigationBar)
                     .toolbarBackground(.visible,for:.navigationBar)
-                    .toolbarColorScheme(originalColors ? .dark:nil,for:.navigationBar)
-                    .toolbarBackground(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground),for:.tabBar)
+                    .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+                    .toolbarBackground(immersiveNavigation ? (originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground)):Color(uiColor:.systemBackground),for:.tabBar)
                     .toolbarBackground(.visible,for:.tabBar)
                 }
                     .tabItem{Label{Text(item.title)}icon:{Image(item.icon+(item==section ? "_s":"_e"))}}.tag(item)
             }
-        }
+        }.environment(\.readerChrome,chrome)
     }
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
@@ -160,7 +175,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     NavigationLink("离线规则调试"){RuleDebugView()}
                     NavigationLink("离线脚本调试"){ScriptDebugView()}
                     Toggle("暂停全部自动任务",isOn:$tasksPaused)
-                }.listStyle(.plain).navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
+                }.listStyle(.plain).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
             }
             Section("其它"){
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
@@ -169,15 +184,15 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","ic_cfg_about")}
                 Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:20){
             Image(icon).renderingMode(.template).resizable().scaledToFit().foregroundStyle(.secondary).frame(width:24,height:24)
-            VStack(alignment:.leading,spacing:4){Text(title).font(.system(size:16)).foregroundStyle(.primary);if !summary.isEmpty{Text(summary).font(.system(size:14)).foregroundStyle(.secondary)}}
+            ReaderSettingsLabel(title:title,subtitle:summary)
             Spacer(minLength:0)
-        }.frame(minHeight:summary.isEmpty ? 44:56,alignment:.leading).listRowSeparator(.hidden)
+        }.frame(minHeight:summary.isEmpty ? 44:64,alignment:.leading).listRowSeparator(.hidden).listRowBackground(Color.clear)
     }
     private var resourceSection:some View{
         Section("资源管理"){

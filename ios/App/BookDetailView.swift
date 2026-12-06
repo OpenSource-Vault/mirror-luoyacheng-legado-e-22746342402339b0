@@ -173,6 +173,7 @@ import UniformTypeIdentifiers
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
     @State private var importing=false
     @State private var importingEPUB=false
@@ -190,6 +191,10 @@ import UniformTypeIdentifiers
     @State private var shelfFile=SourceJSONFile()
     @State private var clearCacheConfirm=false
     @AppStorage("reader.ccssne.shelf.groups") private var groupData=Data()
+    @AppStorage("reader.ccssne.shelf.hiddenGroups") private var hiddenGroupData=Data()
+    @State private var groupSortDraft:ShelfSort = .recent
+    @State private var groupRefreshDraft=true
+    @AppStorage("reader.ccssne.shelf.groupOptions") private var groupOptionsData=Data()
     @State private var groupEditor:String?
     @State private var groupName=""
     @State private var groupEditing=false
@@ -210,13 +215,13 @@ import UniformTypeIdentifiers
     @State private var groupChange:ShelfGroupChange = .replace
     @State private var editing:LibraryRecord?
     @State private var jobs:[OfflineJob]=[]
-    private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:sort)}
+    private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:groupSettings[groupKey(group)]?.sort ?? sort)}
     @State private var error=""
     var body:some View {
         shelfList
             .navigationTitle("书架").navigationBarTitleDisplayMode(.inline)
             .toolbar{
-                ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{Image(systemName:"magnifyingglass")}}
+                ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}}
                 ToolbarItem(placement:.topBarTrailing){shelfMenu}
             }
             .confirmationDialog("本地书籍",isPresented:$localChoice,titleVisibility:.visible){
@@ -229,15 +234,7 @@ import UniformTypeIdentifiers
                 Picker("排序",selection:$sort){Text("最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
-            .sheet(isPresented:$groupSheet){NavigationStack{List{
-                ForEach(groupNames,id:\.self){name in
-                    HStack{Text(name);Spacer();Button("编辑"){groupEditor=name;groupName=name;groupEditing=true}.buttonStyle(.borderless)
-                        Menu{Button("删除",role:.destructive){renameGroup(name,to:nil)}}label:{Image(systemName:"ellipsis")}}
-                }.onMove{from,to in var names=groupNames;names.move(fromOffsets:from,toOffset:to);saveGroups(names)}
-            }.navigationTitle("分组管理").toolbar{
-                ToolbarItem(placement:.cancellationAction){Button("关闭"){groupSheet=false}}
-                ToolbarItem(placement:.topBarTrailing){Button{groupEditor=nil;groupName="";groupEditing=true}label:{Image(systemName:"plus")}}
-            }.alert("分组名称",isPresented:$groupEditing){TextField("名称",text:$groupName);Button("确定"){renameGroup(groupEditor,to:groupName)};Button("取消",role:.cancel){}}}}
+            .sheet(isPresented:$groupSheet){groupManager}
             .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
             .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
             .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
@@ -284,18 +281,18 @@ import UniformTypeIdentifiers
                     startAutoRefresh()
                 }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
             }
-            .refreshable{await reload()}
+            .refreshable{if groupSettings[groupKey(group)]?.refresh != false{await reload()}}
     }
     private var shelfList:some View{
         VStack(spacing:0){
             ScrollView(.horizontal,showsIndicators:false){
                 HStack(spacing:20){
-                    groupTab("全部",value:nil)
-                    groupTab("未分组",value:"")
-                    ForEach(groupNames,id:\.self){name in groupTab(name,value:name)}
+                    if !hiddenGroups.contains(groupKey(nil)){groupTab("全部",value:nil)}
+                    if !hiddenGroups.contains(groupKey("")){groupTab("未分组",value:"")}
+                    ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in groupTab(name,value:name)}
                 }.padding(.horizontal,16)
-            }
-            Divider()
+            }.background(chrome.background)
+            Rectangle().fill(Color.primary.opacity(0.13)).frame(height:0.5)
             if selecting{
                 HStack{
                     Button(Set(visible.map(\.id)).isSubset(of:selection) && !visible.isEmpty ? "取消全选":"全选"){let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}
@@ -310,7 +307,15 @@ import UniformTypeIdentifiers
                     }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
                 }.padding(.horizontal,12).padding(.vertical,8)
             }
-            if columns>=3 && !selecting{
+            if visible.isEmpty{
+                VStack(spacing:8){
+                    Spacer()
+                    Text(error.isEmpty ? (books.isEmpty ? "书架为空":"当前分组为空"):error)
+                        .font(.system(size:17*chrome.fontScale)).foregroundStyle(error.isEmpty ? Color.secondary:.red)
+                        .multilineTextAlignment(.center).padding(.horizontal,24)
+                    Spacer()
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            }else if columns>=3 && !selecting{
                 ScrollView{
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:min(6,max(3,columns))),spacing:16){
                         ForEach(visible){book in
@@ -326,21 +331,81 @@ import UniformTypeIdentifiers
             }else{
                 List{
                     if !error.isEmpty{Text(error).foregroundStyle(.red)}
-                    if books.isEmpty{Text("书架为空").foregroundStyle(.secondary)}
-                    ForEach(visible){book in shelfRow(book)}
-                }.listStyle(.plain)
+                    ForEach(visible){book in shelfRow(book).listRowSeparator(.hidden).listRowBackground(Color.clear)}
+                }.listStyle(.plain).scrollContentBackground(.hidden)
             }
-        }
+        }.background{ReaderPageBackground()}
     }
     private func groupTab(_ name:String,value:String?)->some View{
         Button{group=value}label:{
-            VStack(spacing:7){Text(name).font(.subheadline);Rectangle().fill(group==value ? Color.accentColor:.clear).frame(height:2)}
-                .fixedSize(horizontal:true,vertical:false).padding(.top,9)
+            VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:group==value ? .medium:.regular));Rectangle().fill(group==value ? chrome.accent:.clear).frame(height:2)}
+                .foregroundStyle(.primary).fixedSize(horizontal:true,vertical:false).padding(.top,10)
         }.buttonStyle(.plain)
     }
     private var groupNames:[String]{
         let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
         var seen=Set<String>();return (stored+Array(Set(books.flatMap(\.shelfGroups))).sorted()).filter{seen.insert($0).inserted}
+    }
+    private struct ShelfGroupSettings:Codable{
+        var sortCode:String;var refresh:Bool
+        var sort:ShelfSort{sortCode=="title" ? .title:sortCode=="author" ? .author:.recent}
+    }
+    private func groupKey(_ value:String?)->String{value.map{"group:"+$0} ?? "all"}
+    private var hiddenGroups:Set<String>{Set((try? JSONDecoder().decode([String].self,from:hiddenGroupData)) ?? [])}
+    private var groupSettings:[String:ShelfGroupSettings]{(try? JSONDecoder().decode([String:ShelfGroupSettings].self,from:groupOptionsData)) ?? [:]}
+    private func groupVisible(_ value:String?,_ show:Bool){
+        var keys=hiddenGroups;let key=groupKey(value)
+        if show{keys.remove(key)}else{keys.insert(key)}
+        // Always keep the All tab available as a safe navigation fallback.
+        keys.remove("all");hiddenGroupData=(try? JSONEncoder().encode(keys.sorted())) ?? Data()
+        if !show && group==value{group=nil}
+    }
+    private func editGroup(_ value:String?){
+        groupEditor=value;groupName=value ?? "";let options=groupSettings[groupKey(value)]
+        groupSortDraft=options?.sort ?? sort;groupRefreshDraft=options?.refresh ?? true;groupEditing=true
+    }
+    private var groupManager:some View{
+        VStack(spacing:0){
+            HStack{Text("分组管理").font(.system(size:22,weight:.medium));Spacer();Button{editGroup(nil)}label:{Image(systemName:"plus").font(.title2)}.accessibilityLabel("添加分组")}
+                .foregroundStyle(chrome.headerInk).padding(16).background(chrome.header)
+            ScrollView{
+                VStack(spacing:0){
+                    groupManagerRow("全部",value:nil,builtin:true)
+                    groupManagerRow("未分组",value:"",builtin:true)
+                    ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
+                }
+            }
+            HStack{Spacer();Button("确认"){groupSheet=false}.font(.system(size:17)).padding(16)}
+        }.background(chrome.background).presentationDetents([.large]).presentationDragIndicator(.hidden)
+        .sheet(isPresented:$groupEditing){
+            VStack(alignment:.leading,spacing:16){
+                Text(groupEditor==nil ? "添加分组":"编辑分组").font(.system(size:21,weight:.medium)).foregroundStyle(chrome.headerInk).frame(maxWidth:.infinity,alignment:.leading).padding(16).background(chrome.header)
+                TextField("分组名称",text:$groupName).textFieldStyle(.roundedBorder).disabled(groupEditor=="")
+                    .padding(.horizontal,16)
+                Picker("排序",selection:$groupSortDraft){Text("默认 / 最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}.padding(.horizontal,16)
+                Toggle("允许下拉刷新",isOn:$groupRefreshDraft).padding(.horizontal,16)
+                Spacer(minLength:8)
+                HStack{Spacer();Button("取消"){groupEditing=false};Button("确认"){
+                    let old=groupEditor,new=groupName.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if old==""{saveGroupOptions("",sort:groupSortDraft,refresh:groupRefreshDraft)}
+                    else{guard !new.isEmpty else{return};renameGroup(old,to:new);saveGroupOptions(new,sort:groupSortDraft,refresh:groupRefreshDraft)}
+                    groupEditing=false
+                }}.padding(16)
+            }.background(chrome.background).presentationDetents([.medium])
+        }
+    }
+    private func groupManagerRow(_ title:String,value:String?,builtin:Bool)->some View{
+        VStack(spacing:0){
+            HStack(spacing:12){Text(title).font(.system(size:16*chrome.fontScale));Spacer(minLength:0)
+                if value != nil{Button("编辑"){editGroup(value)}.buttonStyle(.plain).foregroundStyle(.secondary)}
+                if !builtin,let value{Menu{Button("删除",role:.destructive){renameGroup(value,to:nil)}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}}
+                Toggle("显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).labelsHidden().disabled(value==nil)
+            }.padding(.horizontal,16).frame(minHeight:62)
+            Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)
+        }
+    }
+    private func saveGroupOptions(_ value:String?,sort:ShelfSort,refresh:Bool){
+        var options=groupSettings;options[groupKey(value)]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh);groupOptionsData=(try? JSONEncoder().encode(options)) ?? Data()
     }
     private func saveGroups(_ names:[String]){groupData=(try? JSONEncoder().encode(names)) ?? Data()}
     private func renameGroup(_ old:String?,to raw:String?){
@@ -421,7 +486,7 @@ import UniformTypeIdentifiers
             NavigationLink("阅读历史"){historyList}
             Button("自动更新设置"){autoRefreshSettings=true}
             NavigationLink("日志"){DiagnosticsView()}
-        }label:{Image(systemName:"ellipsis").accessibilityLabel("更多")}
+        }label:{ReaderHeaderIcon(name:"ellipsis").accessibilityLabel("更多")}.tint(chrome.headerInk)
     }
     @ViewBuilder private func shelfRow(_ book:LibraryRecord)->some View{
         if selecting{
@@ -441,14 +506,14 @@ import UniformTypeIdentifiers
         HStack(alignment:.top,spacing:12){
             shelfCover(book).frame(width:66,height:90)
             VStack(alignment:.leading,spacing:6){
-                Text(book.title).font(.system(size:16)).foregroundStyle(.primary).lineLimit(1)
+                Text(book.title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary).lineLimit(1)
                 Label(book.author.isEmpty ? "未知作者":book.author,systemImage:"person").lineLimit(1)
                 Label(book.readingPosition?.chapterTitle ?? book.fields["durChapterTitle"]?.string ?? "未阅读",systemImage:"clock").lineLimit(1)
                 Label(book.fields["latestChapterTitle"]?.string ?? "",systemImage:"book.closed").lineLimit(1)
                 if showUpdate,let ms=book.fields["latestChapterTime"]?.int,ms>0{Text(Date(timeIntervalSince1970:Double(ms)/1000),style:.relative).font(.caption2)}
-            }.font(.caption).foregroundStyle(.secondary)
+            }.font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary)
             Spacer(minLength:0)
-        }.padding(.vertical,4)
+        }.padding(.vertical,6)
     }
     private func shelfCover(_ book:LibraryRecord)->some View{
         OriginalBookCover(book:book,repository:repository).overlay(alignment:.topTrailing){

@@ -24,6 +24,7 @@ struct SourceJSONFile:FileDocument {
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
     var transport:AnonymousSearchTransport?=nil
+    @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
     @State private var group:SourceGroupFilter = .all
     private func selectGroup(_ value:SourceGroupFilter = .all,enabled state:SourceEnabledFilter = .all,discovery:Int=0,login:Bool=false){group=value;enabled=state;discoveryFilter=discovery;loginFilter=login;checkFilter="全部"}
@@ -112,7 +113,7 @@ struct SourceJSONFile:FileDocument {
         List {
             if selecting && kind == .rss { batchSection }
             if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
-        }.listStyle(.plain)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .safeAreaInset(edge:.bottom){if selecting || kind == .book{selectionBar}}
     }
     @ViewBuilder private var importSection:some View {
@@ -195,6 +196,7 @@ struct SourceJSONFile:FileDocument {
             }
             Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
             Spacer(minLength:4)
+            Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.disabled(visible.isEmpty)
             Button("删除",role:.destructive){deleteConfirmation=true}.disabled(selection.isEmpty)
             if kind == .book{Menu{
                 Button("启用选中"){patch(SourceMetadataPatch(enabled:true))}
@@ -243,7 +245,7 @@ struct SourceJSONFile:FileDocument {
         .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
         .toolbar {
             ToolbarItem(placement:.principal){
-                TextField(kind == .book ? "搜索书源":"搜索订阅源",text:$keyword).font(.subheadline).textFieldStyle(.plain).autocorrectionDisabled().frame(maxWidth:180)
+                ReaderHeaderSearch(placeholder:kind == .book ? "搜索书源":"搜索订阅源",text:$keyword)
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
@@ -255,7 +257,7 @@ struct SourceJSONFile:FileDocument {
                     Button("更新时间排序"){domainSort="time"}
                     Button("响应时间排序"){domainSort="response"}
                     Button("是否启用"){domainSort="enabled"}
-                }label:{Image(systemName:"arrow.up.arrow.down")}
+                }label:{ReaderHeaderIcon(name:"arrow.up.arrow.down")}.tint(chrome.headerInk)
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
@@ -268,7 +270,7 @@ struct SourceJSONFile:FileDocument {
                     Button("启用发现"){selectGroup(discovery:1)}
                     Button("未启用发现"){selectGroup(discovery:2)}
                     ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self){name in Button(name){selectGroup(.named(name))}}
-                }label:{Image(systemName:"square.stack")}
+                }label:{ReaderHeaderIcon(name:"square.stack")}.tint(chrome.headerInk)
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
@@ -285,7 +287,7 @@ struct SourceJSONFile:FileDocument {
                         Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
                         Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
                     }
-                }label:{Image(systemName:"ellipsis")}
+                }label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.tint(chrome.headerInk)
             }
         }.disabled(busy)
         .overlay{if busy{ProgressView("处理中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
@@ -369,16 +371,16 @@ struct SourceJSONFile:FileDocument {
                 selecting=true
                 if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}
             }label:{
-                Image(systemName:selection.contains(source.id) ? "checkmark.square.fill":"square").font(.system(size:20))
+                Image(systemName:selection.contains(source.id) ? "checkmark.square.fill":"square").font(.system(size:21)).foregroundStyle(selection.contains(source.id) ? Color.accentColor:.secondary)
             }.buttonStyle(.borderless).accessibilityLabel("选择 "+source.name)
-            Text(source.name).font(.system(size:16)).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+            Text(source.name+(source.groups.isEmpty ? "":" ("+source.groups.joined(separator:",")+")")).font(.system(size:15*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
                 .contentShape(Rectangle()).onTapGesture{selecting=true;if selection.contains(source.id){selection.remove(source.id)}else{selection.insert(source.id)}}
             Toggle("",isOn:Binding(get:{source.enabled},set:{value in perform{
                 if !value{try loginRegistry.authorizationStore.revoke(sourceKey:source.id)}
                 records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))
             }}))
                 .labelsHidden().fixedSize().accessibilityLabel("启用 "+source.name)
-            Button{structuredEditor=EditorTarget(original:source)}label:{Image(systemName:"pencil").frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
+            Button{structuredEditor=EditorTarget(original:source)}label:{Image("ic_edit").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20).foregroundStyle(.primary).frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
             Menu{
                 NavigationLink("详情"){SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}
                 if kind == .book{Button(source.discoveryEnabled ? "禁用发现":"启用发现"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(discoveryEnabled:!source.discoveryEnabled))}}}
@@ -386,10 +388,10 @@ struct SourceJSONFile:FileDocument {
                 if let transport,source.kind == .book{NavigationLink("搜索"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)};NavigationLink("检测"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
                 Button("删除",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
             }label:{
-                Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)
+                Image(systemName:"ellipsis").rotationEffect(.degrees(90)).foregroundStyle(.primary).frame(width:28,height:36)
                     .overlay(alignment:.topTrailing){if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Circle().fill(.green).frame(width:8,height:8)}}
             }.accessibilityLabel("更多")
-        }.padding(.vertical,8).listRowInsets(EdgeInsets(top:4,leading:16,bottom:4,trailing:8))
+        }.frame(minHeight:55).listRowInsets(EdgeInsets(top:4,leading:16,bottom:4,trailing:8)).listRowBackground(Color.clear)
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {

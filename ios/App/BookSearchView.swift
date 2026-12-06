@@ -122,7 +122,7 @@ import SigmaCore
             }
         }.listStyle(.plain).navigationBarTitleDisplayMode(.inline)
         .toolbar{
-            ToolbarItem(placement:.principal){TextField("输入书名或作者",text:$query).submitLabel(.search).onSubmit{if canStart{confirming=true}else{scopeSheet=true}}.disabled(work != nil)}
+            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).onSubmit{if canStart{confirming=true}else{scopeSheet=true}}.disabled(work != nil)}
             ToolbarItem(placement:.topBarTrailing){
                 Button{if work != nil{work?.cancel()}else if canStart{confirming=true}else{scopeSheet=true}}label:{Image(systemName:work != nil ? "stop.circle":"magnifyingglass")}
             }
