@@ -91,6 +91,7 @@ import LocalBookCore
     @State private var speechSheet=false
     @State private var work:Task<Void,Never>?
     @State private var confirming=false
+    @State private var allowPOST=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
     @State private var persistVariables=false
@@ -143,7 +144,7 @@ import LocalBookCore
                 Button("上一章"){changeChapter(-1)}.disabled(position==0 || work != nil)
                 Spacer()
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
-                else if !book.isLocalBook && source != nil{Button(content==nil ? "加载正文":"刷新正文"){refresh=content != nil;confirming=true}}else{Text(book.isLocalBook ? "本地阅读":"离线阅读").font(.caption)}
+                else if !book.isLocalBook && source != nil{Button(content==nil ? "重试":"刷新正文"){refresh=content != nil;authorizeReading(allowScript:true,allowPOST:allowPOST)}}else{Text(book.isLocalBook ? "本地阅读":"离线阅读").font(.caption)}
                 Spacer()
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }}
@@ -213,7 +214,7 @@ import LocalBookCore
         .toolbar{
             if source != nil{
                 ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)}
-                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;confirming=true}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;authorizeReading(allowScript:true,allowPOST:allowPOST)}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
                 ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)}
             }
             if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark")}.disabled(onRechapter==nil || work != nil)}}
@@ -229,7 +230,10 @@ import LocalBookCore
             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
             Button("有效替换规则"){cleanupSheet=true}
             Button("阅读设置"){settings=true}
-            if source != nil{Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)}
+            if source != nil{
+                Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
+            }
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
             if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
             ForEach(preferences.controls.menu,id:\.self){item in
@@ -337,12 +341,7 @@ import LocalBookCore
     private func bookmarkAndAccess<V:View>(_ view:V)->some View{
         view
         .alert("添加书签",isPresented:$bookmarkSheet){TextField("备注（可选）",text:$bookmarkNote);Button("保存"){if let pos=currentPosition{enqueue(position:nil,bookmark:.add(ReadingBookmark(position:pos,note:String(bookmarkNote.prefix(200)))))}};Button("取消",role:.cancel){}}
-        .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
-            Button("加载静态规则"){authorizeReading(allowScript:false)}
-            Button("允许 JS 并加载"){authorizeReading(allowScript:true)}
-            Button("允许 POST 并加载"){authorizeReading(allowScript:false,allowPOST:true)}
-            Button("允许 JS 和 POST 并加载"){authorizeReading(allowScript:true,allowPOST:true)}
-        }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。POST 仅在本次明确选择后允许，并适用于本次授权期间的正文和分页加载。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
+
 
     }
     private func initializeReader<V:View>(_ view:V)->some View{
@@ -365,6 +364,13 @@ import LocalBookCore
                     position=index;anchor=0
                 }
             }catch{saveError="读取进度失败"}
+            if !book.isLocalBook,let source,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url){
+                do{
+                    guard try await repository.load().contains(source) else{throw SearchFailure.permission}
+                    readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                    grantedNetwork=true;grantedPOST=allowPOST;grantedScript=true
+                }catch{readerLease=nil;grantedNetwork=false}
+            }
             readCache()
         }
 
@@ -505,8 +511,11 @@ import LocalBookCore
                 }else if let chapter,let saved=try await repository.offlineChapter(bookID:book.id,url:chapter.url){
                     cached=ChapterContent(title:saved.title,text:saved.text)
                 }else if source != nil{
-                    let plan=try plan(allowScript:true)
-                    cached=try await ChapterLoader(transport:transport,cache:cache).cached(plan)
+                    // A cache miss or unsupported cached-plan construction must not
+                    // prevent the independently authorized online read.
+                    if let cachedPlan=try? plan(allowScript:true){
+                        cached=try await ChapterLoader(transport:transport,cache:cache).cached(cachedPlan)
+                    }else{cached=nil}
                 }else{cached=nil}
                 try Task.checkCancellation()
                 originalAvailable=cached != nil
@@ -518,7 +527,7 @@ import LocalBookCore
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin,online:true))
                     try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return
                 }
-                message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"请确认后加载正文"):(book.isLocalBook ? "":"已读取本地缓存")
+                message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"正文尚未加载，可重试或换源"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
             }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
         }
@@ -534,7 +543,7 @@ import LocalBookCore
                 originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
                 if !allowScript && !allowLogin && !allowScriptNetwork && !persistVariables{preloadNext()}
-            }catch is CancellationError{message="已取消"}catch{message="正文加载失败或规则暂不支持"}
+            }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+error.localizedDescription+"。可重试或换源。"}
         }
     }
     private func preloadNext(){

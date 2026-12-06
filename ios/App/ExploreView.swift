@@ -21,8 +21,8 @@ import WebLoginCore
     @State private var categoryID=""
     @State private var dynamic:[ExploreCategory]=[]
     @State private var work:Task<Void,Never>?
-    @State private var confirm=false
     @State private var message=""
+    @State private var categoryRequestID=UUID()
     private var selected:SourceDocument?{eligible.first{$0.id==selectedID}}
     private var categories:[ExploreCategory]{
         guard let source=selected else{return []}
@@ -43,6 +43,7 @@ import WebLoginCore
                     Button{
                         work?.cancel();dynamic=[];message=""
                         selectedID=selectedID==source.id ? "":source.id
+                        if selectedID==source.id,ExploreCategory.usesScript(source){prepare()}
                     }label:{
                         HStack{
                             Text(source.name).font(.system(size:16*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2)
@@ -55,12 +56,14 @@ import WebLoginCore
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         if (try? LoginPolicy(source:source)) != nil{Button("登录"){loggingIn=source}}
                         Button("搜索"){searching=source}
-                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";if ExploreCategory.usesScript(source){confirm=true}}
+                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";if ExploreCategory.usesScript(source){prepare()}}
+                        if ExploreCategory.usesScript(source){Button("允许此分类脚本同源联网并重试"){selectedID=source.id;prepare(network:true)}}
                         Button("删除",role:.destructive){deleting=source}
                     }
                     if selectedID==source.id{
                         if ExploreCategory.usesScript(source),categories.isEmpty{
-                            Button(work != nil ? "取消":"加载分类"){if let work{work.cancel()}else{confirm=true}}.padding(8)
+                            if work != nil{ProgressView().padding(8)}
+                            else if !message.isEmpty{Button("重试"){prepare()}.padding(8)}
                         }
                         if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
                         OriginalExploreFlow(spacing:6){
@@ -106,25 +109,23 @@ import WebLoginCore
         .onChange(of:keyword){_,_ in
             if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
         }
-        .confirmationDialog("运行此书源的分类脚本？",isPresented:$confirm,titleVisibility:.visible){
-            Button("允许离线计算"){prepare()}
-            Button("允许同源匿名网络并计算"){prepare(network:true)}
-        }
         .onDisappear{work?.cancel()}
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
     private func prepare(network:Bool=false){
-        guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url),work==nil else{return}
-        dynamic=[];message="计算中"
+        guard let source=selected,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
+        work?.cancel()
+        let requestID=UUID();categoryRequestID=requestID
+        dynamic=[];message=""
         work=Task{@MainActor in
-            defer{work=nil}
+            defer{if categoryRequestID==requestID{work=nil}}
             do{
                 let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network)
                 let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network,authorization:lease),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
-                guard selected==source else{return}
-                dynamic=values;message="\(values.count) 个分类"
-            }catch is CancellationError{message="已取消"}catch{message="动态分类规则未通过兼容检查"}
+                guard selected==source,categoryRequestID==requestID else{return}
+                dynamic=values;message=values.isEmpty ? "暂无分类":""
+            }catch is CancellationError{}catch{if selected==source,categoryRequestID==requestID{message="分类暂不可用，可重试或更换发现源。"}}
         }
     }
 }
@@ -137,18 +138,16 @@ import WebLoginCore
     @State private var hits:[SearchHit]=[]
     @State private var page=1
     @State private var work:Task<Void,Never>?
-    @State private var confirm=false
     @State private var allowPOST=false
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
-    @State private var allowFieldScripts=false
+    @State private var allowFieldScripts=true
     @State private var persistVariables=false
     @State private var message=""
     @State private var grid=false
     @State private var settingsExpanded=false
     @State private var advancedExpanded=false
     @StateObject private var covers=ReaderResultCoverCache()
-    @State private var coverConfirm=false
     @State private var loadedPage:Int?
     @State private var initialPrompt=false
     var body:some View {
@@ -156,19 +155,15 @@ import WebLoginCore
             if settingsExpanded{requestSection}
             resultSection
             if work != nil{HStack{ProgressView();Button("取消"){work?.cancel()}}}
-            else if loadedPage != nil,!hits.isEmpty{Button("加载更多"){page=min(100,(loadedPage ?? 1)+1);confirm=true}.disabled((loadedPage ?? 0)>=100)}
+            else if loadedPage != nil,!hits.isEmpty{Button("加载更多"){page=min(100,(loadedPage ?? 1)+1);load()}.disabled((loadedPage ?? 0)>=100)}
             if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("刷新"){page=1;confirm=true}.disabled(work != nil)
+            Button("刷新"){page=1;load()}.disabled(work != nil)
             Button(grid ? "列表":"宫格"){grid.toggle()}
             Button("访问设置"){settingsExpanded.toggle()}
         }label:{ReaderHeaderIcon(name:"ellipsis")}}}
-        .onAppear{if !initialPrompt{initialPrompt=true;confirm=true}}
-        .confirmationDialog("访问此可信书源分类？",isPresented:$confirm,titleVisibility:.visible){Button(MainSourceEngine.isMain(source) ? "允许 JS 并加载":"加载"){load()}}
-        .confirmationDialog("加载发现结果封面？",isPresented:$coverConfirm,titleVisibility:.visible){
-            Button("加载（最多 24 张）"){covers.load(hits,sources:[source],repository:repository,transport:transport)}
-        }message:{Text("仅匿名访问当前书源的同源 HTTPS 图片，不使用登录 Cookie、脚本或跨域地址。")}
+        .onAppear{if !initialPrompt{initialPrompt=true;load()}}
         .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;covers.reset();message="书源已更新，请重新加载"}
         .onDisappear{work?.cancel();covers.cancel()}
     }
@@ -180,16 +175,8 @@ import WebLoginCore
                     Button{grid.toggle()}label:{Image(systemName:grid ? "list.bullet":"square.grid.2x2")}
                         .buttonStyle(.plain).accessibilityLabel(grid ? "切换列表":"切换网格")
                 }
-                if !hits.isEmpty{
-                    HStack{
-                        Button("加载封面"){coverConfirm=true}.disabled(!covers.canLoad(hits,sources:[source]) || work != nil)
-                        Spacer()
-                        if covers.busy{Button("取消"){covers.cancel()}}
-                        else if !covers.status.isEmpty{Text(covers.status).font(.caption).foregroundStyle(.secondary)}
-                    }.buttonStyle(.borderless)
-                }
                 if hits.isEmpty{
-                    Text(loadedPage==nil ? "确认加载后显示书籍":"该页暂无书籍").foregroundStyle(.secondary)
+                    Text(loadedPage==nil ? "正在加载或暂无结果":"该页暂无书籍").foregroundStyle(.secondary)
                 }else if grid{
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:130),spacing:12)],alignment:.leading,spacing:12){
                         ForEach(hits){hit in
@@ -205,7 +192,7 @@ import WebLoginCore
                         }
                     }
                 }
-            }footer:{Text("默认使用本地封面；确认后可分批加载同源图片。")}
+            }
     }
     private var requestSection:some View{
         Section{
@@ -213,7 +200,7 @@ import WebLoginCore
             HStack{
                 if work != nil{ProgressView();Button("取消",role:.cancel){work?.cancel()}}
                 else{
-                    Button(loadedPage==page ? "刷新本页":"加载该页",systemImage:"arrow.clockwise"){confirm=true}
+                    Button(loadedPage==page ? "刷新本页":"加载该页",systemImage:"arrow.clockwise"){load()}
                 }
                 Spacer()
                 if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
@@ -246,7 +233,8 @@ import WebLoginCore
                     result=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
                 try Task.checkCancellation()
-                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":"加载完成"
+                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":""
+                covers.load(hits,sources:[source],repository:repository,transport:transport)
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
     }

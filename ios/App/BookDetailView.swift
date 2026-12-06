@@ -24,13 +24,15 @@ import UniformTypeIdentifiers
     @State private var work:Task<Void,Never>?
     @State private var cover:UIImage?
     @State private var status=""
-    @State private var confirming=false
-    @State private var coverConfirm=false
+    @State private var initialLoad=false
+    @State private var allowPOST=false
+    @State private var coverWork:Task<Void,Never>?
     @State private var saved=false
     @State private var openReading=false
     @State private var showTOC=false
     @State private var detailOptions=false
     @State private var pendingAction=0
+    @Environment(\.readerChrome) private var chrome
     @State private var detailCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
@@ -44,7 +46,6 @@ import UniformTypeIdentifiers
                         if let cover{Image(uiImage:cover).resizable().scaledToFit()}
                         else{Text(detail?.book.title ?? hit.name).font(.subheadline).multilineTextAlignment(.center).padding(10)}
                     }.frame(width:110,height:160)
-                    .onTapGesture{if detail != nil,cover==nil{coverConfirm=true}}
                     Text(detail?.book.title ?? hit.name).font(.title3).bold()
                     if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
@@ -58,12 +59,13 @@ import UniformTypeIdentifiers
             }
             Section {
                 if detailOptions{
+                    Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
                     Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
                     Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
                     if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
                 }
-                if work != nil {Button("取消",role:.cancel){work?.cancel()}}
-                else {Button(detail == nil ? "加载详情与目录":"重新加载详情与目录"){confirming=true}}
+                if work != nil {ProgressView("正在加载…")}
+                else if detail==nil{Button("重新加载"){load(allowScript:true,allowPOST:allowPOST)}}
                 if let detail {
                     if switchFrom != nil {
                         Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters,id:\.url){Text($0.title).tag(Optional($0.index))}}
@@ -73,10 +75,12 @@ import UniformTypeIdentifiers
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
-        }.listStyle(.plain).navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
+        .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             ShareLink(item:hit.bookURL)
-            Button("刷新"){pendingAction=0;confirming=true}.disabled(work != nil)
+            Button("刷新"){pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}.disabled(work != nil)
             Button("规则访问设置"){detailOptions.toggle()}
             Button("复制书籍链接"){UIPasteboard.general.string=hit.bookURL.absoluteString}
             if let url=detail?.book.tocURL{Button("复制目录链接"){UIPasteboard.general.string=url}}
@@ -86,26 +90,23 @@ import UniformTypeIdentifiers
             if switchFrom==nil{
                 HStack(spacing:0){
                     Button(saved ? "已加入书架":"加入书架"){
-                        if let detail{save(detail)}else{pendingAction=1;confirming=true}
+                        if let detail{save(detail)}else{pendingAction=1;load(allowScript:true,allowPOST:allowPOST)}
                     }.frame(maxWidth:.infinity).disabled(saved || work != nil)
                     Divider().frame(height:30)
                     Button("阅读"){
-                        if let detail{if saved{openReading=true}else{save(detail,read:true)}}else{pendingAction=2;confirming=true}
+                        if let detail{if saved{openReading=true}else{save(detail,read:true)}}else{pendingAction=2;load(allowScript:true,allowPOST:allowPOST)}
                     }.frame(maxWidth:.infinity).disabled(work != nil)
                 }.frame(height:50).background(.regularMaterial)
             }
         }
         .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
-        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){
-            Button("加载静态规则"){load()}
-            Button("允许 JS 并加载"){load(allowScript:true)}
-            Button("允许 POST 并加载"){load(allowPOST:true)}
-            Button("允许 JS 和 POST 并加载"){load(allowScript:true,allowPOST:true)}
+        .task{
+            guard !initialLoad else{return};initialLoad=true
+            load(allowScript:true,allowPOST:allowPOST)
         }
-        .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
-        .onDisappear{work?.cancel()}
+        .onDisappear{work?.cancel();coverWork?.cancel()}
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
@@ -114,38 +115,42 @@ import UniformTypeIdentifiers
         return SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
     }
     private func load(allowScript:Bool=false,allowPOST:Bool=false){
+        guard work==nil else{return}
         work=Task { @MainActor in
             defer{work=nil}
             do {
+                guard try await repository.load().contains(source) else{throw SearchFailure.permission}
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST))
                 let loaded=try await plan.load(using:transport)
+                try Task.checkCancellation()
                 detail=loaded;cover=nil;switchIndex=nil
+                if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{saved=true}
+                loadCover()
                 if let old=switchFrom {
                     let oldChapters=try await repository.libraryChapters(bookID:old.id)
                     switchIndex=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
                 }
                 status="详情及目录已加载"
                 let action=pendingAction;pendingAction=0
-                if switchFrom==nil,action != 0{save(loaded,read:action==2)}
-            }catch is CancellationError{status="已取消"}catch{status="加载失败：当前书源可能使用不支持的规则"}
+                if switchFrom==nil,action != 0{
+                    if saved{if action==2{openReading=true}}
+                    else{save(loaded,read:action==2)}
+                }
+            }catch is CancellationError{status="已取消"}catch{pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"}
         }
     }
     private func loadCover(){
-        work=Task { @MainActor in
-            defer{work=nil}
+        coverWork?.cancel()
+        guard let raw=detail?.book.fields["coverUrl"]?.string ?? hit.coverURL?.absoluteString,
+              ReaderSourceImage.target(raw,source:source) != nil else{return}
+        coverWork=Task{@MainActor in
             do{
-                guard let raw=detail?.book.fields["coverUrl"]?.string,let url=URL(string:raw) else{throw SearchFailure.invalidResponse}
-                let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission())
-                let data=response.data
-                guard response.contentType?.lowercased().hasPrefix("image/")==true,
-                      let image=CGImageSourceCreateWithData(data as CFData,nil),
-                      let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
-                      let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
-                      w>0,h>0,w<=4096,h<=4096,
-                      let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary)
-                else{throw SearchFailure.invalidResponse}
-                cover=UIImage(cgImage:thumb)
-            }catch{status="封面加载失败或超出限制"}
+                guard try await repository.load().contains(source) else{return}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport)
+                try Task.checkCancellation()
+                guard try await repository.load().contains(source) else{return}
+                cover=image
+            }catch{}
         }
     }
     private func performSwitch(_ detail:BookDetail,index:Int){
