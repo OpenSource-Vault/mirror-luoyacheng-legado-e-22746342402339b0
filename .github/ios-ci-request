@@ -1,2 +1,2 @@
-E
-Reader reference follow-up: live translucency, tap grid and system speech settings/media controls. Full tests and unsigned builds, no release.
+F
+RC.7 build 31: user authorized release; rerun complete tests and both architectures, verify IPA and evidence, publish distinct unsigned prerelease only on success.
