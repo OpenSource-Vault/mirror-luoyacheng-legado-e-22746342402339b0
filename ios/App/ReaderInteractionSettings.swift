@@ -16,7 +16,23 @@ struct ReaderInteractionSettings:View{
         NavigationLink("自定义阅读菜单"){
             ReaderMenuSettings(value:$value)
         }
-        DisclosureGroup("九宫格点击动作"){
+        NavigationLink("九宫格点击区域"){
+            VStack{
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:3),spacing:6){
+                    ForEach(0..<9,id:\.self){index in
+                        Menu{
+                            ForEach(ReaderTapAction.allCases,id:\.self){action in Button(action.title){var next=value.validated;next.zones[index]=action;value=next}}
+                        }label:{
+                            VStack(spacing:5){Text(names[index]).font(.caption);Text(value.validated.zones[index].title).font(.caption2)}
+                                .frame(maxWidth:.infinity,minHeight:75).background(Color.secondary.opacity(0.1),in:RoundedRectangle(cornerRadius:8))
+                        }
+                    }
+                }.padding()
+                Button("恢复默认手势"){value.zones=ReaderInteraction().zones}.padding()
+                Spacer()
+            }.navigationTitle("点击区域")
+        }
+        DisclosureGroup("逐项设置点击动作"){
             ForEach(0..<9,id:\.self){index in
                 Picker(names[index],selection:Binding(get:{value.validated.zones[index]},set:{action in
                     var next=value.validated;next.zones[index]=action;value=next

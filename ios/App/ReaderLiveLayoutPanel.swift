@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import TypographyCore
+import ContentCore
 
 struct ReaderNumberRow:View{
     let title:String
@@ -27,9 +28,12 @@ struct ReaderNumberRow:View{
 
 struct ReaderLiveLayoutPanel:View{
     @Binding var preferences:ReadingPreferences
+    @Binding var conversion:ChineseConversion
     let onClose:()->Void
     @State private var section=0
     @State private var translucent=false
+    @State private var adjusting=false
+    @State private var fadeTask:Task<Void,Never>?
     @State private var library=false
     @State private var images=false
     @AppStorage("reader.ccssne.shareLayout") private var shareLayout=true
@@ -54,13 +58,21 @@ struct ReaderLiveLayoutPanel:View{
                     ScrollView{VStack(alignment:.leading,spacing:12){panelContent}.padding(14)}
                         .frame(maxHeight:min(geo.size.height*0.46,400))
                 }
-                .background{RoundedRectangle(cornerRadius:20).fill(.regularMaterial).opacity(translucent ? 0.25:0.98)}
-                .background{RoundedRectangle(cornerRadius:20).fill(Color(uiColor:.systemBackground)).opacity(translucent ? 0.08:0.8)}
+                .background{RoundedRectangle(cornerRadius:20).fill(.regularMaterial).opacity(translucent || adjusting ? 0.25:0.98)}
+                .background{RoundedRectangle(cornerRadius:20).fill(Color(uiColor:.systemBackground)).opacity(translucent || adjusting ? 0.08:0.8)}
                 .overlay{RoundedRectangle(cornerRadius:20).strokeBorder(Color.secondary.opacity(0.18),lineWidth:0.5).allowsHitTesting(false)}
                 .shadow(color:.black.opacity(translucent ? 0:0.12),radius:10,y:3)
                 .padding(8)
             }
         }
+        .onChange(of:preferences){_,_ in
+            fadeTask?.cancel();adjusting=true
+            fadeTask=Task{@MainActor in
+                do{try await Task.sleep(for:.milliseconds(650));try Task.checkCancellation()}catch{return}
+                adjusting=false
+            }
+        }
+        .onDisappear{fadeTask?.cancel()}
         .sheet(isPresented:$library){OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout)}
         .sheet(isPresented:$images){
             NavigationStack{ScrollView{LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:4)){
@@ -78,6 +90,7 @@ struct ReaderLiveLayoutPanel:View{
             Picker("字体",selection:$preferences.font){Text("常规黑体").tag(ReaderFont.sans);Text("宋体").tag(ReaderFont.serif);Text("粗体").tag(ReaderFont.bold)}.pickerStyle(.segmented)
             ReaderNumberRow(title:"字号",value:$preferences.fontSize,range:12...40,step:0.5)
             link(1,"text.alignleft");link(2,"rectangle.inset.filled");link(3,"info.circle");link(4,"paintpalette");link(5,"book.pages")
+            Picker("简繁转换",selection:$conversion){Text("原文").tag(ChineseConversion.original);Text("简体").tag(ChineseConversion.simplified);Text("繁体").tag(ChineseConversion.traditional)}
         case 1:
             ReaderNumberRow(title:"行距",value:$preferences.lineSpacing,range:0...40)
             ReaderNumberRow(title:"段距",value:$preferences.paragraphSpacing,range:0...40)
@@ -102,7 +115,7 @@ struct ReaderLiveLayoutPanel:View{
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8){
                 ForEach(Array(ReaderTheme.allCases.enumerated()),id:\.offset){index,theme in
                     Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
-                        VStack(spacing:4){Text(String(index+1)).font(.headline);Text(theme.rawValue).font(.caption2)}
+                        VStack(spacing:4){Text(String(index+1)).font(.headline);Text(themeName(theme)).font(.caption2)}
                             .frame(maxWidth:.infinity,minHeight:48)
                             .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
                             .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.theme==theme ? Color.primary:Color.clear,lineWidth:1.5)}
@@ -124,6 +137,9 @@ struct ReaderLiveLayoutPanel:View{
             Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))
             Toggle("启用滑动翻页",isOn:Binding(get:{preferences.controls.allowSwipe},set:{preferences.controls.allowSwipe=$0}))
         }
+    }
+    private func themeName(_ theme:ReaderTheme)->String{
+        switch theme{case .system:return "系统";case .paper:return "纯白";case .sepia:return "米黄";case .green:return "护眼";case .dark:return "夜间";case .custom:return "自定义"}
     }
     private func link(_ index:Int,_ symbol:String)->some View{
         Button{section=index}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)

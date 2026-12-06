@@ -163,7 +163,7 @@ import LocalBookCore
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
         .overlay{
-            if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,onClose:{interfaceSheet=false}).transition(.opacity)}
+            if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,onClose:{interfaceSheet=false}).transition(.opacity)}
         }.animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:interfaceSheet)
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
@@ -321,10 +321,12 @@ import LocalBookCore
     private func contentSheets<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
-        .sheet(isPresented:$speechSheet){if let content{SpeechReaderView(text:content.text,start:anchor){offset in
-            anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
-            if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
-        }}}
+        .sheet(isPresented:$speechSheet){if let content{
+            SpeechReaderView(text:content.text,start:anchor,onPosition:{offset in
+                anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
+                if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+            },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil)
+        }}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
 

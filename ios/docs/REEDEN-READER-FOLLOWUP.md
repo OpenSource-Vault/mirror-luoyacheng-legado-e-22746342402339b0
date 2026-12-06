@@ -1,0 +1,2 @@
+# Reader reference follow-up
+Reference screenshots: white indented preset (21.9/15/25/0.2, body margins 27/27/18/11), compact +/- and translucent live layout, nine tap zones, playback settings and system TTS voice list. Five existing page animations, no fake extra simulations. Cloud providers require credentials/authenticated endpoints; no direct Baidu/Ali API, no automatic transmission. Media control registered while system speech active, current-page option stops at page end. Debounce layout rebuild, no device benchmark yet. Test CI only.
