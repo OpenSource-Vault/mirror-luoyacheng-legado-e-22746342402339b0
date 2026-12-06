@@ -28,23 +28,29 @@ public struct SearchPermission:Sendable {
     public let allowScriptNetwork:Bool
     public let scriptStorage:SQLiteSourceStore?
     public let authorization:SourceAuthorizationLease?
+    private var scriptDerived=false
     public init(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScript:Bool=false,allowLogin:Bool=false,allowScriptNetwork:Bool=false,scriptStorage:SQLiteSourceStore?=nil,authorization:SourceAuthorizationLease?=nil) {
         self.sourceID=sourceID;self.origin=origin;self.allowPOST=allowPOST;self.allowScript=allowScript;self.allowLogin=allowLogin;self.allowScriptNetwork=allowScriptNetwork;self.scriptStorage=scriptStorage;self.authorization=authorization
     }
     public func grantingScript(_ enabled:Bool)->SearchPermission {
-        SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage,authorization:authorization)
+        var grant=SearchPermission(sourceID:sourceID,origin:origin,allowPOST:allowPOST,allowScript:enabled || allowScript,allowLogin:allowLogin,allowScriptNetwork:allowScriptNetwork,scriptStorage:scriptStorage,authorization:authorization)
+        grant.scriptDerived=scriptDerived
+        return grant
     }
     /// Narrow a grant without dropping its original revocable lease.
     public func anonymousScriptGrant(allowPOST post:Bool=false)throws->SearchPermission{
         guard allowScriptNetwork,!allowLogin,
               authorization.map({$0.sourceKey==sourceID && $0.isActive(capability:.script)}) ?? true else{throw SearchFailure.permission}
-        return SearchPermission(sourceID:sourceID,origin:origin,allowPOST:post && allowPOST,allowScriptNetwork:true,authorization:authorization)
+        var grant=SearchPermission(sourceID:sourceID,origin:origin,allowPOST:post && allowPOST,allowScriptNetwork:true,authorization:authorization)
+        grant.scriptDerived=true
+        return grant
     }
     func scriptSession(source:SourceDocument,sharedScope:Bool=false)->SourceScriptSession{
         SourceScriptSession(sourceID:source.id,storage:allowScript ? scriptStorage:nil,expectedSource:source,sharedScope:sharedScope && allowScript && !allowLogin && !allowScriptNetwork)
     }
+    public var networkCapability:SourceAuthorizationCapability{scriptDerived ? .script:(allowLogin ? .login:.page)}
     public func allows(_ request:SourceRequest)->Bool {
-        (authorization.map{$0.sourceKey==sourceID && $0.allows(request,capability:allowLogin ? .login:.page)} ?? true) &&
+        (authorization.map{$0.sourceKey==sourceID && $0.allows(request,capability:networkCapability)} ?? true) &&
         origin.allows(request.url) && (request.method == .get || (allowScriptNetwork && request.method == .head) || (allowPOST && request.method == .post))
     }
 }

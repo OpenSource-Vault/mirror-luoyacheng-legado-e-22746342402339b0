@@ -222,14 +222,14 @@ public struct BookDetailPlan:Sendable {
         if parts?.port==443{parts?.port=nil}
         return parts?.url ?? url
     }
-    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,transport:(any BookPageTransport)?=nil)async throws->SourceRequest?{
+    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,transport:(any BookPageTransport)?=nil,page:Int=1)async throws->SourceRequest?{
         guard let rule=toc["nextTocUrl"] else{return nil}
         let raw=try text(response)
-        let links=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(rule,in:raw,baseURL:response.url,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        let session=OnlineRuleSession(source:source,permission:permission,transport:transport)
+        let links=try await session.strings(rule,in:raw,baseURL:response.url,page:page,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         guard links.count<=1 else{throw SearchFailure.unsupported}
         guard let link=links.first else{return nil}
-        let address=try RuleRequestAddress.resolve(link,base:response.url,source:source,permission:permission)
-        return try RuleRequestAddress.request(url:address.url,rule:address.rule,source:source,permission:permission)
+        return try await session.prepareLinkedRequest(link,baseURL:response.url,page:page+1,book:book.fields)
     }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
@@ -237,7 +237,7 @@ public struct BookDetailPlan:Sendable {
         let book=try await parseInfoOnline(response,transport:transport)
         let tocRequest=try tocRequest(book)
         var request=tocRequest,visited=Set<String>(),pages:[[ChapterRecord]]=[],total=0
-        for _ in 0..<8 {
+        for page in 1...8 {
             try Task.checkCancellation()
             let key=RuleRequestAddress.fingerprint(request)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
@@ -250,7 +250,7 @@ public struct BookDetailPlan:Sendable {
             total+=parsed.count
             guard total<=5000 else{throw SearchFailure.limit}
             pages.append(parsed)
-            guard let next=try await nextTOC(tocResponse,book:book,transport:transport) else{
+            guard let next=try await nextTOC(tocResponse,book:book,transport:transport,page:page) else{
                 if reverseTOC{pages.reverse()}
                 let chapters=try ChapterIdentity.normalize(pages.flatMap{$0})
                 var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
+import CryptoKit
 import SourceCore
 import SigmaCore
 import RuleEngine
@@ -21,6 +22,11 @@ public actor OnlineRuleSession {
     private let transport:(any BookPageTransport)?
     private var library:String?
     private var network:SourceScriptNetwork?
+    private var itemScopes=Set<String>()
+    private func itemKey(_ value:JSONValue)throws->String{
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.withoutEscapingSlashes]
+        return SHA256.hash(data:try encoder.encode(value)).map{String(format:"%02x",$0)}.joined()
+    }
     public init(source:SourceDocument,permission:SearchPermission,transport:(any BookPageTransport)?=nil){
         self.source=source;self.permission=permission;self.session=permission.scriptSession(source:source,sharedScope:true);self.transport=transport
     }
@@ -62,7 +68,14 @@ public actor OnlineRuleSession {
         return stages
     }
     public static func validate(_ rule:String,list:Bool,permission:SearchPermission)throws{
-        _=try stages(rule,list:list,permission:permission)
+        let directive=try RuleVariableDirective.parse(rule)
+        if directive.present{
+            guard !list || directive.readKey==nil else{throw SearchFailure.unsupported}
+            if !directive.remainder.isEmpty{
+                // This initial directive subset accepts static selectors only.
+                try OnlineSelector.validate(directive.remainder,list:list)
+            }
+        }else{_=try stages(rule,list:list,permission:permission)}
     }
     public func strings(_ rule:String,in input:String,baseURL:URL?=nil,resolveURLs:Bool=false,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,nextChapterURL:String?=nil)async throws->[String]{
         try await strings(rule,in:.string(input),baseURL:baseURL,resolveURLs:resolveURLs,key:key,page:page,book:book,chapter:chapter,nextChapterURL:nextChapterURL)
@@ -71,8 +84,22 @@ public actor OnlineRuleSession {
         try await values(rule,in:.string(input),baseURL:baseURL,key:key,page:page,book:book).map{try dom.materialize($0)}
     }
     public func validateValue(_ input:JSONValue,maxBytes:Int)throws{try dom.validateValue(input,maxBytes:maxBytes)}
+    /// Resolve an extracted pagination rule with the same scoped variable
+    /// session as the field rules. No new network bridge is installed here.
+    public func prepareLinkedRequest(_ raw:String,baseURL:URL,page:Int,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil)async throws->SourceRequest{
+        guard !active,remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000,
+              permission.allows(SourceRequest(url:baseURL)) else{throw SearchFailure.permission}
+        active=true;defer{active=false};remaining-=1
+        let request=try await InlineRequestExpression.request(raw,source:source,permission:permission,key:"",page:page,base:baseURL,book:book,chapter:chapter,session:session)
+        try Task.checkCancellation()
+        guard permission.allows(request) else{throw SearchFailure.permission}
+        return request
+    }
     public func values(_ rule:String,in input:JSONValue,baseURL:URL?=nil,key:String="",page:Int=1,book:[String:JSONValue]?=nil)async throws->[JSONValue]{
-        try await evaluate(rule,in:input,list:true,baseURL:baseURL,resolveURLs:false,key:key,page:page,book:book,chapter:nil,nextChapterURL:nil)
+        let values=try await evaluate(rule,in:input,list:true,baseURL:baseURL,resolveURLs:false,key:key,page:page,book:book,chapter:nil,nextChapterURL:nil)
+        guard itemScopes.count+values.count<=10000 else{throw SearchFailure.limit}
+        for value in values{itemScopes.insert(try itemKey(value))}
+        return values
     }
     public func strings(_ rule:String,in input:JSONValue,baseURL:URL?=nil,resolveURLs:Bool=false,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,nextChapterURL:String?=nil)async throws->[String]{
         try await evaluate(rule,in:input,list:false,baseURL:baseURL,resolveURLs:resolveURLs,key:key,page:page,book:book,chapter:chapter,nextChapterURL:nextChapterURL).map{try dom.materialize($0)}
@@ -90,6 +117,37 @@ public actor OnlineRuleSession {
         try checkLease()
         try dom.validateValue(input,maxBytes:512*1024)
         guard remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
+        let itemID=try itemKey(input)
+        let scopedID=itemScopes.contains(itemID) ? itemID:nil
+        let authorizationCheck:@Sendable ()->Bool={ [permission] in
+            permission.allows(SourceRequest(url:baseURL ?? sourceURL))
+        }
+        let directive=try RuleVariableDirective.parse(rule)
+        if directive.present{
+            try Self.validate(rule,list:list,permission:permission)
+            guard remaining>directive.assignments.count else{throw SearchFailure.limit}
+            remaining-=directive.assignments.count+1
+            var assignments:[String:String]=[:]
+            for (name,selector) in directive.assignments{
+                try checkLease()
+                assignments[name]=try dom.readStrings(selector,in:input,baseURL:baseURL).joined(separator:"\n")
+            }
+            var values:[JSONValue]=[]
+            if !directive.remainder.isEmpty{
+                if list{values=try dom.values(directive.remainder,in:input,baseURL:baseURL)}
+                else{values=try dom.readStrings(directive.remainder,in:input,baseURL:baseURL,resolveURLs:resolveURLs).map{.string($0)}}
+            }
+            let context=SourceScriptContext(result:input,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,ruleDataID:scopedID)
+            try checkLease()
+            if let read=try await session.applyRuleVariables(assignments,readKey:directive.readKey,context:context,commitCheck:authorizationCheck){
+                if resolveURLs{
+                    guard let url=URL(string:read,relativeTo:baseURL)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+                    values=[.string(url.absoluteString)]
+                }else{values=[.string(read)]}
+            }
+            try checkLease()
+            return values
+        }
         let stages=try Self.stages(rule,list:list,permission:permission)
         if stages.count==1,case .selector(let selector)=stages[0]{
             remaining-=1
@@ -146,8 +204,8 @@ public actor OnlineRuleSession {
                 }
                 value=list ? .array(output):.string(output.compactMap(\.string).joined(separator:"\n"))
             case .script(let script):
-                let context=SourceScriptContext(result:value,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:input,nextChapterURL:nextChapterURL,preserveDOM:true)
-                value=try await session.evaluate(script,context:context,library:library ?? "",limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network,domArena:dom)
+                let context=SourceScriptContext(result:value,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:input,nextChapterURL:nextChapterURL,preserveDOM:true,ruleDataID:scopedID)
+                value=try await session.evaluate(script,context:context,library:library ?? "",limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network,domArena:dom,commitCheck:authorizationCheck)
             }
             try checkLease()
             guard try encoder.encode(value).count<=512*1024,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}

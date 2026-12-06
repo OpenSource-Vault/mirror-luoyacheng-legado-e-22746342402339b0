@@ -32,6 +32,36 @@ private struct RevokingLibraryFixture:BookPageTransport{
     }
 }
 final class StageBTests:XCTestCase{
+    func testDynamicLinkedRequestUsesScopedBookAndChapterVariables()async throws{
+        let src=try source(),base=try permission(src)
+        let grant=SearchPermission(sourceID:src.id,origin:base.origin,allowPOST:true,allowScript:true)
+        let session=OnlineRuleSession(source:src,permission:grant)
+        let url=URL(string:src.url)!
+        let book:[String:JSONValue]=["bookUrl":.string("https://books.example.test/book"),"name":.string("fixture")]
+        let chapter:[String:JSONValue]=["url":.string("https://books.example.test/chapter"),"title":.string("one"),"index":.integer(0)]
+        _=try await session.strings("@js:java.put('token','abc')",in:"{}",baseURL:url,book:book,chapter:chapter)
+        let raw=#"/read?name={{book.name}}&p={{page+1}}&token={{java.get('token')}},{method:POST,body:'chapter={{chapter.index}}'}"#
+        let request=try await session.prepareLinkedRequest(raw,baseURL:url,page:2,book:book,chapter:chapter)
+        XCTAssertEqual(request.url.absoluteString,"https://books.example.test/read?name=fixture&p=3&token=abc")
+        XCTAssertEqual(request.method,.post)
+        XCTAssertEqual(request.body,Data("chapter=0".utf8))
+        let quoted=try await session.prepareLinkedRequest("/read?q={{`abc`}}&x={{1/* }} */+1}}",baseURL:url,page:1)
+        XCTAssertEqual(quoted.url.absoluteString,"https://books.example.test/read?q=abc&x=2")
+    }
+    func testRuleVariableDirectivesShareBridgeAndIsolateListItems()async throws{
+        let src=try source(),grant=try permission(src).grantingScript(true)
+        let engine=OnlineRuleSession(source:src,permission:grant)
+        let items=try await engine.values("$.books[*]",in:.string(#"{"books":[{"name":"one"},{"name":"two"}]}"#))
+        XCTAssertEqual(items.count,2)
+        let first=try await engine.strings(#"@put:{saved:'$.name'}@get:{saved}"#,in:items[0])
+        XCTAssertEqual(first,["one"])
+        let second=try await engine.strings("@get:{saved}",in:items[1])
+        XCTAssertEqual(second,[""])
+        let script=try await engine.strings("@js:java.get('saved')",in:items[0])
+        XCTAssertEqual(script,["one"])
+        let empty=try await engine.strings("@get:{saved}",in:.string("{}"))
+        XCTAssertEqual(empty,[""])
+    }
     func testDerivedAuthorizationAndRemoteLibraryRevocation()async throws{
         let initial=try source()
         var fields=initial.fields

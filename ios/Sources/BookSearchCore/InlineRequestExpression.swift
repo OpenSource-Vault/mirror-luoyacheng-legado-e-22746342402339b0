@@ -30,7 +30,34 @@ enum InlineRequestExpression {
                     else if c=="\\"{escaped=true}
                     else if c==q{quote=nil}
                 }else if c=="\"" || c=="'"{quote=c}
-                else if c=="/" || c=="`"{throw SearchFailure.unsupported}
+                else if c=="/"{
+                    // Handle comments; division and regex literal disambiguation
+                    // remain deliberately outside this bounded scanner.
+                    if i+1<chars.count,chars[i+1]=="*"{
+                        i+=2
+                        while i+1<chars.count && !(chars[i]=="*" && chars[i+1]=="/"){i+=1}
+                        guard i+1<chars.count else{throw SearchFailure.unsupported}
+                        i+=2;continue
+                    }
+                    if i+1<chars.count,chars[i+1]=="/"{
+                        i+=2
+                        while i<chars.count && chars[i] != "\n" && chars[i] != "\r"{i+=1}
+                        continue
+                    }
+                    throw SearchFailure.unsupported
+                }else if c=="`"{
+                    // A non-interpolated template literal has ordinary quoted
+                    // boundaries. Nested interpolation requires a full lexer.
+                    var j=i+1,closed=false
+                    while j<chars.count{
+                        if chars[j]=="\\"{j+=2;continue}
+                        if chars[j]=="$" && j+1<chars.count && chars[j+1]=="{"{throw SearchFailure.unsupported}
+                        if chars[j]=="`"{closed=true;break}
+                        j+=1
+                    }
+                    guard closed else{throw SearchFailure.unsupported}
+                    i=j
+                }
                 else if stack.isEmpty && c=="}" && i+1<chars.count && chars[i+1]=="}"{break}
                 else if c=="(" || c=="[" || c=="{"{
                     stack.append(c=="(" ? ")":c=="[" ? "]":"}")
@@ -89,8 +116,8 @@ enum InlineRequestExpression {
     }
     /// option.js is evaluated on the resolved URL, after template/page
     /// processing. All original options are retained and validated again.
-    static func request(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL)async throws->SourceRequest{
-        let expanded=try await expand(raw,source:source,permission:permission,key:key,page:page,base:base)
+    static func request(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,session:SourceScriptSession?=nil)async throws->SourceRequest{
+        let expanded=try await expand(raw,source:source,permission:permission,key:key,page:page,base:base,book:book,chapter:chapter,session:session)
         guard let marker=expanded.range(of:#",\s*\{"#,options:.regularExpression) else{
             return try StaticPageRequest.validate(StaticRequestRule.compile(expanded,key:key,page:page,baseURL:base),source:source,permission:permission)
         }
@@ -103,9 +130,14 @@ enum InlineRequestExpression {
         let initial=try StaticPageRequest.validate(StaticRequestRule.compile(String(expanded[..<marker.lowerBound])+suffix,key:key,page:page,baseURL:base),source:source,permission:permission)
         if script == .null{return initial}
         guard permission.allowScript,let code=script.string,!code.isEmpty,code.utf8.count<=4096 else{throw SearchFailure.permission}
-        let context=SourceScriptContext(result:.string(initial.url.absoluteString),key:key,page:page,source:source.fields,baseURL:base,url:initial.url.absoluteString)
+        let context=SourceScriptContext(result:.string(initial.url.absoluteString),key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:base,url:initial.url.absoluteString)
         let library=try InlineSourceLibrary.resolve(source,allowMain:true)
-        let result=try await ScriptRuntime().evaluate(code,bindings:context.bindings,library:library)
+        let result:JSONValue
+        if let session{
+            result=try await session.evaluate(code,context:context,library:library,commitCheck:{permission.allows(initial)})
+        }else{
+            result=try await ScriptRuntime().evaluate(code,bindings:context.bindings,library:library)
+        }
         try Task.checkCancellation()
         guard permission.allows(initial) else{throw SearchFailure.permission}
         if result == .null{return initial}
@@ -116,14 +148,14 @@ enum InlineRequestExpression {
         request=try StaticPageRequest.validate(request,source:source,permission:permission)
         return request
     }
-    static func expand(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL)async throws->String{
+    static func expand(_ raw:String,source:SourceDocument,permission:SearchPermission,key:String,page:Int,base:URL,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,session:SourceScriptSession?=nil)async throws->String{
         guard raw.utf8.count<=8192,source.id==permission.sourceID,source.enabled,permission.origin.allows(base) else{throw SearchFailure.permission}
         let parts=try split(raw)
         if !parts.contains(where:{$0.expression && $0.text != "key" && $0.text != "page"}){return raw}
         guard permission.allowScript else{throw SearchFailure.permission}
         let runtime=ScriptRuntime(sharedScope:true)
         let library=try InlineSourceLibrary.resolve(source,allowMain:true)
-        let context=SourceScriptContext(result:.string(raw),key:key,page:page,source:source.fields,baseURL:base)
+        let context=SourceScriptContext(result:.string(raw),key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:base)
         let started=DispatchTime.now().uptimeNanoseconds
         var result=""
         for part in parts{
@@ -132,7 +164,12 @@ enum InlineRequestExpression {
             if !part.expression{result+=part.text}
             else if part.text=="key" || part.text=="page"{result+="{{"+part.text+"}}"}
             else{
-                let value=try await runtime.evaluate(part.text,bindings:context.bindings,library:library)
+                let value:JSONValue
+                if let session{
+                    value=try await session.evaluate(part.text,context:context,library:library,commitCheck:{permission.allows(SourceRequest(url:base))})
+                }else{
+                    value=try await runtime.evaluate(part.text,bindings:context.bindings,library:library)
+                }
                 switch value{
                 case .null:break
                 case .string(let text):result+=text

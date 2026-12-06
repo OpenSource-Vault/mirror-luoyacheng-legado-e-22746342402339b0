@@ -69,3 +69,7 @@ Aminark/legado-ios 47175e1 is implementation reference only; CCSSNE original pro
 ### C48–C51
 
 Added bounded request option grammar (not arbitrary GSON or JS evaluation), literal legacy encoding, static TOC/content pagination options, request fingerprint and result delivery checks. Existing URL identity and offline cache semantics retained. Still need complete query/escape semantics, dynamic pagination with book/chapter variables, same-URL book identity, full scoped @put/@get and DOM parser parity, WebView/real-device evidence and full network exit audit. Tests pending CI; Android parity not claimed. Reference Aminark only, CCSSNE sole product baseline.
+
+C52–C54: leading static @put and standalone @get share variable bridge with java.get/put, transient list scopes and pre-commit authorization. Remaining mixed directive syntax, full transaction across multiple rule stages, identical JSON item scope, dynamic URL replay, WebKit and network audit require further evidence. New references are implementation study only; no added features. Candidate pending CI.
+
+C55–C56: dynamic extracted TOC/content pagination passes current book/chapter variables and page into bounded request evaluator. Supports comments and non-interpolating template literals; nested interpolation, regex and division lexer remain partial. No new network access. Tests pending. Still no complete WebView request execution or real-source parity evidence.

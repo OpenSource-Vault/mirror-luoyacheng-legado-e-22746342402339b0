@@ -32,6 +32,21 @@ final class ContentTests:XCTestCase{
         XCTAssertEqual(plan.request.body,Data("id=1".utf8))
         XCTAssertThrowsError(try ChapterContentPlan(source:source,book:book,chapter:restored,permission:SearchPermission(sourceID:source.id,origin:origin)))
     }
+    func testContentPaginationDynamicLinkKeepsChapterContext()async throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body","nextContentUrl":"$.next"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"name":.string("fixture")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/read"),"title":.string("one"),"index":.integer(0)])
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:true,allowScript:true)
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:permission,knownChapters:[chapter])
+        let json=try JSONSerialization.data(withJSONObject:["body":"one","next":#"/read?p={{page}}, {method:POST,body:'id={{chapter.index}}'}"#])
+        let response=SourceResponse(data:json,url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+        let next=try await plan.nextRequestOnline(response,page:1)
+        let request=try XCTUnwrap(next)
+        XCTAssertEqual(request.url.absoluteString,"https://example.test/read?p=2")
+        XCTAssertEqual(request.body,Data("id=0".utf8))
+        XCTAssertEqual(request.method,.post)
+    }
     func testRequestFingerprintSeparatesSameURLPostPages()throws{
         let url=URL(string:"https://example.test/read")!
         let one=SourceRequest(url:url,method:.post,body:Data("p=1".utf8))

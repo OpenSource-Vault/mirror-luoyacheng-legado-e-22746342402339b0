@@ -21,8 +21,9 @@ public struct SourceScriptContext: Sendable {
     public let fromBookInfo:Bool
     public let url:String?
     public let preserveDOM:Bool
-    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil,preserveDOM:Bool=false) {
-        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url;self.preserveDOM=preserveDOM
+    public let ruleDataID:String?
+    public init(result:JSONValue = .null,key:String="",page:Int=1,book:[String:JSONValue]?=nil,chapter:[String:JSONValue]?=nil,source:[String:JSONValue]=[:],baseURL:URL?=nil,src:JSONValue = .null,nextChapterURL:String?=nil,rssArticle:[String:JSONValue]?=nil,fromBookInfo:Bool=false,url:String?=nil,preserveDOM:Bool=false,ruleDataID:String?=nil) {
+        self.result=result;self.key=key;self.page=page;self.book=book;self.chapter=chapter;self.source=source;self.baseURL=baseURL;self.src=src;self.nextChapterURL=nextChapterURL;self.rssArticle=rssArticle;self.fromBookInfo=fromBookInfo;self.url=url;self.preserveDOM=preserveDOM;self.ruleDataID=ruleDataID
     }
     public var bindings:[String:JSONValue] {
         // Expose a conservative set of metadata; never source login credentials,
@@ -47,6 +48,8 @@ public struct ScriptVariables: Codable, Equatable, Sendable {
     // Independent BaseSource variable, not a magic key in the named map.
     public var sourceVariable:String?
     public var cache:[String:ScriptCacheEntry]?
+    // Transient per-item ruleData, stripped before any persistent write.
+    public var ruleData:[String:[String:String]]?
     public init(source:[String:String]=[:],books:[String:[String:String]]=[:],chapters:[String:[String:String]]=[:]) {
         self.source=source;self.books=books;self.chapters=chapters
     }
@@ -140,7 +143,7 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
         if name=="get" {
             if key=="bookName",let title=context.book?["name"]?.string { return ScriptEnvelope.ok(.string(title)) }
             if key=="title",let title=context.chapter?["title"]?.string { return ScriptEnvelope.ok(.string(title)) }
-            let values=[chapterID.flatMap{variables.chapters[$0]?[key]},bookID.flatMap{variables.books[$0]?[key]},variables.source[key]]
+            let values=[chapterID.flatMap{variables.chapters[$0]?[key]},bookID.flatMap{variables.books[$0]?[key]},context.ruleDataID.flatMap{variables.ruleData?[$0]?[key]},variables.source[key]]
             return ScriptEnvelope.ok(.string(values.compactMap{$0}.first{ !$0.isEmpty } ?? ""))
         }
         guard args.count==2,let value=args[1].string,value.utf8.count<=64*1024 else { return ScriptEnvelope.fail("Invalid variable value") }
@@ -148,6 +151,9 @@ private final class VariableBridge: ScriptUtilityProvider,@unchecked Sendable {
         if name=="putSourceVariable" { next.source[key]=value }
         else if let chapterID { next.chapters[chapterID,default:[:]][key]=value }
         else if let bookID { next.books[bookID,default:[:]][key]=value }
+        else if let id=context.ruleDataID {
+            var data=next.ruleData ?? [:];data[id,default:[:]][key]=value;next.ruleData=data
+        }
         else { next.source[key]=value }
         guard let data=try? JSONEncoder().encode(next),data.count<=512*1024 else { return ScriptEnvelope.fail("Variable quota") }
         variables=next
@@ -166,13 +172,15 @@ public actor SourceScriptSession {
     private let now:@Sendable ()->Date
     public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
     public func snapshot()->ScriptVariables { variables }
-    public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil,domArena:ScriptDOMArena?=nil) async throws -> JSONValue {
+    public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil,domArena:ScriptDOMArena?=nil,commitCheck:(@Sendable ()->Bool)?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
         active=true;defer{active=false}
         let persisted=try storage?.scriptState(sourceID:sourceID,expectedSource:expectedSource)
-        let before:ScriptVariables
-        if let persisted { before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload) }
-        else { before=variables }
+        var before:ScriptVariables
+        if let persisted {
+            before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload)
+            before.ruleData=variables.ruleData
+        }else { before=variables }
         let bridge=VariableBridge(variables:before,context:context,downstream:additional,now:now,dom:domArena ?? ScriptDOMArena())
         let trimmed=rule.trimmingCharacters(in:.whitespacesAndNewlines)
         let script:String
@@ -181,11 +189,43 @@ public actor SourceScriptSession {
         else { script=rule }
         let value=try await runtime.evaluate(script,limits:limits,utilities:bridge,bindings:context.bindings,library:library)
         try Task.checkCancellation()
+        guard commitCheck?() ?? true else{throw ScriptFailure.invalidResult}
         let next=bridge.snapshot()
-        if let storage,next != before {
-            _=try storage.saveScriptState(sourceID:sourceID,payload:JSONEncoder().encode(next),expectedRevision:persisted?.revision ?? 0,expectedSource:expectedSource)
+        try commit(next,before:before,revision:persisted?.revision ?? 0)
+        return value
+    }
+    /// Direct rule directives and java.get/put use the same variable bridge.
+    /// A batch is published only after every operation and the lease check.
+    public func applyRuleVariables(_ assignments:[String:String],readKey:String?,context:SourceScriptContext,commitCheck:(@Sendable ()->Bool)?=nil)throws->String?{
+        guard !active,!sourceID.isEmpty,assignments.count<=16 else{throw ScriptFailure.limit}
+        let persisted=try storage?.scriptState(sourceID:sourceID,expectedSource:expectedSource)
+        var before=variables
+        if let persisted{
+            before=try JSONDecoder().decode(ScriptVariables.self,from:persisted.payload)
+            before.ruleData=variables.ruleData
+        }
+        let bridge=VariableBridge(variables:before,context:context,downstream:nil,now:now,dom:ScriptDOMArena())
+        func call(_ name:String,_ args:[JSONValue])throws->JSONValue{
+            let raw=String(decoding:try JSONEncoder().encode(JSONValue.array([.string(name),.array(args)])),as:UTF8.self)
+            let response=try JSONDecoder().decode(JSONValue.self,from:Data(bridge.invoke(raw).utf8))
+            guard case .object(let fields)=response,fields["ok"] == .bool(true),let result=fields["value"] else{throw ScriptFailure.invalidResult}
+            return result
+        }
+        for key in assignments.keys.sorted(){
+            _=try call("put",[.string(key),.string(assignments[key]!)])
+        }
+        let value=try readKey.map{try call("get",[.string($0)]).string ?? ""}
+        try Task.checkCancellation()
+        guard commitCheck?() ?? true else{throw ScriptFailure.invalidResult}
+        try commit(bridge.snapshot(),before:before,revision:persisted?.revision ?? 0)
+        return value
+    }
+    private func commit(_ next:ScriptVariables,before:ScriptVariables,revision:Int64)throws{
+        var durable=next,old=before
+        durable.ruleData=nil;old.ruleData=nil
+        if let storage,durable != old{
+            _=try storage.saveScriptState(sourceID:sourceID,payload:JSONEncoder().encode(durable),expectedRevision:revision,expectedSource:expectedSource)
         }
         variables=next
-        return value
     }
 }

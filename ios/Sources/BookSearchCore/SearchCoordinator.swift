@@ -51,7 +51,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         // Offline parse plans may carry no lease; actual transport cannot.
         guard source.id==permission.sourceID,let lease=permission.authorization,
               lease.sourceKey==source.id,lease.isIssued(by:authorizationStore),
-              lease.allows(request,capability:permission.allowLogin ? .login:.page) else{throw NetworkError.authorizationDenied}
+              lease.allows(request,capability:permission.networkCapability) else{throw NetworkError.authorizationDenied}
         let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
@@ -76,7 +76,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
             entries[id]=Entry(origin:permission.origin,rate:rate,client:client)
         }
         guard permission.allows(request) else{throw SearchFailure.permission}
-        let response=try await client.performAuthorized(request,authorization:lease,responseLimit:limit,additionalCheck:{permission.allows(request)})
+        let response=try await client.performAuthorized(request,authorization:lease,capability:permission.networkCapability,responseLimit:limit,additionalCheck:{permission.allows(request)})
         guard permission.allows(request),permission.origin.allows(response.url) else{throw SearchFailure.permission}
         return response
     }
