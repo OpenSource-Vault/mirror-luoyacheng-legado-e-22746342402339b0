@@ -64,7 +64,7 @@ let package = Package(
         .target(name: "JavaCompat", dependencies:[.product(name:"ZIPFoundation",package:"ZIPFoundation")]),
         .target(name: "ScriptContextCore", dependencies: ["SigmaCore", "JavaScriptRuntime", "JavaScriptBridge", "StorageCore","SourceCore","RuleEngine"]),
         .target(name: "ScriptNetworkCore", dependencies: ["ScriptContextCore", "JavaScriptRuntime", "NetworkCore", "RuleEngine", "SigmaCore","JavaCompat"]),
-        .testTarget(name: "ScriptIntegrationTests", dependencies: ["ScriptContextCore", "ScriptNetworkCore", "JavaScriptRuntime", "SigmaCore", "NetworkCore", "StorageCore","SourceCore"]),
+        .testTarget(name: "ScriptIntegrationTests", dependencies: ["ScriptContextCore", "ScriptNetworkCore", "JavaScriptRuntime", "SigmaCore", "NetworkCore", "StorageCore","SourceCore","RuleEngine"]),
         .target(name: "JavaScriptRuntime", dependencies: ["SigmaCore", .product(name: "QuickJS", package: "QuickJS-Swift")],resources:[.copy("Resources/cryptojs.min.js"),.copy("Resources/cryptojs.LICENSE.txt")]),
         .target(name: "JavaScriptBridge", dependencies: ["JavaScriptRuntime", "JavaCompat", "SigmaCore"]),
         .testTarget(name: "JavaScriptBridgeTests", dependencies: ["JavaScriptBridge", "JavaScriptRuntime", "JavaCompat", "SigmaCore",.product(name:"ZIPFoundation",package:"ZIPFoundation")],resources:[.copy("Fixtures")]),

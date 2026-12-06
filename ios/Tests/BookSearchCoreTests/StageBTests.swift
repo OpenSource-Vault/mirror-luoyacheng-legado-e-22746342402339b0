@@ -419,7 +419,7 @@ final class StageBTests:XCTestCase{
         let raw="/toc?p={{page}}"
         let simple=try await RuleRequestAddress.preparePagination(raw,base:url,source:src,permission:base,page:2)
         XCTAssertEqual(simple.url.absoluteString,"https://books.example.test/toc?p=2")
-        let dynamic=#"/toc?p={{page+1}},{\"js\":\"result+'&v=ok'\"}"#
+        let dynamic=#"/toc?p={{page+1}},{"js":"result+'&v=ok'"}"#
         let grant=base.grantingScript(true)
         do{_=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2);XCTFail("untrusted response must not execute code")}catch SearchFailure.permission{}
         let request=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2,scriptedRule:true)
