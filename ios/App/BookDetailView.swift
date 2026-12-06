@@ -195,6 +195,10 @@ import UniformTypeIdentifiers
     @State private var groupSortDraft:ShelfSort = .recent
     @State private var groupCoverDraft=Data()
     @State private var groupAliasDraft=""
+    @State private var groupOnlyReadDraft=false
+    @State private var coverTarget:LibraryRecord?
+    @State private var shelfImages:[String:UIImage]=[:]
+    @State private var shelfImageTask:Task<Void,Never>?
     @State private var groupError:String?
     @State private var systemGroup:ShelfSystemGroup?
     @State private var editingSystemGroup:ShelfSystemGroup?
@@ -225,6 +229,7 @@ import UniformTypeIdentifiers
         let items=systemGroup.map{selected in books.filter{selected.matches($0)}} ?? books
         return ShelfQuery.filter(items,keyword:keyword,group:group,sort:groupSettings[activeGroupKey]?.sort ?? sort)
     }
+    private var refreshSelection:[LibraryRecord]{let selected=selecting ? books.filter{selection.contains($0.id)}:visible;return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{$0.readingPosition != nil}:selected}
     private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
     @State private var error=""
     var body:some View {
@@ -256,7 +261,7 @@ import UniformTypeIdentifiers
                 Button("删除",role:.destructive){deleteSelected()}
             }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
             .sheet(isPresented:$batchRefresh,onDismiss:{Task{await reload()}}){
-                ShelfBatchRefreshView(books:selecting ? books.filter{selection.contains($0.id)}:visible,records:records,repository:repository,transport:transport)
+                ShelfBatchRefreshView(books:refreshSelection,records:records,repository:repository,transport:transport)
             }
             .alert("批量分组",isPresented:$moving){
                 TextField("分组名称（逗号分隔）",text:$targetGroup)
@@ -277,7 +282,8 @@ import UniformTypeIdentifiers
                 }.navigationTitle("自动更新")}
             }
             .onAppear{Task{await reload();startAutoRefresh()}}
-            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel()}
+            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text("仅匿名同源 HTTPS，不运行脚本；失败保留已有封面。")}
             .onChange(of:scenePhase){_,phase in
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
             }
@@ -335,7 +341,7 @@ import UniformTypeIdentifiers
                                     shelfCover(book).aspectRatio(66.0/90.0,contentMode:.fit)
                                     Text(book.title).font(.subheadline).lineLimit(2).foregroundStyle(.primary)
                                 }
-                            }.buttonStyle(.plain).contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book}}
+                            }.buttonStyle(.plain).contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面"){coverTarget=book}.disabled(shelfImageTask != nil)}}
                         }
                     }.padding(12)
                 }
@@ -386,6 +392,7 @@ import UniformTypeIdentifiers
         var sortCode:String;var refresh:Bool
         var cover:Data?=nil
         var alias:String?=nil
+        var onlyRead:Bool?=nil
         var sort:ShelfSort{sortCode=="title" ? .title:sortCode=="author" ? .author:.recent}
     }
     private func groupTitle(_ fallback:String,key:String)->String{groupSettings[key]?.alias.flatMap{$0.isEmpty ? nil:$0} ?? fallback}
@@ -401,11 +408,11 @@ import UniformTypeIdentifiers
     }
     private func editGroup(_ value:String?){
         editingSystemGroup=nil;editingAll=false;groupError=nil;groupEditor=value;groupName=value ?? "";let options=groupSettings[groupKey(value)]
-        groupSortDraft=options?.sort ?? sort;groupRefreshDraft=options?.refresh ?? true;groupCoverDraft=options?.cover ?? Data();groupAliasDraft=options?.alias ?? "";groupEditing=true
+        groupSortDraft=options?.sort ?? sort;groupRefreshDraft=options?.refresh ?? true;groupCoverDraft=options?.cover ?? Data();groupAliasDraft=options?.alias ?? "";groupOnlyReadDraft=options?.onlyRead ?? false;groupEditing=true
     }
     private var groupManager:some View{
         VStack(spacing:0){
-            HStack{Text("分组管理").font(.system(size:22,weight:.medium));Spacer();Button{editGroup(nil)}label:{Image(systemName:"plus").font(.title2)}.accessibilityLabel("添加分组")}
+            HStack{Text("分组管理").font(.system(size:22,weight:.medium));Spacer();Button{editGroup(nil);groupCoverDraft=Data();groupAliasDraft="";groupOnlyReadDraft=false;groupSortDraft=sort;groupRefreshDraft=true}label:{Image(systemName:"plus").font(.title2)}.accessibilityLabel("添加分组")}
                 .foregroundStyle(chrome.headerInk).padding(16).background(chrome.header)
             ScrollView{
                 VStack(spacing:0){
@@ -426,6 +433,7 @@ import UniformTypeIdentifiers
                 ReaderThemeImageRow(title:"分组封面",subtitle:"设置该分组内无独立封面的书籍封面",bytes:$groupCoverDraft).padding(.horizontal,16)
                 Picker("排序",selection:$groupSortDraft){Text("默认 / 最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}.padding(.horizontal,16)
                 Toggle("允许下拉刷新",isOn:$groupRefreshDraft).padding(.horizontal,16)
+                Toggle("只更新已读",isOn:$groupOnlyReadDraft).padding(.horizontal,16)
                 if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(.horizontal,16)}
                 Spacer(minLength:8)
                 HStack{Spacer();Button("取消"){groupEditing=false};Button("确认"){
@@ -453,7 +461,7 @@ import UniformTypeIdentifiers
     }
     private func systemGroupRow(_ item:ShelfSystemGroup)->some View{
         VStack(spacing:0){HStack(spacing:12){groupThumbnail(item.key);Text(groupTitle(item.rawValue,key:item.key)).font(.system(size:16*chrome.fontScale));Spacer(minLength:0);Button("编辑"){
-            editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort ?? sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? ""
+            editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort ?? sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? "";groupOnlyReadDraft=groupSettings[item.key]?.onlyRead ?? false
         }.buttonStyle(.plain).foregroundStyle(.secondary)
         Toggle("显示 "+item.rawValue,isOn:Binding(get:{systemGroupVisible(item)},set:{setSystemGroupVisible(item,$0)})).labelsHidden()}.padding(.horizontal,16).frame(minHeight:62)
         Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)}
@@ -465,7 +473,7 @@ import UniformTypeIdentifiers
     @discardableResult private func saveGroupOptions(key:String,sort:ShelfSort,refresh:Bool)->Bool{
         let alias=groupAliasDraft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard alias.utf8.count<=256,groupCoverDraft.count<=512*1024 else{groupError="分组设置超过大小限制";return false}
-        var options=groupSettings;options[key]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias)
+        var options=groupSettings;options[key]=ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias,onlyRead:groupOnlyReadDraft)
         guard let data=try? JSONEncoder().encode(options),data.count<=8*1024*1024 else{groupError="分组封面总大小超过限制，请清除其他封面";return false};groupOptionsData=data;return true
     }
     private func saveGroups(_ names:[String]){groupData=(try? JSONEncoder().encode(names)) ?? Data()}
@@ -562,7 +570,7 @@ import UniformTypeIdentifiers
             }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
         }else{
             NavigationLink{destination(book)}label:{shelfLabel(book)}
-                .contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book}}
+                .contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面"){coverTarget=book}.disabled(shelfImageTask != nil)}}
                 .swipeActions{Button("编辑"){editing=book}.tint(.blue)}
         }
     }
@@ -583,9 +591,18 @@ import UniformTypeIdentifiers
         }.padding(.vertical,6)
     }
     private func shelfCover(_ book:LibraryRecord)->some View{
-        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover).overlay(alignment:.topTrailing){
+        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:shelfImages[shelfImageKey(book)]).overlay(alignment:.topTrailing){
             let unread=max(0,(book.fields["totalChapterNum"]?.int ?? 0)-max(0,book.chapterIndex)-1)
             if showUnread,unread>0{Text(String(unread)).font(.caption2).padding(4).foregroundStyle(.white).background(Color.accentColor,in:Capsule())}
+        }
+    }
+    private func shelfImageKey(_ book:LibraryRecord)->String{book.id+"\u{1f}"+(book.fields["coverUrl"]?.string ?? "")}
+    private func loadShelfCover(_ book:LibraryRecord){
+        guard shelfImageTask==nil,let raw=book.fields["coverUrl"]?.string,let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return}
+        shelfImageTask=Task{@MainActor in
+            defer{shelfImageTask=nil}
+            do{let image=try await ReaderSourceImage.load(raw,source:source,transport:transport);try Task.checkCancellation();guard books.contains(where:{$0.id==book.id && shelfImageKey($0)==shelfImageKey(book)}) else{return};if shelfImages.count>=32{shelfImages.removeAll()};shelfImages[shelfImageKey(book)]=image}
+            catch is CancellationError{}catch{self.error="网络封面加载失败，保留原有封面"}
         }
     }
     private func startAutoRefresh(){
@@ -776,10 +793,12 @@ private struct OriginalBookCover:View{
     let book:LibraryRecord
     let repository:SourceRepository
     var groupCover:Data?=nil
+    var remote:UIImage?=nil
     var body:some View{
         ZStack{
             RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12))
             if let asset=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:asset,repository:repository)}
+            else if let remote{Image(uiImage:remote).resizable().scaledToFill()}
             else if let groupCover,let image=UIImage(data:groupCover){Image(uiImage:image).resizable().scaledToFill()}
             else if !chrome.defaultCover.isEmpty,let image=UIImage(data:chrome.defaultCover){Image(uiImage:image).resizable().scaledToFill()}
             else{VStack(spacing:5){Image(systemName:"book.closed").font(.title2);Text(book.title).font(.caption2).lineLimit(3).multilineTextAlignment(.center)}.foregroundStyle(.secondary).padding(6)}
