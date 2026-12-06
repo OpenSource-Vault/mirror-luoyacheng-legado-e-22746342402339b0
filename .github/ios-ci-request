@@ -1,2 +1,2 @@
-E
-C68 consolidated RSS deletion/backup chain, HLS revocation, TOC metadata and shared original directory labels; unsigned builder only.
+T
+C75 consolidated pre-build Swift regression tests only; no Xcode build, builder, package or release.

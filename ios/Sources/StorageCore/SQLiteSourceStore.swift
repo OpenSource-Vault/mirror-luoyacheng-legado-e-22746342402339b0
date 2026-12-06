@@ -301,7 +301,7 @@ extension SQLiteSourceStore {
         }
     }
     /// Insert a new book and its first TOC atomically. Never overwrite existing reading progress.
-    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord],localBodies:[String:String]?=nil,localAssets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws {
+    public func addBookWithChapters(_ book:LibraryRecord,chapters:[ChapterRecord],localBodies:[String:String]?=nil,localAssets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil,expectedSource:SourceDocument?=nil)throws {
         if let originalTXT{
             guard book.isLocalText,!originalTXT.isEmpty,originalTXT.count<=16*1024*1024,
                   book.id=="reader-local://txt/"+BackupFormat.digest(originalTXT) else{throw StorageError("Invalid original TXT")}
@@ -320,6 +320,11 @@ extension SQLiteSourceStore {
               Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count else {throw StorageError("Invalid book or chapters")}
         try withDatabase { db in
             try transaction(db) {
+                try Task.checkCancellation()
+                if let expectedSource{
+                    guard expectedSource.kind == .book,!book.isLocalBook,book.origin==expectedSource.url else{throw ReadingStateError.conflict}
+                    try validateScriptSource(db,sourceID:expectedSource.id,expected:expectedSource)
+                }
                 try statement(db,"INSERT INTO library_books(id,payload) VALUES(?,?)") { stmt in
                     try bindText(db,stmt,1,book.id);try bindRecord(db,stmt,2,book)
                     guard sqlite3_step(stmt)==SQLITE_DONE else {throw StorageError("Book already exists or cannot be saved")}
@@ -489,13 +494,18 @@ extension SQLiteSourceStore {
         }}
     }
     /// Commit a verified source change atomically; abort if old state changed or target exists.
-    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {
+    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord],expectedSource:SourceDocument?=nil)throws {
         guard !expected.isLocalBook,!replacement.isLocalBook,validKey(expected.id),validKey(replacement.id),expected.id != replacement.id,!chapters.isEmpty,
               chapters.allSatisfy({$0.bookURL==replacement.id && validKey($0.url) && $0.index>=0}),
               Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count,
               chapters.contains(where:{$0.index==replacement.chapterIndex}) else {throw StorageError("Invalid source switch")}
         try withDatabase { db in
             try transaction(db) {
+                try Task.checkCancellation()
+                if let expectedSource{
+                    guard expectedSource.kind == .book,replacement.origin==expectedSource.url else{throw ReadingStateError.conflict}
+                    try validateScriptSource(db,sourceID:expectedSource.id,expected:expectedSource)
+                }
                 let old=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
                     try bindText(db,stmt,1,expected.id)
                     return try readRecords(db,stmt,as:LibraryRecord.self).first
@@ -513,6 +523,7 @@ extension SQLiteSourceStore {
                         guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else {throw failure(db)}
                     }
                 }
+                try Task.checkCancellation()
                 try statement(db,"DELETE FROM library_books WHERE id=?"){stmt in
                     try bindText(db,stmt,1,expected.id)
                     guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else {throw failure(db)}
@@ -1114,7 +1125,7 @@ public actor SourceRepository {
     public func editChapter(expected:LibraryRecord,url:String,edit:OriginalChapterEdit?)throws->LibraryRecord{try store.editChapter(expected:expected,url:url,edit:edit)}
     public func setReaderPageAnimation(expected:LibraryRecord,value:String?)throws->LibraryRecord{try store.setReaderPageAnimation(expected:expected,value:value)}
     public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
-    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord])throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters)}
+    public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord],expectedSource:SourceDocument?=nil)throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters,expectedSource:expectedSource)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
     public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord],preserveOfflineJob:Bool=false)throws{
         try store.replaceChapters(bookID:expected.id,chapters:chapters,expected:expected,refreshed:refreshed,preserveOfflineJob:preserveOfflineJob)
@@ -1134,7 +1145,7 @@ public actor SourceRepository {
             return try store.importManaged(incoming,mode:.keepExisting,commitCheck:commitCheck)
         }
     }
-    public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord])throws {try store.addBookWithChapters(book,chapters:chapters)}
+    public func addBook(_ book:LibraryRecord,chapters:[ChapterRecord],expectedSource:SourceDocument?=nil)throws {try store.addBookWithChapters(book,chapters:chapters,expectedSource:expectedSource)}
     public func addLocalBook(_ book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],originalEPUB:Data?=nil,originalTXT:Data?=nil)throws{try store.addBookWithChapters(book,chapters:chapters,localBodies:bodies,localAssets:assets,originalEPUB:originalEPUB,originalTXT:originalTXT)}
     public func originalEPUB(bookID:String)throws->Data?{try store.originalEPUB(bookID:bookID)}
     public func rechapterTXT(expected:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],encoding:String)throws->LibraryRecord{try store.rechapterTXT(expected:expected,chapters:chapters,bodies:bodies,encoding:encoding)}

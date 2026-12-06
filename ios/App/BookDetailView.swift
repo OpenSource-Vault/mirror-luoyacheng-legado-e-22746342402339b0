@@ -154,7 +154,7 @@ import UniformTypeIdentifiers
             defer{work=nil}
             do{let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
                 try Task.checkCancellation()
-                try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters)
+                try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source)
                 saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source)
             }catch{status="换源失败：书名作者不一致、目标已存在或原记录已修改；原记录未被替换"}
         }
@@ -162,7 +162,7 @@ import UniformTypeIdentifiers
     private func save(_ detail:BookDetail,read:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
-            do{try await repository.addBook(detail.book,chapters:detail.chapters);saved=true;status="已保存书籍和目录";if read{openReading=true}}
+            do{try await repository.addBook(detail.book,chapters:detail.chapters,expectedSource:source);saved=true;status="已保存书籍和目录";if read{openReading=true}}
             catch{status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
         }
     }

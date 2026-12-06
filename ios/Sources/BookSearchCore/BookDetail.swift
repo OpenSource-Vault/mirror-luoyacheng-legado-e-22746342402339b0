@@ -64,6 +64,9 @@ public struct BookDetailPlan:Sendable {
         request=try RuleRequestAddress.request(url:hit.bookURL,rule:hit.requestRule,source:source,permission:permission)
         if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;formatJS=nil;return}
         func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
+            // Android permits sources without a detail rule: search metadata
+            // and the detail response supply the default book/TOC context.
+            if key=="ruleBookInfo",source.fields[key]==nil || source.fields[key] == .null{return [:]}
             guard case .object(let fields)=source.fields[key] else { throw SearchFailure.unsupported }
             for key in unsupported where !(fields[key]?.string ?? "").isEmpty { throw SearchFailure.unsupported }
             var result:[String:String]=[:]

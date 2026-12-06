@@ -481,6 +481,15 @@ final class StageBTests:XCTestCase{
         let book=try await detail.parseInfoOnline(SourceResponse(data:Data(#"{"toc":"/toc"}"#.utf8),url:hit.bookURL,status:200,contentType:"application/json",charset:nil))
         XCTAssertEqual(book.title,"https://books.example.test/book|value")
     }
+    func testOptionalBookInfoRuleUsesSearchAndTOCResponse()async throws{
+        let initial=try source()
+        var fields=initial.fields;fields.removeValue(forKey:"ruleBookInfo")
+        let plan=try detail(SourceDocument(kind:.book,fields:fields))
+        let fixture=TOCFixture(pages:["/book":#"{"chapters":[{"name":"一","url":"/1"}]}"#])
+        let result=try await plan.load(using:fixture)
+        XCTAssertEqual(result.book.title,"书")
+        XCTAssertEqual(result.chapters.map(\.title),["一"])
+    }
     func testSameResponsePOSTTOCReusesRequestAndPreservesOptions()async throws{
         let initial=try source()
         var fields=initial.fields

@@ -10,7 +10,7 @@ on:
         description: Completed development stage to validate
         type: choice
         required: true
-        options: [A, B, C, D, E, F]
+        options: [T, A, B, C, D, E, F]
       build_device:
         description: Also compile unsigned ARM64 device app (required for F)
         type: boolean
@@ -45,10 +45,11 @@ jobs:
             STAGE="$(sed -n '1p' .github/ios-ci-request)"
             DEVICE=true
           fi
-          case "$STAGE" in A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
+          case "$STAGE" in T|A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
           if [[ "$GITHUB_REF" == refs/heads/legado-E-iOS-e1-validation && "$STAGE" != E ]]; then
             echo 'Validation branch is restricted to stage E.' >&2; exit 1
           fi
+          if [[ "$STAGE" == T ]]; then DEVICE=false; fi
           case "$DEVICE" in true|false) ;; *) echo 'Invalid device option' >&2; exit 1 ;; esac
           if [[ "$STAGE" == F && "$DEVICE" != true ]]; then
             echo 'Stage F requires ARM64 device build.' >&2
@@ -65,10 +66,12 @@ jobs:
           set -o pipefail
           swift test 2>&1 | tee swift-test.log
       - name: Generate project
+        if: steps.options.outputs.stage != 'T'
         run: |
           brew install xcodegen
           ./scripts/generate-project.sh
       - name: Build unsigned simulator app
+        if: steps.options.outputs.stage != 'T'
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
