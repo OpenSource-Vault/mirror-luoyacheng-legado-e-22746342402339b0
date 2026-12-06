@@ -138,3 +138,5 @@ Reference only: Aminark/legado-ios main 47175e18a6ae1665452b72b73a4b63155b2cbda6
 - C52：每个真实 URLSession 请求使用独立 RedirectGuard，同源且无 URL 凭据、最多十跳；重定向发送前检查 lease、请求方法、能力和外部确认，沿用原 active slot 逐跳计入共享 request quota。拒绝后不向解析层交付 3xx 正文。新增纯 delegate/ledger 回归。尚未运行真实重定向网络夹具；逐跳限流、DNS/IP、WKWebView 子资源及旧出口仍待独立检查。
 - C53：AnalyzeUrl 内联表达式支持操作数后的除法、块/行注释（注释内分隔符不结束表达式）；保持脚本授权及长度限制。新增搜索请求回归。正则字面量、模板字符串和完整词法仍不等效。
 - 本次源码候选未执行 CI；不得将 E1/E2/E3 标记关闭，无真实双端 E2E，不发行。上一批 ec1ca96 的 #111 需独立检查。
+
+- C54 E2: bounded CSS attribute prefix/suffix/substring operators (^=, $=, *=) compiled to literal XPath predicates with ASCII case folding; validator, static and live DOM paths share compiler; empty needles, regex operators and arbitrary expressions still refused. Added static/live DOM regression. Full Jsoup/HTML5 and real differential evidence remain pending.

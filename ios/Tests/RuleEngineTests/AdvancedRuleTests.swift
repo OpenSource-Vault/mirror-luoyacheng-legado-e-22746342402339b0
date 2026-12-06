@@ -39,9 +39,27 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[data-id][x][y][z][w]",list:true))
         XCTAssertNoThrow(try BoundedOnlineSelector.validate("@CSS:a:has(b)@href",list:false))
         XCTAssertEqual(try engine.strings("@CSS:a:has(b)@href",in:"<a href='/yes'><b>x</b></a><a href='/no'>y</a>"),["/yes"])
-        for unsafe in ["@CSS:a[data-id*=42]@href","@CSS:a:has(:unknown(b))@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
+        for unsafe in ["@CSS:a[data-id~='.*']@href","@CSS:a:has(:unknown(b))@href","@CSS:a[data-id='x' or '1'='1']@href","@CSS:a[data-id='a\\b']@href"]{
             XCTAssertThrowsError(try BoundedOnlineSelector.validate(unsafe,list:false))
         }
+    }
+    func testBoundedAttributeSubstringSelectorsInStaticAndLiveDOM()throws{
+        let html="<div><a href='/BOOK/42.html'>A</a><a href='/book/43'>B</a><a href='/other/42.html'>C</a><a>D</a></div>"
+        let fixtures:[(String,[String])]=[
+            ("a[href^='/book/']@text",["A","B"]),
+            ("a[href$='.html']@text",["A","C"]),
+            ("a[href*='42']@text",["A","C"])
+        ]
+        let arena=ScriptDOMArena()
+        let root=try XCTUnwrap(arena.selectRule("@CSS:div",in:.string(html))?.first)
+        for (selector,expected) in fixtures{
+            let rule="@CSS:"+selector
+            XCTAssertNoThrow(try BoundedOnlineSelector.validate(rule,list:false))
+            XCTAssertEqual(try engine.strings(rule,in:html),expected)
+            XCTAssertEqual(try arena.readStrings(rule,in:root),expected)
+        }
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[href*='']@text",list:false))
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:a[href~='(a+)+']@text",list:false))
     }
     func testOriginalJSONTemplatesAndFunctions()throws{
         let raw = #"{"id":42,"data":{"name":"阅读","a}b":"ok"},"numbers":[2,5,8]}"#

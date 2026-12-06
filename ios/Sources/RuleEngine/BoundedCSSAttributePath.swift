@@ -42,17 +42,31 @@ enum BoundedCSSAttributePath {
                     let value=String(token.dropFirst());hasPredicate=true;predicates+=1
                     if token.hasPrefix("#"){node+="[@id="+literal(value)+"]"}
                     else{node+="[contains(concat(' ',normalize-space(@class),' '),"+literal(" "+value+" ")+")]"}
-                } else if let token=consume(#"^\[[A-Za-z_][A-Za-z0-9_-]{0,63}(?:=(?:'[A-Za-z0-9_ .:/-]{0,64}'|"[A-Za-z0-9_ .:/-]{0,64}"|[A-Za-z0-9_-]{1,64}))?\]"#) {
+                } else if let token=consume(#"^\[[A-Za-z_][A-Za-z0-9_-]{0,63}(?:[\^$*]?=(?:'[A-Za-z0-9_ .:/-]{0,64}'|"[A-Za-z0-9_ .:/-]{0,64}"|[A-Za-z0-9_-]{1,64}))?\]"#) {
                     attributes+=1;predicates+=1;hasPredicate=true
                     guard attributes<=4 else{throw RuleError.limitExceeded}
                     let inner=String(token.dropFirst().dropLast())
                     let fields=inner.split(separator:"=",maxSplits:1,omittingEmptySubsequences:false)
-                    let name=String(fields[0])
+                    var name=String(fields[0])
                     if fields.count==1{node+="[@"+name+"]"}
                     else{
+                        let op=name.last.map{["^","$","*"].contains($0)} == true ? name.removeLast():nil
                         var value=String(fields[1])
                         if value.hasPrefix("'") || value.hasPrefix("\""){value=String(value.dropFirst().dropLast())}
-                        node+="[@"+name+"="+literal(value)+"]"
+                        if let op{
+                            guard !value.isEmpty else{throw RuleError.unsupported("empty CSS attribute match")}
+                            let upper="ABCDEFGHIJKLMNOPQRSTUVWXYZ",lower="abcdefghijklmnopqrstuvwxyz"
+                            let attr="translate(string(@"+name+"),'"+upper+"','"+lower+"')"
+                            let needle=literal(value.lowercased())
+                            let condition:String
+                            switch op{
+                            case "^":condition="starts-with("+attr+","+needle+")"
+                            case "$":condition="substring("+attr+",string-length("+attr+")-string-length("+needle+")+1)="+needle
+                            case "*":condition="contains("+attr+","+needle+")"
+                            default:throw RuleError.unsupported("CSS attribute operator")
+                            }
+                            node+="[@"+name+" and "+condition+"]"
+                        }else{node+="[@"+name+"="+literal(value)+"]"}
                     }
                 }else if advanced,let token=consume(#"^:(?:first-child|last-child|only-child)(?![A-Za-z0-9_-])"#){
                     hasPredicate=true;predicates+=1
