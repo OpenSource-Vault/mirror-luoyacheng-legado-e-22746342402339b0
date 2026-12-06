@@ -3,6 +3,9 @@ import SwiftUI
 import UIKit
 import BookSearchCore
 import SigmaCore
+import NetworkCore
+import SourceCore
+import ImageIO
 
 struct ReaderPill:View{
     let title:String
@@ -151,5 +154,23 @@ struct ReaderSettingsLabel:View{
             Text(title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary)
             if !subtitle.isEmpty{Text(subtitle).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,9)
+    }
+}
+
+// Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
+@MainActor enum ReaderSourceImage {
+    static func load(_ raw:String,source:SourceDocument,transport:AnonymousSearchTransport) async throws -> UIImage {
+        guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil else{throw SearchFailure.permission}
+        let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+        let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:lease)
+        let response=try await transport.fetchPage(SourceRequest(url:url),source:source,permission:permission)
+        try Task.checkCancellation()
+        guard response.data.count<=4*1024*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
+              let image=CGImageSourceCreateWithData(response.data as CFData,nil),
+              let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
+              let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+              w>0,h>0,w<=4096,h<=4096,
+              let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
+        return UIImage(cgImage:thumb)
     }
 }
