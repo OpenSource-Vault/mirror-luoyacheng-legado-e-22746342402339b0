@@ -127,6 +127,27 @@ final class SearchTests:XCTestCase {
             do{_=try await transport.fetchPage(request,source:source,permission:grant);XCTFail("invalid lease must not reach network")}catch NetworkError.authorizationDenied{}
         }
     }
+    func testImageTransportRejectsUnapprovedHostAndForeignLease()async throws{
+        let source=try source(),origin=try permission(source).origin
+        let cdn=try XCTUnwrap(HTTPSOrigin(URL(string:"https://images.example.test")!))
+        let target=URL(string:"https://images.example.test/cover.jpg")!
+        let other=URL(string:"https://other.example.test/cover.jpg")!
+        let store=SourceAuthorizationStore()
+        let transport=AnonymousSearchTransport(authorizationStore:store)
+        let plain=try store.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let foreign=try SourceAuthorizationStore().grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60),approvedImageCDN:cdn)
+        let approved=try store.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60),approvedImageCDN:cdn)
+        // These cases must fail before touching DNS or URLSession.
+        for (url,lease) in [(target,plain),(target,foreign),(other,approved)]{
+            do{_ = try await transport.fetchAnonymousImage(url,source:source,authorization:lease);XCTFail("Unapproved image request")}
+            catch NetworkError.authorizationDenied{}
+        }
+        XCTAssertTrue(approved.allows(SourceRequest(url:target),capability:.anonymousImage))
+        XCTAssertFalse(approved.allows(SourceRequest(url:target,headers:["Referer":"https://books.example.test"]),capability:.anonymousImage))
+        try store.revoke(sourceKey:source.id)
+        do{_ = try await transport.fetchAnonymousImage(target,source:source,authorization:approved);XCTFail("Revoked image request")}
+        catch NetworkError.authorizationDenied{}
+    }
     func testMissingPermissionDoesNotRequest()async throws {
         let source=try source(),fixture=SearchFixture(),collector=Collector()
         try await SearchCoordinator(transport:fixture).search(sources:[source],keyword:"x",permissions:[:]){await collector.add($0)}

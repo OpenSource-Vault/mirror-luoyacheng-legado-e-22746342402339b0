@@ -207,6 +207,7 @@ import UniformTypeIdentifiers
     @State private var shelfImages:[String:UIImage]=[:]
     @State private var shelfImageTask:Task<Void,Never>?
     @State private var groupError:String?
+    @State private var deletingGroup:String?
     @State private var groupMutation=false
     @State private var systemGroup:ShelfSystemGroup?
     @State private var editingSystemGroup:ShelfSystemGroup?
@@ -263,7 +264,7 @@ import UniformTypeIdentifiers
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
-            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil}){
+            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){
                 GeometryReader{geo in
                     ZStack{
                         Color.black.opacity(0.60).ignoresSafeArea().onTapGesture{if !groupEditing && !groupMutation{groupSheet=false}}
@@ -274,6 +275,13 @@ import UniformTypeIdentifiers
                         }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 }.presentationBackground(.clear).interactiveDismissDisabled(groupMutation)
+                .confirmationDialog("删除分组？",isPresented:Binding(get:{deletingGroup != nil},set:{if !$0{deletingGroup=nil}}),titleVisibility:.visible){
+                    Button("删除分组",role:.destructive){
+                        if let name=deletingGroup{renameGroup(name,to:nil)}
+                        deletingGroup=nil
+                    }
+                    Button("取消",role:.cancel){deletingGroup=nil}
+                }message:{Text("删除分组及其归属，不删除任何书籍、正文或阅读进度。")}
             }
             .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
                 AndroidShelfGroupImportView(repository:repository,onApplied:applyImportedGroupSettings)
@@ -464,7 +472,8 @@ import UniformTypeIdentifiers
                     ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
                 }
             }
-            HStack{Spacer();Button("确认"){groupSheet=false}.foregroundStyle(chrome.accent).frame(width:72,height:56)}
+            if !groupEditing,let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(8)}
+            HStack{Spacer();Button("确认"){groupSheet=false}.foregroundStyle(chrome.accent).frame(width:72,height:56).disabled(groupMutation)}
         }.background(chrome.background).clipShape(RoundedRectangle(cornerRadius:2)).shadow(color:.black.opacity(0.25),radius:15,y:8)
     }
     private var groupEditorPanel:some View{
@@ -514,7 +523,7 @@ import UniformTypeIdentifiers
         VStack(spacing:0){
             HStack(spacing:10){Text(builtin ? groupTitle(title,key:groupKey(value))+"("+title+")":title).font(.system(size:15*chrome.fontScale)).foregroundStyle(.secondary).lineLimit(2);Spacer(minLength:0)
                 Button("编辑"){if value==nil{editGroup(nil);editingAll=true;groupName="全部"}else{editGroup(value)}}.buttonStyle(.plain).foregroundStyle(.secondary)
-                if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){renameGroup(value,to:nil)}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
+                if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){deletingGroup=value}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
                 ReaderOriginalSwitch(label:"显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).disabled(value==nil)
             }.padding(.horizontal,8).frame(minHeight:64)
             Rectangle().fill(Color.primary.opacity(0.045)).frame(height:0.5)
@@ -563,6 +572,8 @@ import UniformTypeIdentifiers
         if let name, name.isEmpty || name.utf8.count>256 || name.contains(",") || name.contains("，"){groupError="分组名称无效";return}
         if let name,name != old,groupNames.contains(name){groupError="分组已存在";return}
         let names=groupNames
+        if old==nil,name != nil,names.count>=64{groupError="分组已达上限（64个）";return}
+        groupError=nil
         var hidden=hiddenGroups,options=groupSettings
         if let old,old != name{
             let wasHidden=hidden.remove(groupKey(old)) != nil,previous=options.removeValue(forKey:groupKey(old))
