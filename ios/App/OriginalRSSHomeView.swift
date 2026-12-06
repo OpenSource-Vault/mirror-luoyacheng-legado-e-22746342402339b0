@@ -62,7 +62,7 @@ import WebLoginCore
         .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{
             try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
             return try await repository.delete(ids:[source.id])
-        };deleting=nil}}}message:{Text("删除订阅源及其关联数据："+(deleting?.name ?? ""))}
+        };deleting=nil}}}message:{Text("删除订阅源及普通缓存，保留已收藏文章："+(deleting?.name ?? ""))}
         .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text("仅当前订阅源的匿名 HTTPS 访问；不执行脚本。")}
         .onDisappear{iconTask?.cancel()}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
