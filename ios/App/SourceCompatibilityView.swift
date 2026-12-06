@@ -24,6 +24,8 @@ import BookSearchCore
                     LabeledContent("已检查",value:"\(reports.count)")
                     LabeledContent("需进一步核验",value:"\(reports.filter(\.needsReview).count)")
                     LabeledContent("存在未支持规则",value:"\(reports.filter{!$0.rejectedRules.isEmpty}.count)")
+                    LabeledContent("未发现已知静态差异",value:"\(reports.filter{!$0.needsReview}.count)")
+                    LabeledContent("实际联网验证",value:"未执行")
                     Toggle("仅显示需核验",isOn:$onlyReview)
                     Button("导出脱敏检查报告"){do{exportFile=SourceJSONFile(data:try SourceCompatibilityAudit.redactedReport(reports));exporting=true}catch{message=error.localizedDescription}}.disabled(work != nil)
                 }
