@@ -53,6 +53,8 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                 }label:{Image(systemName:"ellipsis")}}
             }
             .safeAreaInset(edge:.bottom){
+                VStack(spacing:7){
+                Text("共 \(activePreview.rows.count) 条书源 · 仅保存定义，不执行脚本").font(.caption).foregroundStyle(.secondary)
                 HStack{
                     Button((selection.count==activePreview.rows.count ? "取消全选":"全选")+" (\(selection.count)/\(activePreview.rows.count))"){
                         selection=selection.count==activePreview.rows.count ? []:Set(activePreview.rows.map(\.id))
@@ -60,7 +62,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     Spacer()
                     Button("取消"){dismiss()}
                     Button("确定"){save()}.disabled(selection.isEmpty)
-                    if selection.isEmpty{Button("全选"){selection=Set(activePreview.rows.map(\.id))}}
+                }
                 }.padding(16).background(Color(uiColor:.systemBackground)).disabled(busy)
             }
             .sheet(item:$inspected){row in

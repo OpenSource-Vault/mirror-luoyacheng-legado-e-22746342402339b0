@@ -373,7 +373,7 @@ struct ReaderOriginalPopup<Content:View>:View{
                 }.frame(width:min(geo.size.width*0.52,320),height:min(CGFloat(max(1,count))*48,geo.size.height))
                     .background(chrome.background)
                     .shadow(color:.black.opacity(0.20),radius:14,x:-5,y:8)
-                    .accessibilityAddTraits(.isModal)
+                    .accessibilityElement(children:.contain)
             }
         }
     }

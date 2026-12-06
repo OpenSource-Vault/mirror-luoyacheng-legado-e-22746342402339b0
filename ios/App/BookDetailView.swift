@@ -249,7 +249,7 @@ import UniformTypeIdentifiers
             .navigationTitle("").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented:Binding(get:{openingBook != nil},set:{if !$0{openingBook=nil}})){if let openingBook{destination(openingBook)}}
             .toolbar{
-                ToolbarItem(placement:.principal){shelfHeaderTabs}
+                ToolbarItem(placement:.topBarLeading){shelfHeaderTabs}
                 ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}}
                 ToolbarItem(placement:.topBarTrailing){shelfMenu}
             }
@@ -384,7 +384,7 @@ import UniformTypeIdentifiers
                 ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in systemTab(item)}
                 ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0)) && nameHasBooks($0)},id:\.self){name in groupTab(name,value:name)}
             }.padding(.horizontal,2)
-        }.frame(height:44).frame(maxWidth:280,alignment:.leading)
+        }.frame(height:44).frame(maxWidth:230,alignment:.leading)
     }
     private func nameHasBooks(_ name:String)->Bool{!books.isEmpty || group==name}
     private func groupTab(_ name:String,value:String?)->some View{
