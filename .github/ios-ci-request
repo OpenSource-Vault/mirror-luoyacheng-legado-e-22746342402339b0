@@ -1,2 +1,2 @@
 F
-RC.4 build 28: user authorized automatic Build and prerelease after same-commit tests, simulator and ARM64 builds, IPA and evidence verification. No stable parity claim.
+RC.4 build 28 retry 1: fix Swift raw string color fixture compilation from run 47661023796. Preserve full test and release gates.

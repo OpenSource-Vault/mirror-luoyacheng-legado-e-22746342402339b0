@@ -56,7 +56,7 @@ final class PreferencesTests:XCTestCase{
         }
     }
     func testOriginalThemeMetadataAndBoundedImageExchange()throws{
-        let json=Data(#"{"themeName":"原版","isNightTheme":true,"primaryColor":"#000000","accentColor":"#FFFFFF","backgroundColor":"#212121","bottomBackground":"#303030","transparentNavBar":true,"backgroundImgPath":"https://example.com/bg.jpg","backgroundImgBlur":18}"#.utf8)
+        let json=Data(##"{"themeName":"原版","isNightTheme":true,"primaryColor":"#000000","accentColor":"#FFFFFF","backgroundColor":"#212121","bottomBackground":"#303030","transparentNavBar":true,"backgroundImgPath":"https://example.com/bg.jpg","backgroundImgBlur":18}"##.utf8)
         let value=try XCTUnwrap(OriginalAppThemeExchange.decode(json).first)
         XCTAssertEqual(value.transparentNavBar,true)
         XCTAssertEqual(value.backgroundImgPath,"https://example.com/bg.jpg")
