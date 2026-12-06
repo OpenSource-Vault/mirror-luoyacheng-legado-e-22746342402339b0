@@ -1,2 +1,2 @@
 E
-P1-P5 shared UI consolidation plus P0-A/B import and reading chain; run complete XCTest and unsigned simulator/device builds. No release.
+P0-P5 final source import sheet, QR preview, search group menu and error handling; validate full XCTest and both architectures. No release.

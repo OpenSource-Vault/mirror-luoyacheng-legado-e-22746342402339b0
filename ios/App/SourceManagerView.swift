@@ -52,6 +52,7 @@ struct SourceJSONFile:FileDocument {
     @State private var discoveryFilter=0
     @State private var loginFilter=false
     @State private var textImport=false
+    @State private var pendingSheetImport:ManagedImportResult?
     @State private var networkImport=false
     @State private var passphraseImport=false
     @State private var qrImport=false
@@ -331,11 +332,11 @@ struct SourceJSONFile:FileDocument {
     }
     private var importPresentation:some View {
         editorPresentation
-        .sheet(isPresented:$textImport) { SourceTextImportView(repository:repository){result in applyImport(result)} }
-        .sheet(isPresented:$scriptImport) { MainSourceImportView(repository:repository){result in applyImport(result)} }
-        .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
-        .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
-        .sheet(isPresented:$passphraseImport){SourcePassphraseView(repository:repository,kind:kind){result in applyImport(result)}}
+        .sheet(isPresented:$textImport,onDismiss:finishSheetImport) { SourceTextImportView(repository:repository){result in receiveSheetImport(result)} }
+        .sheet(isPresented:$scriptImport,onDismiss:finishSheetImport) { MainSourceImportView(repository:repository){result in receiveSheetImport(result)} }
+        .sheet(isPresented:$qrImport,onDismiss:finishSheetImport) { SourceQRImportView(repository:repository,originalKind:kind){result in receiveSheetImport(result)} }
+        .sheet(isPresented:$networkImport,onDismiss:finishSheetImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in receiveSheetImport(result)} }
+        .sheet(isPresented:$passphraseImport,onDismiss:finishSheetImport){SourcePassphraseView(repository:repository,kind:kind){result in receiveSheetImport(result)}}
         .sheet(isPresented:$manageGroups){OriginalSourceGroupManager(kind:kind,records:$records,repository:repository)}
         .sheet(isPresented:$sharing,onDismiss:{if let shareURL{try? FileManager.default.removeItem(at:shareURL.deletingLastPathComponent())};shareURL=nil}){if let shareURL{NavigationStack{ShareLink(item:shareURL).padding().navigationTitle("分享选中书源")}}}
     }
@@ -446,9 +447,15 @@ struct SourceJSONFile:FileDocument {
             do {try await action()} catch {status="操作失败：\(error.localizedDescription)"}
         }
     }
+    private func receiveSheetImport(_ result:ManagedImportResult){
+        records=result.records;pendingSheetImport=result
+    }
+    private func finishSheetImport(){
+        if let result=pendingSheetImport{pendingSheetImport=nil;applyImport(result)}
+    }
     private func applyImport(_ result:ManagedImportResult) {
         records=result.records
-        keyword="";selectGroup();onlyScript=false;selection=[]
+        keyword="";selectGroup();onlyScript=false;selection=[];selecting=false
         status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(result.records.filter{$0.kind == .book}.count) 条书源、\(result.records.filter{$0.kind == .rss}.count) 条订阅源；尚未验证在线可用性。"
     }
     private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }
@@ -508,7 +515,7 @@ struct SourceJSONFile:FileDocument {
                 .sheet(isPresented:$fieldEditing){SourceFieldEditor(kind:source.kind,original:source,repository:repository){records=$0}}
                 .sheet(isPresented:$editing){SourceJSONEditor(kind:source.kind,original:source,repository:repository){records=$0}}
             } else {ContentUnavailableView("来源已删除",systemImage:"trash")}
-        }.navigationTitle("来源详情").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("来源详情").readerThemedNavigation()
         .alert("保存失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func patch(_ value:SourceMetadataPatch) {
@@ -539,7 +546,7 @@ struct SourceJSONFile:FileDocument {
                     TextEditor(text:$raw).font(.system(.body,design:.monospaced)).frame(minHeight:250).autocorrectionDisabled().textInputAutocapitalization(.never)
                     Text("只验证 JSON 和来源标识，不执行任何规则。已有来源的地址不能直接修改。").font(.caption)
                 }
-            }.navigationTitle(original == nil ? "新建来源":"编辑 JSON").toolbar{
+            }.navigationTitle(original == nil ? "新建来源":"编辑 JSON").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
                 ToolbarItem(placement:.confirmationAction){Button("保存"){save()}.disabled(busy)}
             }.task{
@@ -620,7 +627,7 @@ struct SourceJSONFile:FileDocument {
                         Button("删除",role:.destructive){selected=group;remove=true}
                     }label:{Image(systemName:"ellipsis")}
                 }
-            }.listStyle(.plain).navigationTitle("分组管理").navigationBarTitleDisplayMode(.inline)
+            }.listStyle(.plain).navigationTitle("分组管理").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
                 .alert("重命名分组",isPresented:$rename){TextField("分组名称",text:$name);Button("确定"){if !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{apply(.rename(name))}};Button("取消",role:.cancel){}}
                 .confirmationDialog("删除分组？",isPresented:$remove,titleVisibility:.visible){Button("删除",role:.destructive){apply(.remove)};Button("取消",role:.cancel){}}message:{Text("仅移除分组，不删除书源。")}

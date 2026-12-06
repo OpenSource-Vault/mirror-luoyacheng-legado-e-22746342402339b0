@@ -27,6 +27,7 @@ import SigmaCore
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
     @State private var selected=Set<String>()
+    @FocusState private var searchFocused:Bool
     @State private var allowPOST=false
     @State private var allowScript=true
     @State private var allowLogin=false
@@ -100,7 +101,7 @@ import SigmaCore
         .toolbarBackground(.visible,for:.navigationBar)
         .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
         .toolbar{
-            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).onSubmit{if canStart{start()}else{scopeSheet=true}}.disabled(work != nil)}
+            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).focused($searchFocused).onSubmit{if canStart{start()}else{scopeSheet=true}}.disabled(work != nil)}
             ToolbarItem(placement:.topBarTrailing){
                 if work != nil{
                     Button{work?.cancel()}label:{ProgressView(value:Double(outcomes.count),total:Double(max(1,total))).progressViewStyle(.circular).tint(chrome.headerInk)}
@@ -178,10 +179,14 @@ import SigmaCore
         .onDisappear{pageActive=false;work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}
     }
     private var searchMenu:some View{
-        ReaderOriginalPopup(count:6,close:{searchPopup=false}){
+        ReaderOriginalPopup(count:6+SourceQuery.groups(in:eligible,kind:.book).count,close:{searchPopup=false}){
             Button{exact.toggle();searchPopup=false}label:{ReaderPopupRow(title:"精准搜索",checked:exact)}.buttonStyle(.plain)
             Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"多分组/书源（\(chosen.count)）")}.buttonStyle(.plain)
             Button{selected=Set(eligible.map(\.id));searchPopup=false}label:{ReaderPopupRow(title:"全部书源",checked:!eligible.isEmpty && chosen.count==eligible.count)}.buttonStyle(.plain).disabled(work != nil)
+            ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
+                let ids=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))
+                Button{selected=ids;searchPopup=false}label:{ReaderPopupRow(title:name,checked:!ids.isEmpty && selected==ids)}.buttonStyle(.plain).disabled(work != nil)
+            }
             Button{searchPopup=false;searchSortPopup=true}label:{ReaderPopupRow(title:"排序",icon:"arrow.up.arrow.down")}.buttonStyle(.plain)
             Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"高级设置",icon:"gearshape")}.buttonStyle(.plain)
             Button{showLog=true;searchPopup=false}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
@@ -209,7 +214,7 @@ import SigmaCore
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
         searchPermissions=permissions
-        remember(keyword);scopeSheet=false;covers.reset()
+        searchFocused=false;remember(keyword);scopeSheet=false;covers.reset()
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         work=Task { @MainActor in

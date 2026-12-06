@@ -532,14 +532,15 @@ import LocalBookCore
                 originalContent=cached ?? currentBook?.chapterEdits[chapter?.url ?? ""].map{ChapterContent(title:$0.title,text:$0.text)}
                 if cached==nil,currentBook?.chapterEdits[chapter?.url ?? ""]==nil,grantedNetwork,source != nil,!book.isLocalBook{
                     guard readerLease?.isActive(capability:allowLogin ? .login:.page)==true else{
-                        grantedNetwork=false;grantedPOST=false;readerLease=nil;message="书源授权已失效，请重新确认";applyCleanup();return
+                        grantedNetwork=false;grantedPOST=false;readerLease=nil;message="书源访问已失效，点击重试";applyCleanup();return
                     }
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin,online:true))
                     try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return
                 }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"正文尚未加载，可重试或换源"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
-            }catch{message=book.isLocalBook ? "本地章节读取失败":"当前章节规则暂不支持"}
+            }catch is CancellationError{message=""}
+            catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+error.localizedDescription+"。可重试或换源。"}
         }
     }
     private func loadNetwork(allowScript:Bool=false){

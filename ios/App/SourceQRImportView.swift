@@ -14,14 +14,12 @@ import NetworkCore
     @State private var photo:PhotosPickerItem?
     @State private var camera=false
     @State private var codes:[String]=[]
-    @State private var preview:[SourceDocument]=[]
     @State private var originalPreview:ImportPreviewTarget?
     @State private var completedPreview:ManagedImportResult?
     @State private var pendingCameraCode:String?
     @State private var manifest:[String]=[]
     @State private var address:String?
     @State private var passphrase:SourceSharePassphrase.Value?
-    @State private var replace=false
     @State private var saving=false
     @State private var error:String?
     var body:some View{
@@ -39,13 +37,6 @@ import NetworkCore
                     }
                 }
                 if !manifest.isEmpty{NavigationLink("导入书源集合"){NetworkSourceImportView(repository:repository,originalKind:originalKind,initialManifest:manifest){result in onSave(result);dismiss()}}}
-                if originalKind == nil,!preview.isEmpty{
-                    Section("JSON 预览 · \(preview.count) 条"){
-                        ForEach(Array(preview.prefix(20).enumerated()),id:\.offset){item in Text(item.element.name)}
-                        Toggle("覆盖同地址来源",isOn:$replace)
-                        Button("确认导入"){save()}.disabled(saving)
-                    }
-                }
             }.navigationTitle("二维码导入").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
                 .sheet(item:$originalPreview,onDismiss:{
@@ -57,7 +48,7 @@ import NetworkCore
         }.interactiveDismissDisabled(saving)
     }
     private func scan()async{
-        codes=[];preview=[];address=nil;passphrase=nil;manifest=[];originalPreview=nil
+        codes=[];address=nil;passphrase=nil;manifest=[];originalPreview=nil
         guard let photo else{return}
         do{
             guard let data=try await photo.loadTransferable(type:Data.self),data.count<=16*1024*1024,
@@ -74,7 +65,7 @@ import NetworkCore
         }catch is CancellationError{}catch{self.error="无法读取二维码图片或图片超过限制"}
     }
     private func select(_ text:String){
-        preview=[];address=nil;passphrase=nil;manifest=[];originalPreview=nil
+        address=nil;passphrase=nil;manifest=[];originalPreview=nil
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
         if value.contains(SourceSharePassphrase.prefix){
             do{
@@ -93,22 +84,12 @@ import NetworkCore
             case .manifest(let urls):manifest=urls;return
             case .documents(let rows):documents=rows
             }
-            if let kind=originalKind{
-                Task{@MainActor in
-                    do{originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind))}
-                    catch{self.error=error.localizedDescription}
-                }
-            }else{preview=documents}
+            guard !saving else{return};saving=true
+            Task{@MainActor in
+                defer{saving=false}
+                do{originalPreview=ImportPreviewTarget(preview:try await repository.previewSourceDocuments(documents,kind:originalKind))}
+                catch{self.error=error.localizedDescription}
+            }
         }catch{self.error="二维码不是普通书源 JSON 或 HTTPS 地址"}
-    }
-    private func save(){
-        let documents=preview,mode:SourceImportMode=replace ? .replaceExisting:.keepExisting
-        guard !documents.isEmpty,!saving else{return}
-        saving=true
-        Task{@MainActor in
-            defer{saving=false}
-            do{onSave(try await repository.importPreview(documents,mode:mode));dismiss()}
-            catch{self.error="导入失败"}
-        }
     }
 }
