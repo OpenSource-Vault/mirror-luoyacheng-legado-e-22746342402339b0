@@ -5,12 +5,13 @@ import SigmaCore
 public enum SourceKind: String, Codable, Sendable { case book, rss }
 public enum BookSourceType: Int, CaseIterable, Sendable { case text = 0, audio, image, file, video }
 public enum SourceImportError: Error, Equatable, LocalizedError {
-    case expectedObjectOrArray, invalidRecord(Int), tooLarge
+    case expectedObjectOrArray, invalidRecord(Int), tooLarge, malformedJSON
     public var errorDescription:String?{
         switch self{
         case .expectedObjectOrArray:return "不是书源 JSON 对象或数组"
         case .invalidRecord(let i):return "第 \(i+1) 条书源缺少有效标识"
         case .tooLarge:return "书源文件超过 32 MiB"
+        case .malformedJSON:return "JSON 格式损坏或字符编码不受支持"
         }
     }
 }
@@ -33,7 +34,7 @@ public struct SourceDocument: Identifiable, Equatable, Sendable {
 }
 
 public enum SourceCodec {
-    public static func decode(_ data: Data) throws -> [SourceDocument] {
+    static func root(_ data:Data)throws->JSONValue {
         guard data.count <= 32 * 1024 * 1024 else { throw SourceImportError.tooLarge }
         let bytes:Data
         if data.starts(with:[0xef,0xbb,0xbf]){bytes=Data(data.dropFirst(3))}
@@ -42,7 +43,10 @@ public enum SourceCodec {
             bytes=Data(text.utf8)
         }else{bytes=data}
         guard bytes.count<=32*1024*1024 else{throw SourceImportError.tooLarge}
-        let root = try JSONDecoder().decode(JSONValue.self, from: bytes)
+        do{return try JSONDecoder().decode(JSONValue.self,from:bytes)}catch{throw SourceImportError.malformedJSON}
+    }
+    public static func decode(_ data:Data)throws->[SourceDocument]{try documents(from:root(data))}
+    static func documents(from root:JSONValue)throws->[SourceDocument]{
         let items: [JSONValue]
         switch root {
         case .object: items = [root]

@@ -312,14 +312,21 @@ struct SourceJSONFile:FileDocument {
         importPresentation
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]) { result in
             if case .failure(let error)=result{if (error as NSError).code != NSUserCancelledError{status=error.localizedDescription};return}
-            perform {
-                let data=try await repository.readImportData(result.get())
-                if let urls=try OriginalSourceManifest.urls(in:data){manifest=urls;manifestImport=true}
-                else{
-                    let incoming=try SourceCodec.decode(data)
-                    let value=try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind)
-                    originalImport=OriginalImportTarget(value:value)
-                }
+            guard !busy else{return}
+            busy=true
+            Task{@MainActor in
+                defer{busy=false}
+                do{
+                    let payload=try await repository.readSourcePayload(result.get())
+                    switch payload{
+                    case .manifest(let urls):
+                        busy=false;manifest=urls;manifestImport=true
+                    case .documents(let incoming):
+                        let value=try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind)
+                        // Finish the busy state before presenting the preview.
+                        busy=false;originalImport=OriginalImportTarget(value:value)
+                    }
+                }catch is CancellationError{}catch{status="本地导入失败：\(error.localizedDescription)"}
             }
         }
         .sheet(item:$originalImport){target in OriginalSourceImportView(preview:target.value,repository:repository){result in applyImport(result)}}
@@ -429,7 +436,8 @@ struct SourceJSONFile:FileDocument {
     }
     private func applyImport(_ result:ManagedImportResult) {
         records=result.records
-        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。尚未验证可用性。"
+        keyword="";selectGroup();onlyScript=false;selection=[]
+        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(kindRecords.count) 条；尚未验证可用性。"
     }
     private struct OriginalImportTarget:Identifiable {let id=UUID();let value:OriginalSourceImport}
     private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }

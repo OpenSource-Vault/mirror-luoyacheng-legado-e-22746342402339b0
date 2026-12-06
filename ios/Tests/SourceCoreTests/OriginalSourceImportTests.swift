@@ -30,6 +30,18 @@ final class OriginalSourceImportTests:XCTestCase{
         XCTAssertThrowsError(try plan.replacing(docs[0].id,with:docs[1],current:[]))
         XCTAssertEqual(try result.selected([edited.id],keepName:false,keepGroup:false,keepEnable:false),[edited])
     }
+    func testUnifiedImportPayloadPreservesLargeAndNonURLDefinitions()throws{
+        let data=Data(#"[{"bookSourceUrl":"整理合集","bookSourceName":"合集","sourceUrls":["opaque"],"enabled":true,"jsLib":"a"},{"bookSourceUrl":"http://example.test","bookSourceType":4,"unknown":{"value":7}}]"#.utf8)
+        let raw=String(decoding:data,as:UTF8.self)
+        let encoded=try XCTUnwrap(raw.data(using:.utf16))
+        guard case .documents(let rows)=try SourceImportPayload.decode(encoded) else{return XCTFail("definitions")}
+        XCTAssertEqual(rows,try SourceCodec.decode(data))
+        XCTAssertEqual(rows.count,2)
+        XCTAssertThrowsError(try SourceImportPayload.decode(Data("[]".utf8)))
+        XCTAssertThrowsError(try SourceImportPayload.decode(Data("bad".utf8)))
+        guard case .manifest(let urls)=try SourceImportPayload.decode(Data(#"{"sourceUrls":["https://example.test/a"]}"#.utf8)) else{return XCTFail("manifest")}
+        XCTAssertEqual(urls,["https://example.test/a"])
+    }
     func testLargeSourceCollectionAndBOM()throws{
         let docs=(0..<464).map{index in SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test/\(index)"),"bookSourceName":.string("测试\(index)"),"jsLib":.string(String(repeating:"a",count:index<3 ? 272000:13000))])}
         let data=try SourceCodec.encode(docs)

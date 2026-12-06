@@ -53,13 +53,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var importing=false
-    @State private var externalImport:OriginalSourceImport?
-    @State private var externalPreview=false
+    @State private var externalImport:ImportPreviewTarget?
     @State private var status:String?
     @State private var busy=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
-    @State private var cleanup=CleanupPreferences()
-    @State private var showCleanup=false
+    private var cleanupBinding:Binding<CleanupPreferences>{Binding(get:{CleanupPreferences.decode(cleanupData)},set:{value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}})}
     @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     init(){
@@ -75,7 +73,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
             .task{if !started{started=true;section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
             .task(id:scenePhase){await runForegroundTasks()}
-            .fileImporter(isPresented:$importing,allowedContentTypes:[.json]){result in
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]){result in
                 Task{@MainActor in await importSource(result)}
             }
             .alert("阅读",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})){
@@ -84,11 +82,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .onOpenURL{url in
                 if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}
                 else if url.isFileURL,url.pathExtension.lowercased()=="json"{Task{@MainActor in
-                    do{externalImport=try await repository.previewSourceFile(url,kind:.book);externalPreview=true}
+                    do{externalImport=ImportPreviewTarget(preview:try await repository.previewSourceFile(url,kind:.book))}
                     catch{status=error.localizedDescription}
                 }}
             }
-            .sheet(isPresented:$externalPreview){if let externalImport{OriginalSourceImportView(preview:externalImport,repository:repository){result in sources=result.records}}}
+            .sheet(item:$externalImport){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in sources=result.records;status="新增 \(result.inserted) 条，更新 \(result.replaced) 条；未验证在线可用性。"}}
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
             .onChange(of:scenePhase){_,value in
                 if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
@@ -135,7 +133,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             Section{
                 NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","ic_cfg_source")}
                 NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
-                Button{cleanup=(try? JSONDecoder().decode(CleanupPreferences.self,from:cleanupData)) ?? CleanupPreferences();showCleanup=true}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}.buttonStyle(.plain)
+                NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
                 Menu{
                     Button("跟随系统"){appearance = .system}
@@ -173,8 +171,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background(originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)).navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{Image(systemName:"questionmark.circle")}}}
-        .sheet(isPresented:$showCleanup){CleanupSettingsView(preferences:$cleanup)}
-        .onChange(of:cleanup){_,value in if let data=try? JSONEncoder().encode(value){cleanupData=data}}
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:20){
@@ -249,6 +245,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             let outcome=try await repository.importManagedFile(result.get(),mode:.keepExisting)
             sources=outcome.records;status="新增 \(outcome.inserted) 条，跳过 \(outcome.skipped) 条，文件内重复 \(outcome.duplicates) 条。未验证可用性。"
             await DiagnosticsJournal.shared.record(.sourceImportOK)
-        }catch{status="导入失败，请检查 JSON 格式";await DiagnosticsJournal.shared.record(.sourceImportFailed)}
+        }catch{if (error as NSError).code != NSUserCancelledError{status="导入失败：\(error.localizedDescription)";await DiagnosticsJournal.shared.record(.sourceImportFailed)}}
     }
 }

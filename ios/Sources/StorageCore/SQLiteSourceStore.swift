@@ -1190,10 +1190,28 @@ public actor SourceRepository {
         return data
     }
     public func readImportData(_ url:URL)throws->Data {
+        guard url.isFileURL else{throw CocoaError(.fileReadUnsupportedScheme)}
         #if canImport(Darwin)
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let scoped=url.startAccessingSecurityScopedResource()
+        defer{if scoped{url.stopAccessingSecurityScopedResource()}}
+        // Files/iCloud and third-party document providers may need to make a
+        // coordinated local copy available before opening the file handle.
+        var coordinationError:NSError?
+        var result:Result<Data,Error>?
+        NSFileCoordinator(filePresenter:nil).coordinate(readingItemAt:url,options:[],error:&coordinationError){readable in
+            result=Result{try Self.readBoundedSourceFile(readable)}
+        }
+        if let coordinationError{throw coordinationError}
+        guard let result else{throw CocoaError(.fileReadUnknown)}
+        return try result.get()
+        #else
+        return try Self.readBoundedSourceFile(url)
         #endif
+    }
+    public func readSourcePayload(_ url:URL)throws->SourceImportPayload{
+        try SourceImportPayload.decode(readImportData(url))
+    }
+    private static func readBoundedSourceFile(_ url:URL)throws->Data{
         let limit = 32 * 1024 * 1024
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }

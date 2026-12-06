@@ -16,8 +16,7 @@ import NetworkCore
     @Environment(\.dismiss) private var dismiss
     @State private var address=""
     @State private var preview:[SourceDocument]=[]
-    @State private var originalPreview:OriginalSourceImport?
-    @State private var showOriginalPreview=false
+    @State private var originalPreview:ImportPreviewTarget?
     @State private var pendingManifest:[String]=[]
     @State private var confirmManifest=false
     @State private var replace=false
@@ -36,7 +35,7 @@ import NetworkCore
                     if let passphrase{Text("口令类型："+passphrase.kind.title+"；只导入匹配类型的 JSON。").font(.caption)}
                     Text("支持书源 JSON 和 sourceUrls 集合；集合地址确认后获取，不执行脚本。单文件及集合累计上限 32 MiB。").font(.caption)
                 }
-                if let originalPreview{Button("导入书源（\(originalPreview.rows.count) 条）"){showOriginalPreview=true}}
+                
                 if originalKind == nil,!preview.isEmpty{
                     Section("预览 · \(preview.count) 条"){
                         ForEach(Array(preview.prefix(50).enumerated()),id:\.offset){item in
@@ -48,7 +47,7 @@ import NetworkCore
                     Button("确认导入 \(preview.count) 条"){save()}.disabled(saving || work != nil)
                 }
             }.navigationTitle("网络导入")
-                .sheet(isPresented:$showOriginalPreview){if let originalPreview{OriginalSourceImportView(preview:originalPreview,repository:repository){result in onSave(result);dismiss()}}}
+                .sheet(item:$originalPreview){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in onSave(result);dismiss()}}
                 .confirmationDialog("获取集合中的 \(pendingManifest.count) 个书源地址？",isPresented:$confirmManifest,titleVisibility:.visible){
                     Button("确定"){loadManifest()}
                     Button("取消",role:.cancel){pendingManifest=[]}
@@ -69,17 +68,20 @@ import NetworkCore
                 let data:Data
                 if raw.hasPrefix("{") || raw.hasPrefix("["){data=Data(raw.utf8)}
                 else{data=try await download(raw)}
-                if passphrase == nil,let urls=try OriginalSourceManifest.urls(in:data){
+                let payload=try await Task.detached{try SourceImportPayload.decode(data)}.value
+                let documents:[SourceDocument]
+                switch payload{
+                case .manifest(let urls):
+                    guard passphrase==nil else{throw SourceEditError.invalid}
                     for url in urls{_ = try importRequest(url)}
                     pendingManifest=urls;confirmManifest=true;return
+                case .documents(let rows):documents=rows
                 }
-                let documents=try await Task.detached{try SourceCodec.decode(data)}.value
                 try Task.checkCancellation()
                 let filtered=passphrase?.kind.sourceKind.map{kind in documents.filter{$0.kind==kind}} ?? documents
                 guard !filtered.isEmpty else{throw SourceEditError.invalid}
                 if let kind=originalKind{
-                    originalPreview=try OriginalSourceImport(incoming:filtered,current:try await repository.load(),kind:kind)
-                    showOriginalPreview=true
+                    originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:filtered,current:try await repository.load(),kind:kind))
                 }else{preview=filtered}
             }catch is CancellationError{}catch{self.error="导入失败：\(error.localizedDescription)"}
         }
@@ -95,11 +97,11 @@ import NetworkCore
         let request=try importRequest(raw)
         guard let origin=HTTPSOrigin(request.url),limit>0 else{throw NetworkError.invalidURL}
         let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:limit,loginOrigin:origin)
-        let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+        let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1,maxReceivedBytes:limit)
         let sourceID="import:"+UUID().uuidString
         let lease=try grants.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(120))
         let context=try AuthorizedRequestContext(sourceID:sourceID,origin:origin,lease:lease,issuer:grants,capability:.page)
-        let response=try await SourceRequestExecutor.execute(request,context:context,client:client)
+        let response=try await SourceRequestExecutor.execute(request,context:context,client:client,responseLimit:limit)
         guard origin.allows(response.url) else{throw NetworkError.invalidURL}
         return response.data
     }
@@ -120,8 +122,7 @@ import NetworkCore
                 }
                 try Task.checkCancellation()
                 let kind=originalKind ?? .book
-                originalPreview=try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind)
-                showOriginalPreview=true
+                originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind))
             }catch is CancellationError{}catch{self.error="集合导入失败：\(error.localizedDescription)"}
         }
     }

@@ -4,11 +4,14 @@ import SwiftUI
 import SourceCore
 import StorageCore
 
+struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourceImport}
+
 @MainActor struct OriginalSourceImportView:View{
     let preview:OriginalSourceImport
     let repository:SourceRepository
     let onSave:(ManagedImportResult)->Void
     @State private var selection=Set<String>()
+    @State private var initialized=false
     @State private var editedPreview:OriginalSourceImport?
     private var activePreview:OriginalSourceImport{editedPreview ?? preview}
     @AppStorage("reader.importKeepName") private var keepName=false
@@ -68,7 +71,7 @@ import StorageCore
             .alert("导入失败",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
             .overlay{if busy{ProgressView("正在导入…").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
             .disabled(busy)
-            .onAppear{selection=activePreview.initiallySelected}
+            .onAppear{if !initialized{selection=activePreview.initiallySelected;initialized=true}}
         }.interactiveDismissDisabled(busy)
     }
     private func toggle(_ id:String){if selection.contains(id){selection.remove(id)}else{selection.insert(id)}}

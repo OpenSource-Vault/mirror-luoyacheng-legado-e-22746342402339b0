@@ -15,8 +15,8 @@ import NetworkCore
     @State private var camera=false
     @State private var codes:[String]=[]
     @State private var preview:[SourceDocument]=[]
-    @State private var originalPreview:OriginalSourceImport?
-    @State private var showOriginal=false
+    @State private var originalPreview:ImportPreviewTarget?
+    @State private var pendingCameraCode:String?
     @State private var manifest:[String]=[]
     @State private var address:String?
     @State private var passphrase:SourceSharePassphrase.Value?
@@ -47,8 +47,8 @@ import NetworkCore
                 }
             }.navigationTitle("二维码导入")
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
-                .sheet(isPresented:$showOriginal){if let originalPreview{OriginalSourceImportView(preview:originalPreview,repository:repository){result in onSave(result);dismiss()}}}
-                .sheet(isPresented:$camera){LiveSourceScanner{value in camera=false;codes=[value];select(value)}}
+                .sheet(item:$originalPreview){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in onSave(result);dismiss()}}
+                .sheet(isPresented:$camera,onDismiss:{if let value=pendingCameraCode{pendingCameraCode=nil;codes=[value];select(value)}}){LiveSourceScanner{value in pendingCameraCode=value;camera=false}}
                 .task(id:photo){await scan()}
                 .alert("二维码导入",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(saving)
@@ -85,12 +85,14 @@ import NetworkCore
         if let url=URL(string:value),HTTPSOrigin(url) != nil{address=value;return}
         do{
             let data=Data(value.utf8)
-            if let urls=try OriginalSourceManifest.urls(in:data){manifest=urls;return}
-            let documents=try SourceCodec.decode(data)
-            guard !documents.isEmpty else{throw SourceEditError.invalid}
+            let documents:[SourceDocument]
+            switch try SourceImportPayload.decode(data){
+            case .manifest(let urls):manifest=urls;return
+            case .documents(let rows):documents=rows
+            }
             if let kind=originalKind{
                 Task{@MainActor in
-                    do{originalPreview=try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind);showOriginal=true}
+                    do{originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind))}
                     catch{self.error=error.localizedDescription}
                 }
             }else{preview=documents}

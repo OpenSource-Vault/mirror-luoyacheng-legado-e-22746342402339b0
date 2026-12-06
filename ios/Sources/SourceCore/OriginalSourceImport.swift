@@ -50,15 +50,29 @@ public struct OriginalSourceImport:Sendable{
 
 // Original association import accepts either source definitions or a sourceUrls
 // manifest. Parse only; downloading remains a separately bounded UI operation.
+public enum SourceImportPayload:Sendable {
+    case documents([SourceDocument])
+    case manifest([String])
+    /// All import entrances use one parse; no scripts or network are executed.
+    public static func decode(_ data:Data)throws->SourceImportPayload{
+        let root=try SourceCodec.root(data)
+        if let urls=try OriginalSourceManifest.urls(in:root){return .manifest(urls)}
+        let documents=try SourceCodec.documents(from:root)
+        guard !documents.isEmpty else{throw SourceEditError.emptySelection}
+        return .documents(documents)
+    }
+}
 public enum OriginalSourceManifest {
-    public static func urls(in data:Data)throws->[String]? {
-        guard data.count<=32*1024*1024 else{throw SourceImportError.tooLarge}
-        guard let root=try JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let raw=root["sourceUrls"] else{return nil}
-        guard let list=raw as? [String],!list.isEmpty,list.count<=64 else{throw SourceEditError.invalid}
+    public static func urls(in data:Data)throws->[String]?{try urls(in:SourceCodec.root(data))}
+    static func urls(in root:JSONValue)throws->[String]?{
+        guard case .object(let fields)=root,let raw=fields["sourceUrls"] else{return nil}
+        // A normal source may preserve an unknown sourceUrls field.
+        guard fields["bookSourceUrl"]==nil,fields["sourceUrl"]==nil else{return nil}
+        guard case .array(let list)=raw,!list.isEmpty,list.count<=64 else{throw SourceEditError.invalid}
         var seen=Set<String>()
         return try list.map{value in
-            let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard let text=value.string else{throw SourceEditError.invalid}
+            let trimmed=text.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !trimmed.isEmpty,trimmed.utf8.count<=8192 else{throw SourceEditError.invalid}
             return trimmed
         }.filter{seen.insert($0).inserted}

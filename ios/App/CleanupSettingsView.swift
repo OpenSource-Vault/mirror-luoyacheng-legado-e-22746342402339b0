@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 @MainActor struct CleanupSettingsView:View{
     @Binding var preferences:CleanupPreferences
+    var presentedAsSheet=true
     @Environment(\.dismiss) private var dismiss
     @State private var draft=CleanupPreferences()
     @State private var selection=Set<UUID>()
@@ -35,7 +36,9 @@ import UniformTypeIdentifiers
         return draft.rules.filter{group.isEmpty ? $0.groups.isEmpty:$0.groups.contains(group)}
     }
     var body:some View{
-        NavigationStack{
+        if presentedAsSheet{NavigationStack{content}}else{content}
+    }
+    private var content:some View{
             List{
                 ForEach(visible){rule in
                     HStack(spacing:6){
@@ -54,7 +57,7 @@ import UniformTypeIdentifiers
                 }
             }.listStyle(.plain).navigationTitle("替换净化").navigationBarTitleDisplayMode(.inline)
             .toolbar{
-                ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}
+                if presentedAsSheet{ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("分组管理"){manageGroups=true}
                     Button("全部"){setGroup(nil)}
@@ -109,7 +112,6 @@ import UniformTypeIdentifiers
             .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial)}}
             .onDisappear{work?.cancel()}
             .task{draft=preferences}
-        }
     }
     private var importPreview:some View{
         NavigationStack{

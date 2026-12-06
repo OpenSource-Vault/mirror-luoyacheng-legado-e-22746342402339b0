@@ -1,9 +1,29 @@
 import XCTest
 import Foundation
 import SourceCore
+import SigmaCore
 import StorageCore
 
 final class SQLiteSourceStoreTests: XCTestCase {
+    func testLargeFilePreviewCommitAndReopen()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let file=folder.appendingPathComponent("书源大全7.5.json"),db=folder.appendingPathComponent("db.sqlite")
+        let records=(0..<464).map{index in
+            let url=index==0 ? "整理合集":"https://example.test/\(index)"
+            return SourceDocument(kind:.book,fields:["bookSourceUrl":.string(url),"bookSourceName":.string("源\(index)"),"bookSourceType":.integer(Int64(index%5)),"jsLib":.string(String(repeating:"a",count:index<3 ? 272000:13000))])
+        }
+        try SourceCodec.encode(records).write(to:file)
+        let repository=SourceRepository(store:SQLiteSourceStore(file:db))
+        guard case .documents(let incoming)=try await repository.readSourcePayload(file) else{return XCTFail("file")}
+        let preview=try OriginalSourceImport(incoming:incoming,current:[],kind:.book)
+        XCTAssertEqual(preview.initiallySelected.count,464)
+        let selected=try preview.selected(preview.initiallySelected,keepName:false,keepGroup:false,keepEnable:false)
+        let imported=try await repository.importPreview(selected,mode:.replaceExisting)
+        XCTAssertEqual(imported.inserted,464)
+        XCTAssertEqual(try SQLiteSourceStore(file:db).load(),records)
+    }
     func testMigrationAndMerge() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
