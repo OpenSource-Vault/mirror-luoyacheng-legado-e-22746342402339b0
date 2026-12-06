@@ -27,6 +27,9 @@ public enum SourceCompatibilityAudit{
         let schemaVersion:Int
         let scope:String
         let networkExecuted:Bool
+        let corpusSHA256:String?
+        let findingCounts:[String:Int]
+        let rejectedFieldCounts:[String:Int]
         let total:Int
         let enabled:Int
         let needsReview:Int
@@ -35,12 +38,17 @@ public enum SourceCompatibilityAudit{
     }
     /// Local, shareable diagnostic. No source names, IDs, URLs, script text,
     /// headers, credentials, or original definitions. Ordinals are scan order.
-    public static func redactedReport(_ reports:[Report])throws->Data{
-        guard reports.count<=10000 else{throw SearchFailure.limit}
+    public static func redactedReport(_ reports:[Report],corpusSHA256:String?=nil)throws->Data{
+        guard reports.count<=10000,corpusSHA256.map({$0.utf8.count==64 && $0.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}}) ?? true else{throw SearchFailure.limit}
         let rows=reports.enumerated().map{index,report in
             ExportRow(ordinal:index+1,enabled:report.enabled,ruleCount:report.ruleCount,findings:report.findings,rejectedFields:report.rejectedRules)
         }
-        let report=ExportReport(schemaVersion:1,scope:"offline-static-preflight-only",networkExecuted:false,total:reports.count,enabled:reports.filter(\.enabled).count,needsReview:reports.filter(\.needsReview).count,rejected:reports.filter{!$0.rejectedRules.isEmpty}.count,rows:rows)
+        var findingCounts:[String:Int]=[:],rejectedFieldCounts:[String:Int]=[:]
+        for report in reports{
+            for finding in Set(report.findings){findingCounts[finding,default:0]+=1}
+            for field in Set(report.rejectedRules){rejectedFieldCounts[field,default:0]+=1}
+        }
+        let report=ExportReport(schemaVersion:2,scope:"offline-static-preflight-only",networkExecuted:false,corpusSHA256:corpusSHA256,findingCounts:findingCounts,rejectedFieldCounts:rejectedFieldCounts,total:reports.count,enabled:reports.filter(\.enabled).count,needsReview:reports.filter(\.needsReview).count,rejected:reports.filter{!$0.rejectedRules.isEmpty}.count,rows:rows)
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys,.prettyPrinted]
         let data=try encoder.encode(report)
         guard data.count<=8*1024*1024 else{throw SearchFailure.limit}
@@ -85,7 +93,9 @@ public enum SourceCompatibilityAudit{
                                 let request=try StaticRequestRule.compile(raw,key:"audit",page:1,baseURL:URL(string:source.url))
                                 guard origin.allows(request.url) else{throw SearchFailure.permission}
                                 if request.method == .post{findings.append("搜索POST：需要明确授权")}
-                                if source.enabled{_=try StaticPageRequest.validate(request,source:source,permission:grant)}
+                                // Disabled sources still need the same static diagnosis. No persisted edit or grant.
+                                var fields=source.fields;fields["enabled"] = .bool(true)
+                                _=try StaticPageRequest.validate(request,source:SourceDocument(kind:.book,fields:fields),permission:grant)
                             }catch{rejected.append("searchUrl")}
                         }
                     }else{findings.append("缺少搜索入口：需要按原版能力分类")}
@@ -109,6 +119,13 @@ public enum SourceCompatibilityAudit{
                         }
                         do{try OnlineRuleSession.validate(rule,list:lists.contains(key),permission:grant)}
                         catch{rejected.append(group+"."+key)}
+                    }
+                }
+            }
+            for (group,keys) in [("ruleBookInfo",["downloadUrls"]),("ruleToc",["preUpdateJs","formatJs"])]{
+                if case .object(let fields)=source.fields[group]{
+                    for key in keys where !(fields[key]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                        rejected.append(group+"."+key)
                     }
                 }
             }

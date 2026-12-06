@@ -53,3 +53,6 @@ C45–C47 reference-guided candidate: local fixture tests for retained request o
 ## C67 E4/E5 集中验收入口
 
 五组全链路合成回归（JSON GET、POST、动态 JS、HTML DOM、目录与正文分页），使用生产 SearchPlan / BookDetailPlan / ChapterLoader、SQLite 重开和缓存；测试不替代真实 Android/iOS E2E。私有 E5 合集通过环境变量输入，不提交数据；仅静态审计输出脱敏 464 行。真实 E4 和 E5 仍需原始样本、Android 对照和实际 Apple 平台记录。详见 C67-E4-E5-CHAIN.md。E1–E3 未关闭，不进入 F 发行。
+
+## C71 证据版本与批次
+E4/E5 v2 私有 manifest 绑定原始输入 SHA-256 与 Android 固定提交；E4 五个样本、E5 每批 1–20 个显式选择的样本。逐阶段比较搜索、详情、完整目录元数据、正文及 SQLite 重开，报告只含序号、分类、输入摘要及操作者提供的版本。未提供实际原始输入及参考结果，E4/E5 仍未关闭。见 C71-E4-E5-EVIDENCE.md。

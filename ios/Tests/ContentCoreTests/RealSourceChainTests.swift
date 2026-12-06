@@ -6,36 +6,48 @@ import SigmaCore
 import NetworkCore
 import BookSearchCore
 import ContentCore
+import StorageCore
 
-/// Explicit local opt-in only. No source data, title, keyword, URL, credentials,
-/// response body, or underlying error is written to the shareable report.
-/// The operator supplies reference results independently captured on Android.
+/// Explicit private input; no network in ordinary CI.
+/// Reports contain only input digests, ordinals, stage names and outcomes.
 final class RealSourceChainTests:XCTestCase {
     private struct Manifest:Decodable {
+        let schemaVersion:Int
         let androidCommit:String
+        let corpusSHA256:String
         let cases:[Sample]
     }
     private struct Sample:Decodable {
         let ordinal:Int
         let keyword:String
         let searchTitle:String
+        let searchAuthor:String
         let detailTitle:String
+        let detailAuthor:String
         let chapterIndex:Int
         let chapterCount:Int
         let chapterTitle:String
+        let tocSHA256:String
+        let contentTitle:String
         let contentSHA256:String
         let allowPOST:Bool
         let allowScript:Bool
+        let allowScriptNetwork:Bool?
     }
     private struct Result:Encodable {
         let ordinal:Int
+        let completed:[String]
         let stage:String
         let matched:Bool
+        let classification:String
     }
     private struct Report:Encodable {
         let schemaVersion:Int
         let scope:String
         let androidCommit:String
+        let iosRevision:String
+        let corpusSHA256:String
+        let manifestSHA256:String
         let referenceProvidedByOperator:Bool
         let results:[Result]
     }
@@ -47,66 +59,147 @@ final class RealSourceChainTests:XCTestCase {
         guard data.count<=limit else{throw SearchFailure.limit}
         return data
     }
-    private func valid(_ sample:Sample)->Bool{
-        sample.ordinal>0 && !sample.keyword.isEmpty && sample.keyword.utf8.count<=512 &&
-        !sample.searchTitle.isEmpty && !sample.detailTitle.isEmpty && !sample.chapterTitle.isEmpty &&
-        sample.chapterIndex>=0 && sample.chapterIndex<sample.chapterCount && (1...5000).contains(sample.chapterCount) &&
-        sample.contentSHA256.utf8.count==64 && sample.contentSHA256.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}
+    private func digest(_ data:Data)->String{
+        SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
     }
-    private func run(_ sample:Sample,source:SourceDocument,cache:ChapterCache)async throws->Result{
-        var stage="authorization"
+    private func hex(_ value:String,count:Int)->Bool{
+        value.utf8.count==count && value.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}
+    }
+    private func valid(_ s:Sample)->Bool{
+        s.ordinal>0 && !s.keyword.isEmpty && s.keyword.utf8.count<=512 &&
+        [s.searchTitle,s.detailTitle,s.chapterTitle,s.contentTitle].allSatisfy{!$0.isEmpty && $0.utf8.count<=8192} &&
+        s.searchAuthor.utf8.count<=8192 && s.detailAuthor.utf8.count<=8192 &&
+        s.chapterIndex>=0 && s.chapterIndex<s.chapterCount && (1...5000).contains(s.chapterCount) &&
+        hex(s.contentSHA256,count:64) && hex(s.tocSHA256,count:64) &&
+        (s.allowScriptNetwork != true || s.allowScript)
+    }
+    // Cross-platform canonical framing: each UTF-8 field prefixed by its decimal
+    // byte length and colon; rows in displayed order. No JSON encoder ambiguity.
+    private func tocDigest(_ chapters:[ChapterRecord])->String{
+        var data=Data()
+        func append(_ value:String){
+            let bytes=Data(value.utf8)
+            data.append(Data((String(bytes.count)+":").utf8));data.append(bytes)
+        }
+        for c in chapters{
+            append(String(c.index));append(c.title);append(c.fields["tag"]?.string ?? "")
+            for key in ["isVolume","isVip","isPay"]{append(c.fields[key] == .bool(true) ? "1":"0")}
+        }
+        return digest(data)
+    }
+    private enum ComparisonError:Error {case mismatch}
+    private func classification(_ error:Error)->String{
+        if error is ComparisonError{return "reference-mismatch"}
+        if let failure=error as? SearchFailure{
+            switch failure{
+            case .disabled:return "disabled-or-type"
+            case .unsupported:return "unsupported-rule"
+            case .permission:return "authorization-policy"
+            case .limit:return "resource-limit"
+            case .invalidResponse:return "invalid-response"
+            }
+        }
+        if error is SourceAuthorizationError{return "authorization-policy"}
+        return "transport-storage-or-runtime"
+    }
+    private func run(_ sample:Sample,source:SourceDocument,folder:URL)async throws->Result{
+        var stage="import",completed:[String]=[]
         do{
             try Task.checkCancellation()
+            let dbURL=folder.appendingPathComponent("audit.sqlite")
+            let db=SQLiteSourceStore(file:dbURL)
+            _=try db.merge(SourceCodec.decode(SourceCodec.encode([source])))
+            let reopened=SQLiteSourceStore(file:dbURL)
+            guard try reopened.load()==[source] else{throw ComparisonError.mismatch}
+            completed.append(stage);stage="authorization"
             guard source.enabled,source.kind == .book,source.bookType == .text,
                   let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
             let store=SourceAuthorizationStore(maxRequests:80,maxConcurrent:1,maxReceivedBytes:16*1024*1024)
             let transport=AnonymousSearchTransport(authorizationStore:store)
-            let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:sample.allowPOST,purpose:.search)
+            let scriptNetwork=sample.allowScriptNetwork == true
+            let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:sample.allowPOST,allowScriptNetwork:scriptNetwork,purpose:.search)
             defer{try? store.revoke(sourceKey:source.id)}
-            let grant=SearchPermission(sourceID:source.id,origin:origin,allowPOST:sample.allowPOST,allowScript:sample.allowScript,authorization:lease)
-            stage="search"
-            let plan=try await SearchPlan.prepare(source:source,keyword:sample.keyword,permission:grant,allowScript:sample.allowScript,transport:transport)
-            let response=try await transport.fetch(plan)
-            let hits=try await plan.parseOnline(response,transport:transport)
-            let matching=hits.filter{$0.name==sample.searchTitle}
-            guard matching.count==1,let hit=matching.first else{throw SearchFailure.invalidResponse}
-            stage="detail-toc"
+            let grant=SearchPermission(sourceID:source.id,origin:origin,allowPOST:sample.allowPOST,allowScript:sample.allowScript,allowScriptNetwork:scriptNetwork,authorization:lease)
+            completed.append(stage);stage="search"
+            let hits:[SearchHit]
+            if MainSourceEngine.isMain(source){
+                hits=try await MainSourceEngine.search(source:source,keyword:sample.keyword,permission:grant,transport:transport)
+            }else{
+                let plan=try await SearchPlan.prepare(source:source,keyword:sample.keyword,permission:grant,allowScript:sample.allowScript,transport:transport)
+                let response=try await transport.fetch(plan)
+                hits=try await plan.parseOnline(response,transport:transport)
+            }
+            let matching=hits.filter{$0.name==sample.searchTitle && $0.author==sample.searchAuthor}
+            guard matching.count==1,let hit=matching.first else{throw ComparisonError.mismatch}
+            completed.append(stage);stage="detail-toc-load"
             let detail=try await BookDetailPlan(source:source,hit:hit,permission:grant).load(using:transport)
-            guard detail.book.title==sample.detailTitle,detail.chapters.count==sample.chapterCount else{throw SearchFailure.invalidResponse}
+            completed.append(stage);stage="detail"
+            guard detail.book.title==sample.detailTitle,detail.book.author==sample.detailAuthor else{throw ComparisonError.mismatch}
+            completed.append(stage);stage="toc"
+            guard detail.chapters.count==sample.chapterCount,tocDigest(detail.chapters)==sample.tocSHA256 else{throw ComparisonError.mismatch}
             let chapters=detail.chapters.filter{$0.index==sample.chapterIndex && $0.title==sample.chapterTitle}
-            guard chapters.count==1,let chapter=chapters.first else{throw SearchFailure.invalidResponse}
-            stage="content"
-            let planContent=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:grant,knownChapters:detail.chapters)
-            let content=try await ChapterLoader(transport:transport,cache:cache).load(planContent,refresh:true)
-            let digest=SHA256.hash(data:Data(content.text.utf8)).map{String(format:"%02x",$0)}.joined()
-            guard digest==sample.contentSHA256 else{throw SearchFailure.invalidResponse}
-            return Result(ordinal:sample.ordinal,stage:"complete",matched:true)
+            guard chapters.count==1,let chapter=chapters.first else{throw ComparisonError.mismatch}
+            completed.append(stage);stage="storage"
+            try db.addBookWithChapters(detail.book,chapters:detail.chapters)
+            guard try reopened.book(id:detail.book.id)==detail.book,
+                  try reopened.chapters(bookID:detail.book.id)==detail.chapters else{throw ComparisonError.mismatch}
+            completed.append(stage);stage="content"
+            let contentPlan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:grant,knownChapters:detail.chapters)
+            let loader=ChapterLoader(transport:transport,cache:ChapterCache(folder:folder.appendingPathComponent("cache")))
+            let content=try await loader.load(contentPlan,refresh:true)
+            guard content.title==sample.contentTitle,digest(Data(content.text.utf8))==sample.contentSHA256 else{throw ComparisonError.mismatch}
+            completed.append(stage)
+            if !scriptNetwork{
+                stage="cache"
+                guard try await loader.cached(contentPlan)==content else{throw ComparisonError.mismatch}
+                completed.append(stage)
+            }
+            return Result(ordinal:sample.ordinal,completed:completed,stage:"complete",matched:true,classification:"matched")
         }catch is CancellationError{throw CancellationError()}
-        catch{return Result(ordinal:sample.ordinal,stage:stage,matched:false)}
+        catch{return Result(ordinal:sample.ordinal,completed:completed,stage:stage,matched:false,classification:classification(error))}
     }
-    func testExplicitFiveRealSources()async throws{
+    private func runManifest(five:Bool)async throws{
         let env=ProcessInfo.processInfo.environment
-        guard env["LEGADO_E4_REAL"]=="1",let sourcePath=env["LEGADO_E5_SOURCE_FILE"],
-              let manifestPath=env["LEGADO_E4_MANIFEST"],let reportPath=env["LEGADO_E4_REPORT"] else{
-            throw XCTSkip("Explicit private real-source input absent; E4 not run")
+        let prefix=five ? "LEGADO_E4":"LEGADO_E5"
+        guard env[prefix+"_REAL"]=="1",let sourcePath=env["LEGADO_E5_SOURCE_FILE"],
+              let manifestPath=env[prefix+"_MANIFEST"],let reportPath=env[prefix+"_REPORT"],
+              let ios=env["LEGADO_IOS_REVISION"] else{
+            throw XCTSkip("Explicit private input absent; real comparison not run")
         }
-        let manifest=try JSONDecoder().decode(Manifest.self,from:boundedFile(manifestPath,limit:64*1024))
+        let paths=[sourcePath,manifestPath,reportPath].map{URL(fileURLWithPath:$0).standardizedFileURL.resolvingSymlinksInPath().path}
+        guard Set(paths).count==3 else{throw SearchFailure.invalidResponse}
+        let manifestBytes=try boundedFile(manifestPath,limit:512*1024)
+        let manifest=try JSONDecoder().decode(Manifest.self,from:manifestBytes)
         let android="aa8819f383933923c4355801420e531aa80482f5"
-        guard manifest.androidCommit==android,manifest.cases.count==5,
-              Set(manifest.cases.map(\.ordinal)).count==5,manifest.cases.allSatisfy(valid) else{throw SearchFailure.invalidResponse}
-        let sources=try SourceCodec.decode(boundedFile(sourcePath,limit:32*1024*1024))
-        guard manifest.cases.allSatisfy({sources.indices.contains($0.ordinal-1)}),
-              Set(manifest.cases.map{sources[$0.ordinal-1].id}).count==5 else{throw SearchFailure.invalidResponse}
+        guard manifest.schemaVersion==2,manifest.androidCommit==android,hex(ios,count:40),
+              five ? manifest.cases.count==5:(1...20).contains(manifest.cases.count),
+              Set(manifest.cases.map(\.ordinal)).count==manifest.cases.count,manifest.cases.allSatisfy(valid) else{throw SearchFailure.invalidResponse}
+        let corpus=try boundedFile(sourcePath,limit:32*1024*1024)
+        guard digest(corpus)==manifest.corpusSHA256 else{throw ComparisonError.mismatch}
+        let sources=try SourceCodec.decode(corpus)
+        guard (five || sources.count==464),sources.allSatisfy({$0.kind == .book}),Set(sources.map(\.id)).count==sources.count,
+              manifest.cases.allSatisfy({sources.indices.contains($0.ordinal-1)}) else{throw SearchFailure.invalidResponse}
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
-        let cache=ChapterCache(folder:folder)
         var results:[Result]=[]
         for sample in manifest.cases{
-            results.append(try await run(sample,source:sources[sample.ordinal-1],cache:cache))
+            try Task.checkCancellation()
+            let caseFolder=folder.appendingPathComponent(String(sample.ordinal))
+            try FileManager.default.createDirectory(at:caseFolder,withIntermediateDirectories:true)
+            results.append(try await run(sample,source:sources[sample.ordinal-1],folder:caseFolder))
         }
-        let report=Report(schemaVersion:1,scope:"explicit-real-ios-chain-vs-operator-android-reference",androidCommit:android,referenceProvidedByOperator:true,results:results)
+        let report=Report(schemaVersion:2,scope:five ? "E4-five-real":"E5-real-batch",androidCommit:android,iosRevision:ios,corpusSHA256:manifest.corpusSHA256,manifestSHA256:digest(manifestBytes),referenceProvidedByOperator:true,results:results)
         let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
         try encoder.encode(report).write(to:URL(fileURLWithPath:reportPath),options:.atomic)
-        XCTAssertTrue(results.allSatisfy(\.matched),"See redacted local E4 report; no raw response logged")
+        XCTAssertTrue(results.allSatisfy(\.matched),"See private redacted report for failed stages")
+    }
+    func testExplicitFiveRealSources()async throws{try await runManifest(five:true)}
+    func testExplicitCorpusBatch()async throws{try await runManifest(five:false)}
+    func testTOCDigestIncludesOrderAndFlags(){
+        let first=ChapterRecord(fields:["title":.string("甲"),"index":.integer(0)])
+        let second=ChapterRecord(fields:["title":.string("乙"),"index":.integer(1)])
+        let vip=ChapterRecord(fields:["title":.string("甲"),"index":.integer(0),"isVip":.bool(true)])
+        XCTAssertNotEqual(tocDigest([first,second]),tocDigest([second,first]))
+        XCTAssertNotEqual(tocDigest([first,second]),tocDigest([vip,second]))
     }
 }

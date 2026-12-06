@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import CryptoKit
 import SourceCore
 import SigmaCore
 import BookSearchCore
@@ -44,11 +45,30 @@ final class SourceCompatibilityAuditTests:XCTestCase{
         let file=URL(fileURLWithPath:path)
         let size=try FileManager.default.attributesOfItem(atPath:file.path)[.size] as? NSNumber
         guard let size,size.intValue<=32*1024*1024 else{throw SearchFailure.limit}
-        let sources=try SourceCodec.decode(Data(contentsOf:file))
+        let bytes=try Data(contentsOf:file)
+        let sources=try SourceCodec.decode(bytes)
+        XCTAssertEqual(sources.count,464)
+        XCTAssertTrue(sources.allSatisfy{$0.kind == .book})
         let reports=try SourceCompatibilityAudit.scan(sources)
         XCTAssertEqual(reports.count,464,"Expected original corpus, not a synthetic substitute")
         XCTAssertEqual(Set(reports.map(\.id)).count,464)
-        try SourceCompatibilityAudit.redactedReport(reports).write(to:URL(fileURLWithPath:output),options:.atomic)
+        let destination=URL(fileURLWithPath:output)
+        guard file.standardizedFileURL.resolvingSymlinksInPath() != destination.standardizedFileURL.resolvingSymlinksInPath() else{throw SearchFailure.invalidResponse}
+        let digest=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+        try SourceCompatibilityAudit.redactedReport(reports,corpusSHA256:digest).write(to:destination,options:.atomic)
+    }
+    func testDisabledSourceAndUnsupportedFieldsAreCounted()throws{
+        let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test"),"enabled":.bool(false),"searchUrl":.string("/search"),"header":.object(["Authorization":.string("secret")]),"ruleToc":.object(["formatJs":.string("title"),"preUpdateJs":.string("0")])])
+        let report=try XCTUnwrap(SourceCompatibilityAudit.scan([source]).first)
+        XCTAssertFalse(report.enabled)
+        XCTAssertTrue(report.rejectedRules.contains("searchUrl"))
+        XCTAssertTrue(report.rejectedRules.contains("ruleToc.formatJs"))
+        XCTAssertTrue(report.rejectedRules.contains("ruleToc.preUpdateJs"))
+        let data=try SourceCompatibilityAudit.redactedReport([report],corpusSHA256:String(repeating:"a",count:64))
+        let object=try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        let counts=try XCTUnwrap(object["rejectedFieldCounts"] as? [String:Int])
+        XCTAssertEqual(counts["ruleToc.formatJs"],1)
+        XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("secret"))
     }
     func testNonURLSourceRetained()throws{
         let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("information only")])
