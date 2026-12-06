@@ -136,7 +136,7 @@ struct AppearanceSettingsView:View{
 
 // Local-only bounded photo selection. Store a downsampled JPEG, never original
 // metadata or a network URL. Preview and removal work without a new build.
-private struct ReaderThemeImageRow:View{
+struct ReaderThemeImageRow:View{
     let title:String
     let subtitle:String
     @Binding var bytes:Data
