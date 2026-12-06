@@ -172,8 +172,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         List{
             Section{
                 NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","ic_cfg_source")}
-                NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("订阅源管理","导入与管理订阅源","ic_cfg_source")}
-                Button{importing=true}label:{preference("导入来源文件","从本地导入书源或订阅源","ic_cfg_source")}.buttonStyle(.plain).disabled(busy)
                 NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
                 NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}

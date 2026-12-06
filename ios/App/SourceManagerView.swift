@@ -113,19 +113,25 @@ struct SourceJSONFile:FileDocument {
     var body:some View { statusPresentation }
 
     private var sourceList:some View {
-        List {
-            if kindRecords.isEmpty{
-                Section{
-                    VStack(spacing:12){
-                        Text(kind == .book ? "还没有书源":"还没有订阅源").foregroundStyle(.secondary)
-                        Button("本地导入",systemImage:"doc.badge.plus"){importing=true}
-                            .buttonStyle(.borderedProminent).accessibilityIdentifier("source.localImport")
-                        Button("网络导入",systemImage:"globe"){networkImport=true}.buttonStyle(.borderless)
-                    }.frame(maxWidth:.infinity).padding(.vertical,20)
-                }.listRowBackground(Color.clear)
+        Group{
+            if kindRecords.isEmpty,kind == .rss{
+                Text("还没有订阅源").foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity)
+            }else{
+                List{
+                    if kindRecords.isEmpty{
+                        Section{
+                            VStack(spacing:12){
+                                Text("还没有书源").foregroundStyle(.secondary)
+                                Button("本地导入",systemImage:"doc.badge.plus"){importing=true}
+                                    .buttonStyle(.borderedProminent).accessibilityIdentifier("source.localImport")
+                                Button("网络导入",systemImage:"globe"){networkImport=true}.buttonStyle(.borderless)
+                            }.frame(maxWidth:.infinity).padding(.vertical,20)
+                        }.listRowBackground(Color.clear)
+                    }
+                    if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
+                }.listStyle(.plain).scrollContentBackground(.hidden)
             }
-            if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+        }.background{ReaderPageBackground()}
         .safeAreaInset(edge:.top,spacing:0){if selecting{selectionBar}}
     }
     @ViewBuilder private var importSection:some View {
@@ -293,15 +299,17 @@ struct SourceJSONFile:FileDocument {
                     Button{domainSort="enabled";sortPopup=false}label:{ReaderPopupRow(title:"是否启用")}.buttonStyle(.plain)
                 }
             }else if groupPopup{
-                ReaderOriginalPopup(count:8+sourceGroupNames.count,close:{groupPopup=false}){
-                    Button{selectGroup();groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                ReaderOriginalPopup(count:(kind == .book ? 8:6)+sourceGroupNames.count,close:{groupPopup=false}){
+                    Button{selectGroup();groupPopup=false}label:{ReaderPopupRow(title:"全部",centered:true)}.buttonStyle(.plain)
                     Button{groupPopup=false;manageGroups=true}label:{ReaderPopupRow(title:"分组管理")}.buttonStyle(.plain)
                     Button{selectGroup(enabled:.enabled);groupPopup=false}label:{ReaderPopupRow(title:"已启用")}.buttonStyle(.plain)
                     Button{selectGroup(enabled:.disabled);groupPopup=false}label:{ReaderPopupRow(title:"未启用")}.buttonStyle(.plain)
                     Button{selectGroup(login:true);groupPopup=false}label:{ReaderPopupRow(title:"需要登录")}.buttonStyle(.plain)
                     Button{selectGroup(.ungrouped);groupPopup=false}label:{ReaderPopupRow(title:"未分组")}.buttonStyle(.plain)
-                    Button{selectGroup(discovery:1);groupPopup=false}label:{ReaderPopupRow(title:"启用发现")}.buttonStyle(.plain)
-                    Button{selectGroup(discovery:2);groupPopup=false}label:{ReaderPopupRow(title:"未启用发现")}.buttonStyle(.plain)
+                    if kind == .book{
+                        Button{selectGroup(discovery:1);groupPopup=false}label:{ReaderPopupRow(title:"启用发现")}.buttonStyle(.plain)
+                        Button{selectGroup(discovery:2);groupPopup=false}label:{ReaderPopupRow(title:"未启用发现")}.buttonStyle(.plain)
+                    }
                     ForEach(sourceGroupNames,id:\.self){name in Button{selectGroup(.named(name));groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)}
                 }
             }

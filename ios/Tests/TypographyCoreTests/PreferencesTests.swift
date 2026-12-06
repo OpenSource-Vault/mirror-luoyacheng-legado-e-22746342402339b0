@@ -3,6 +3,14 @@ import Foundation
 import CoreGraphics
 import TypographyCore
 final class PreferencesTests:XCTestCase{
+    func testDefaultChineseNovelLayout()throws{
+        let value=ReadingPreferences.decode(Data())
+        XCTAssertEqual(value.layout.indent,2)
+        XCTAssertEqual(value.layout.letterSpacing,0.5)
+        XCTAssertEqual(value.layout.animation,.slide)
+        var saved=value;saved.layout.indent=0
+        XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(saved)).layout.indent,0)
+    }
     func testValidationAndPersistence()throws{
         var value=ReadingPreferences()
         value.fontSize=100;value.lineSpacing = -1;value.margin=100

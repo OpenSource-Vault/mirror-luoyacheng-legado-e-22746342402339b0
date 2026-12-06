@@ -61,7 +61,7 @@ import SigmaCore
     var body:some View {
         List {
             if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
-                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}};Text("搜索已选的 \(chosen.count) 个书源 · 匿名访问及同源封面").font(.caption).foregroundStyle(.secondary);ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
+                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
             }
             if !executedQuery.isEmpty{Section{
                 if groups.isEmpty{

@@ -46,6 +46,8 @@ import LocalBookCore
     @State private var settings=false
     @State private var readerMenuVisible=false
     @State private var interfaceSheet=false
+    @State private var brightnessSheet=false
+    @State private var sourceAdvancedSheet=false
     @State private var cacheSheet=false
     @State private var directoryTab=0
     @State private var directoryReverse=false
@@ -214,33 +216,28 @@ import LocalBookCore
         view
         .toolbar{
             if source != nil{
-                ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)}
-                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;authorizeReading(allowScript:true,allowPOST:allowPOST)}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
-                ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)}
+                ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right").font(.system(size:15,weight:.medium))}.disabled(work != nil || onSwitched==nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;authorizeReading(allowScript:true,allowPOST:allowPOST)}label:{Image(systemName:"arrow.clockwise").font(.system(size:15,weight:.medium))}.disabled(work != nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line").font(.system(size:15,weight:.medium))}.disabled(work != nil || !book.isTextBook)}
             }
-            if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark")}.disabled(onRechapter==nil || work != nil)}}
+            if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark").font(.system(size:15,weight:.medium))}.disabled(onRechapter==nil || work != nil)}}
             ToolbarItem(placement:.topBarTrailing){Menu{
             if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil);Button("设置编码"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
-            Button("添加书签"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
-            Button("编辑正文"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
+            Button("添加书签",systemImage:"bookmark"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
+            Button("编辑正文",systemImage:"square.and.pencil"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
             Menu("本书翻页动画"){
                 Button{setBookAnimation(nil)}label:{if bookAnimation==nil{Label("跟随全局",systemImage:"checkmark")}else{Text("跟随全局")}}
                 ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button{setBookAnimation(value)}label:{if bookAnimation==value{Label(value.title,systemImage:"checkmark")}else{Text(value.title)}}}
             }.disabled(currentBook==nil || work != nil)
             Toggle("替换净化",isOn:$replaceEnabled)
             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
-            Button("有效替换规则"){cleanupSheet=true}
-            Button("阅读设置"){settings=true}
-            if source != nil{
-                Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
-                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
-            }
-                Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
-            if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
-            ForEach(preferences.controls.menu,id:\.self){item in
+            Button("阅读设置",systemImage:"gearshape"){settings=true}
+            if layout.showBrightness{Button("亮度",systemImage:"sun.max"){brightnessSheet=true}}
+            if source != nil{Button("书源高级设置",systemImage:"slider.horizontal.3"){sourceAdvancedSheet=true}}
+            ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage].contains($0)},id:\.self){item in
                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
             }
-        }label:{Image(systemName:"ellipsis.circle")}}}
+        }label:{Image(systemName:"ellipsis.circle").font(.system(size:15,weight:.medium))}}}
     }
     private func navigationSheets<V:View>(_ view:V)->some View{
         view
@@ -261,6 +258,17 @@ import LocalBookCore
     private func settingsSheets<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$interfaceSheet){ReadingSettingsView(preferences:$preferences,conversion:$cleanup.conversion)}
+        .sheet(isPresented:$brightnessSheet){
+            NavigationStack{Form{HStack{Image(systemName:"sun.min");Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max")};Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
+        }
+        .sheet(isPresented:$sourceAdvancedSheet){
+            NavigationStack{Form{
+                Toggle("允许 POST 请求",isOn:$allowPOST)
+                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork)
+                Toggle("保存书源脚本变量",isOn:$persistVariables)
+                if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin)}
+            }.disabled(work != nil).navigationTitle("书源高级设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){sourceAdvancedSheet=false}}}}
+        }
         .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
@@ -284,7 +292,7 @@ import LocalBookCore
             guard autoReading else{return}
             while !Task.isCancelled{
                 do{try await Task.sleep(nanoseconds:UInt64(preferences.controls.interval*1_000_000_000))}catch{return}
-                guard autoReading,scenePhase == .active,!settings,!interfaceSheet,!cacheSheet,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,!autoPanel,!switchSheet,!rechapterSheet,!editingContent,!inlineSelection,!lookupSheet,!noteSelection,!selectedCleanup,dictionarySelection==nil,!confirming else{autoReading=false;return}
+                guard autoReading,scenePhase == .active,!settings,!interfaceSheet,!brightnessSheet,!sourceAdvancedSheet,!cacheSheet,!directory,!bookmarkSheet,!cleanupSheet,!reviewSheet,!imageSheet,!speechSheet,!textToolsSheet,!annotationSheet,!archiveSheet,!autoPanel,!switchSheet,!rechapterSheet,!editingContent,!inlineSelection,!lookupSheet,!noteSelection,!selectedCleanup,dictionarySelection==nil,!confirming else{autoReading=false;return}
                 if work != nil{continue}
                 guard content != nil else{autoReading=false;return}
                 if page+1<pages.count{turn(1)}
@@ -457,14 +465,12 @@ import LocalBookCore
     }
     private var originalReadMenu:some View{
         VStack(spacing:10){
-            if layout.showBrightness{HStack{Button{readerBrightness=1}label:{Image(systemName:"sun.max")};Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max.fill")}.font(.caption)}
-            HStack(spacing:18){
-                Spacer()
-                Button{readerMenuVisible=false;textToolsSheet=true}label:{Image(systemName:"magnifyingglass")}
-                Button{readerMenuVisible=false;autoPanel=true}label:{Image(systemName:autoReading ? "pause.circle":"play.circle")}
-                Button{readerMenuVisible=false;cleanupSheet=true}label:{Image(systemName:"arrow.left.arrow.right")}
-                Button{preferences.theme=preferences.theme == .dark ? .paper:.dark}label:{Image(systemName:"circle.lefthalf.filled")}
-            }.font(.title3)
+            HStack(spacing:0){
+                menuControl("搜索","magnifyingglass"){readerMenuVisible=false;textToolsSheet=true}
+                menuControl("自动翻页",autoReading ? "pause.circle":"play.circle"){readerMenuVisible=false;autoPanel=true}
+                menuControl("换源","arrow.left.arrow.right"){readerMenuVisible=false;prepareSwitch()}.disabled(source==nil || onSwitched==nil || work != nil)
+                menuControl("日夜","circle.lefthalf.filled"){preferences.theme=preferences.theme == .dark ? .paper:.dark}
+            }
             HStack{
                 Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.disabled(position==0 || work != nil)
                 Slider(value:$sliderPosition,in:0...Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),step:1,onEditingChanged:{editing in

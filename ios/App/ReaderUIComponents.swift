@@ -145,7 +145,7 @@ struct ReaderHeaderSearch:View{
 struct ReaderHeaderIcon:View{
     let name:String
     @Environment(\.readerChrome) private var chrome
-    var body:some View{Image(systemName:name).font(.system(size:20,weight:.regular)).foregroundStyle(chrome.headerInk)}
+    var body:some View{Image(systemName:name).font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk).frame(minWidth:28,minHeight:34)}
 }
 struct ReaderSettingsLabel:View{
     let title:String
@@ -461,11 +461,13 @@ struct ReaderPopupRow:View{
     let title:String
     var icon:String?=nil
     var checked:Bool?=nil
+    var centered=false
     @Environment(\.readerChrome) private var chrome
     @Environment(\.isEnabled) private var enabled
     var body:some View{
         HStack(spacing:12){
             if let icon{Image(systemName:icon).font(.system(size:18)).frame(width:23)}
+            if centered{Spacer(minLength:0)}
             Text(title).font(.system(size:16*chrome.fontScale)).lineLimit(2)
             Spacer(minLength:0)
             if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? Color.black:Color.gray)}

@@ -7,6 +7,7 @@ import PhotosUI
 import ImageIO
 
 struct AppearanceSettingsView:View{
+    @AppStorage("reader.appliedAlternateIcon") private var appliedIcon=""
     @Binding var appearance:AppAppearance
     @Binding var accent:AppAccent
     @Environment(\.readerChrome) private var chrome
@@ -56,7 +57,7 @@ struct AppearanceSettingsView:View{
                     NavigationLink{
                         ReaderAlternateIconSettingsView()
                     }label:{
-                        HStack{ReaderSettingsLabel(title:"切换图标",subtitle:"切换软件显示在桌面的图标");Image((UIApplication.shared.alternateIconName.map{$0+"Preview"}) ?? "ReaderDefaultIconPreview").resizable().scaledToFit().frame(width:50,height:50).clipShape(RoundedRectangle(cornerRadius:6))}
+                        HStack{ReaderSettingsLabel(title:"切换图标",subtitle:"切换软件显示在桌面的图标");Image(appliedIcon.isEmpty ? "ReaderDefaultIconPreview":appliedIcon+"Preview").resizable().scaledToFit().frame(width:50,height:50).clipShape(RoundedRectangle(cornerRadius:6))}
                     }.buttonStyle(.plain)
                     Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
                     Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
@@ -99,7 +100,6 @@ struct AppearanceSettingsView:View{
                 }
                 sectionTitle("iOS 平台")
                 settingsBlock{
-                    NavigationLink{ReaderAlternateIconSettingsView()}label:{ReaderSettingsLabel(title:"应用图标（平台选项）",subtitle:"系统支持时切换已内置的原版备用图标")}.buttonStyle(.plain)
                     ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
                     ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)

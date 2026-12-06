@@ -126,7 +126,7 @@ import WebLoginCore
                 try Task.checkCancellation()
                 guard selected==source,categoryRequestID==requestID else{return}
                 dynamic=values;message=values.isEmpty ? "暂无分类":""
-            }catch is CancellationError{}catch{if selected==source,categoryRequestID==requestID{message="分类暂不可用，可重试或更换发现源。"}}
+            }catch is CancellationError{}catch{if selected==source,categoryRequestID==requestID{message="分类加载失败："+error.localizedDescription+"。可重试或查看书源设置。"}}
         }
     }
 }
@@ -151,32 +151,36 @@ import WebLoginCore
     @State private var advancedExpanded=false
     @StateObject private var covers=ReaderResultCoverCache()
     @State private var loadedPage:Int?
+    @State private var reachedEnd=false
+    @State private var pageFailed=false
+    @State private var nextPageTask:Task<Void,Never>?
     @State private var initialPrompt=false
     var body:some View {
         List{
             if settingsExpanded{requestSection}
             resultSection
-            if work != nil{HStack{ProgressView();Button("取消"){work?.cancel()}}}
-            else if loadedPage != nil,!hits.isEmpty{Button("加载更多"){page=min(100,(loadedPage ?? 1)+1);load()}.disabled((loadedPage ?? 0)>=100)}
+            if work != nil{ProgressView().frame(maxWidth:.infinity).padding(8)}
             if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
+            if pageFailed{Button("重试"){pageFailed=false;load()}}
+            if loadedPage != nil,!hits.isEmpty,!reachedEnd,!pageFailed,work==nil{
+                Color.clear.frame(height:1).id(loadedPage).onAppear{scheduleNextPage()}
+            }
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("刷新"){page=1;load()}.disabled(work != nil)
-            Button(grid ? "列表":"宫格"){grid.toggle()}
-            Button("访问设置"){settingsExpanded.toggle()}
-        }label:{ReaderHeaderIcon(name:"ellipsis")}}}
+        .toolbar{
+            ToolbarItem(placement:.topBarTrailing){
+                Button{grid.toggle()}label:{ReaderHeaderIcon(name:grid ? "list.bullet":"square.grid.2x2")}.accessibilityLabel(grid ? "切换列表":"切换网格")
+            }
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                Button("刷新"){page=1;reachedEnd=false;pageFailed=false;load()}.disabled(work != nil)
+                Button("访问设置"){settingsExpanded.toggle()}
+            }label:{ReaderHeaderIcon(name:"ellipsis")}}
+        }
         .onAppear{if !initialPrompt{initialPrompt=true;load()}}
         .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;covers.reset();message="书源已更新，请重新加载"}
-        .onDisappear{work?.cancel();covers.cancel()}
+        .onDisappear{nextPageTask?.cancel();work?.cancel();covers.cancel()}
     }
     private var resultSection:some View{
             Section{
-                HStack{
-                    Text(loadedPage.map{"第 \($0) 页 · \(hits.count) 本"} ?? "尚未加载").font(.subheadline).foregroundStyle(.secondary)
-                    Spacer()
-                    Button{grid.toggle()}label:{Image(systemName:grid ? "list.bullet":"square.grid.2x2")}
-                        .buttonStyle(.plain).accessibilityLabel(grid ? "切换列表":"切换网格")
-                }
                 if hits.isEmpty{
                     Text(loadedPage==nil ? "正在加载或暂无结果":"该页暂无书籍").foregroundStyle(.secondary)
                 }else if grid{
@@ -217,17 +221,33 @@ import WebLoginCore
             }.disabled(work != nil)
         }
     }
-    private func load(){
+    private func scheduleNextPage(){
+        guard nextPageTask==nil,!reachedEnd,!pageFailed,let loadedPage,loadedPage<100 else{return}
+        nextPageTask=Task{@MainActor in
+            defer{nextPageTask=nil}
+            do{try await Task.sleep(for:.milliseconds(200));try Task.checkCancellation()}catch{return}
+            guard work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
+            page=loadedPage+1;load(continuing:true)
+        }
+    }
+    private func load(continuing:Bool=false){
         guard work==nil else{return}
+        pageFailed=false
         let current=page,post=allowPOST,login=allowLogin,script=allowScript || allowFieldScripts || MainSourceEngine.isMain(source)
         let network=allowScriptNetwork && script
         work=Task{@MainActor in
             defer{work=nil}
             do{
                 guard try await repository.load().contains(source),let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login,approvedImageCDN:origin)
-                let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
-                activePermission=permission
+                let permission:SearchPermission
+                if continuing{
+                    guard let existing=activePermission,existing.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
+                    permission=existing
+                }else{
+                    let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login,approvedImageCDN:origin)
+                    permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
+                    activePermission=permission
+                }
                 let result:[SearchHit]
                 if MainSourceEngine.isMain(source){
                     result=try await MainSourceEngine.search(source:source,keyword:"",page:current,permission:permission.grantingScript(true),category:category,transport:transport)
@@ -236,9 +256,12 @@ import WebLoginCore
                     result=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
                 try Task.checkCancellation()
-                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":""
+                let previous=hits.count
+                if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result;reachedEnd=result.isEmpty}
+                else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted});reachedEnd=hits.count==previous}
+                loadedPage=current;reachedEnd=reachedEnd || current>=100;message=hits.isEmpty ? "暂无书籍":""
                 covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:permission])
-            }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
+            }catch is CancellationError{message="已取消"}catch{pageFailed=true;message="加载失败："+error.localizedDescription}
         }
     }
 }

@@ -89,8 +89,8 @@ public enum OriginalTipContent:String,CaseIterable,Codable,Sendable{case none,bo
     public var title:String{switch self{case .none:return "无";case .book:return "书名";case .chapter:return "章名";case .page:return "页码/总页数";case .pageNumber:return "页码";case .progress:return "阅读进度";case .progressInteger:return "阅读进度（整数）";case .time:return "时间";case .battery:return "电量";case .batteryPercentage:return "电量百分比";case .timeBattery:return "时间和电量";case .timeBatteryPercentage:return "时间和电量百分比"}}
 }
 public struct OriginalReaderLayout:Codable,Equatable,Sendable{
-    public var letterSpacing:Double=0
-    public var indent:Double=0
+    public var letterSpacing:Double=0.5
+    public var indent:Double=2
     public var justify=false
     public var underline=false
     public var top:Double=16
@@ -118,7 +118,7 @@ public struct OriginalReaderLayout:Codable,Equatable,Sendable{
     public var selectText=true
     public var showBrightness=true
     public var pageSlider=true
-    public var animation:OriginalPageAnimation = .none
+    public var animation:OriginalPageAnimation = .slide
     public var touchSlop:Double=35
     public init(){}
     public var validated:Self{

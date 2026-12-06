@@ -4,7 +4,9 @@ import UIKit
 
 @MainActor struct ReaderAlternateIconSettingsView:View{
     @Environment(\.readerChrome) private var chrome
-    @State private var selected:String?
+    @AppStorage("reader.appliedAlternateIcon") private var appliedIcon=""
+    @Environment(\.scenePhase) private var scenePhase
+    private var selected:String?{appliedIcon.isEmpty ? nil:appliedIcon}
     @State private var changing=false
     @State private var error:String?
     private var choices:[String?]{[nil]+(1...7).map{Optional("Launcher\($0)")}}
@@ -24,16 +26,23 @@ import UIKit
             }.padding(20)
             if !UIApplication.shared.supportsAlternateIcons{Text("当前系统或安装方式不支持备用图标切换。").foregroundStyle(.secondary).padding()}
         }.background{ReaderPageBackground()}.navigationTitle("应用图标").navigationBarTitleDisplayMode(.inline)
-        .onAppear{selected=UIApplication.shared.alternateIconName}
+        .onAppear{reconcile()}
+        .onChange(of:scenePhase){_,phase in if phase == .active,!changing{reconcile()}}
         .alert("应用图标",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
+    private func reconcile(){
+        if let name=UIApplication.shared.alternateIconName,choices.contains(name){appliedIcon=name}
+        // A nil read during an icon change is not proof of a default icon.
+        // Retain the last successful system callback until a new change succeeds.
+    }
     private func change(_ name:String?){
-        guard !changing,UIApplication.shared.supportsAlternateIcons,UIApplication.shared.alternateIconName != name else{return}
+        guard !changing,UIApplication.shared.supportsAlternateIcons else{return}
         changing=true
         UIApplication.shared.setAlternateIconName(name){failure in
             Task{@MainActor in
-                changing=false;selected=UIApplication.shared.alternateIconName
+                changing=false
                 if let failure{error=failure.localizedDescription}
+                else{appliedIcon=name ?? ""}
             }
         }
     }
