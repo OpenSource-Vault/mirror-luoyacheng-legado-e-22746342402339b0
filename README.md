@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/iOS%20%2F%20iPadOS-17%2B-147EFB)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
-![Status](https://img.shields.io/badge/状态-暂停开发-yellow)
+![Status](https://img.shields.io/badge/状态-恢复移植开发-orange)
 
 [项目介绍](#项目介绍) · [功能概览](#功能概览) · [安装与使用](#安装与使用) · [源码构建](#源码构建) · [开发进展](#开发进展) · [文档导航](#文档导航)
 
@@ -24,7 +24,7 @@
 
 
 > [!WARNING]
-> **项目已按用户要求暂停（2026-12-06）。** 暂停点：`legado-E-iOS` 分支提交 [`59914e35`](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/59914e35f65fa725a0ad7aa7329ec8bd85597db1)。暂停期间不继续修改源码、不触发新的 CI、不打包、不创建或发布新 Release。恢复时从本 README 的“暂停快照与恢复顺序”继续；不得把当前构建通过误认为功能移植完成。
+> **项目已恢复移植开发（2026-12-06）。** C62–C63 已通过 PR #1 合入默认 `legado-E-iOS`（合并提交 `2763b0f`），进入 C64 候选。历史 C61 暂停快照保留作追溯；未完成完整 iOS 验收，不发行。另一个开发环境的本地 `0797a179c` 尚未推送，不能视为已合并。
 
 ## 项目介绍
 
@@ -161,20 +161,25 @@ xcodebuild -project Reader.xcodeproj \
 
 ## 开发进展与暂停快照
 
-记录日期：2026-12-06。**项目状态：暂停开发，未达到完整移植或发行条件。** 当前不使用主观百分比衡量完成度；以下状态以提交、CI 和验收文档为准。
+记录日期：2026-12-06。**项目状态：已恢复开发，未达到完整移植或发行条件。** 以下 C61 数据为历史暂停快照。 当前不使用主观百分比衡量完成度；以下状态以提交、CI 和验收文档为准。
 
 ### 当前代码与构建证据
 
 | 项目 | 当前状态 | 证据 / 说明 |
 | --- | --- | --- |
 | 原版基准 | 固定 | [CCSSNE/legado `aa8819f383933923c4355801420e531aa80482f5`](https://github.com/CCSSNE/legado/tree/aa8819f383933923c4355801420e531aa80482f5)，仍是唯一产品功能与 UI 基准 |
-| 当前分支 | 暂停点 | `legado-E-iOS`，提交 [`59914e35f65fa725a0ad7aa7329ec8bd85597db1`](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/59914e35f65fa725a0ad7aa7329ec8bd85597db1)（C61） |
-| 最近 CI | <badge color="success">通过</badge> | [CI #117](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47612331337)：Swift 测试、工程生成、无签名模拟器构建、ARM64 iOS 设备构建通过 |
+| 历史暂停点 | C61 | `legado-E-iOS`，提交 [`59914e35f65fa725a0ad7aa7329ec8bd85597db1`](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/59914e35f65fa725a0ad7aa7329ec8bd85597db1)（C61） |
+| 最近已核实的完整 iOS CI（C61） | <badge color="success">通过</badge> | [CI #117](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47612331337)：Swift 测试、工程生成、无签名模拟器构建、ARM64 iOS 设备构建通过 |
 | Release 门禁 | <badge color="warning">未通过 / 未执行</badge> | CI #117 的 `publish-candidate` 被跳过；没有通过 Stage F 的发行审计与 IPA 证据门禁 |
 | 可安装 IPA | 未确认 | 当前通过的是无签名设备构建，不等于已签名、可安装 IPA；真机安装与运行未验收 |
 | 真实书源 E2E | 未完成 | 没有 Android/iOS 同源真实运行证据；用户 464 条书源只有离线结构统计，不代表逐条可用 |
 | UI 对照 | 未完成 | 尚未完成原版 Android 与 iPhone/iPad 的全页面、菜单、手势和状态对照 |
 | 稳定版 | 未发行 | 不得把历史 RC.1 / RC.2 未签名候选包视为本次代码的完整可用版本 |
+
+### 恢复后的进展
+
+- C62–C63：网络执行器迁移、RSS 授权事务、HLS 代理撤销检查，PR #1 已合并。其 Test Build 为通用构建，并非完整 iOS CI。
+- C64：媒体加载异步交付检查与已加载 HLS 播放器撤销处理，集中 Stage E 验证待执行。详细见 [C64 记录](ios/docs/C64-INTEGRATION.md)。
 
 ### 已完成到暂停点的工程工作
 
@@ -226,7 +231,7 @@ xcodebuild -project Reader.xcodeproj \
 
 ### 发行纪律
 
-当前 CI #117 只证明单元测试、工程生成和两种无签名构建通过。它没有证明真实书源、完整 UI、真机安装或 E1–E5 验收通过，且 `publish-candidate` 被跳过。**项目暂停期间不再触发构建或发行。** 恢复后也必须先满足 [E1–E5 验收门禁](ios/docs/CCSSNE-E2E-GATE.md)，再考虑候选包；不得为了得到 Release 而降低门禁。
+当前 CI #117 只证明单元测试、工程生成和两种无签名构建通过。它没有证明真实书源、完整 UI、真机安装或 E1–E5 验收通过，且 `publish-candidate` 被跳过。**恢复后仅在集中阶段触发验证，不提前发行。** 必须先满足 [E1–E5 验收门禁](ios/docs/CCSSNE-E2E-GATE.md)，再考虑候选包；不得为了得到 Release 而降低门禁。
 
 ### 开发方式
 

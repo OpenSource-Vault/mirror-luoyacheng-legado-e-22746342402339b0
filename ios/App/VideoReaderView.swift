@@ -133,15 +133,22 @@ import VideoCore
                     let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
                     let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,authorization:lease,sourceID:source.id,issuer:transport.authorizationStore,variant:streamVariant)
                     pendingStream=media
-                    let local=try await media.start()
+                    let local=try await media.start{[weak media] in
+                        // Only invalidate this playback, never a newly loaded chapter.
+                        guard let media,stream === media else{return}
+                        player.pause();save();release()
+                        message="视频来源授权已失效，请重新确认加载"
+                    }
                     let asset=AVURLAsset(url:local)
                     guard try await asset.load(.isPlayable) else{throw SearchFailure.invalidResponse}
                     try Task.checkCancellation()
+                    guard media.hasActiveAuthorization else{throw SearchFailure.permission}
                     let item=AVPlayerItem(asset:asset)
                     let offset=priorDigest==media.digest ? min(Double(prior),max(0,media.duration-0.05)):0
                     player.replaceCurrentItem(with:item)
                     await player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
                     try Task.checkCancellation()
+                    guard media.hasActiveAuthorization else{throw SearchFailure.permission}
                     stream=media;pendingStream=nil;digest=media.digest;seconds=offset;duration=media.duration;restored=nil
                     message="HLS 已加载，请点击播放"
                     return
@@ -164,12 +171,14 @@ import VideoCore
                 let playable=try await asset.load(.isPlayable)
                 let tracks=try await asset.loadTracks(withMediaType:.video)
                 try Task.checkCancellation()
+                guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                 guard playable,!tracks.isEmpty,duration.isFinite,duration>0,duration<=86400 else{throw SearchFailure.invalidResponse}
                 let hash=VideoPlan.digest(bytes)
                 let offset=priorDigest==hash ? min(Double(prior),max(0,duration-0.05)):0
                 player.replaceCurrentItem(with:AVPlayerItem(asset:asset))
                 await player.seek(to:CMTime(seconds:offset,preferredTimescale:600))
                 try Task.checkCancellation()
+                guard lease.isActive(capability:.page) else{throw SearchFailure.permission}
                 file=url;temporary=nil;digest=hash;seconds=offset;self.duration=duration;restored=nil;message="加载完成，请点击播放"
             }catch is CancellationError{message="已取消"}catch{message="视频加载失败或格式不支持"}
         }

@@ -50,7 +50,8 @@ import BookSearchCore
         guard authorization.isActive(capability:.page) else{throw SearchFailure.permission}
         return HLSLoopback(client:client,origin:origin,context:context,headers:request.headers,playlist:media,digest:VideoPlan.digest(identity))
     }
-    func start()async throws->URL{
+    var hasActiveAuthorization:Bool{!stopped && authorization.isActive(capability:.page)}
+    func start(onAuthorizationLost:@escaping @MainActor ()->Void = {})async throws->URL{
         guard authorization.isActive(capability:.page) else{throw SearchFailure.permission}
         guard listener==nil,!stopped else{throw SearchFailure.invalidResponse}
         let params=NWParameters.tcp
@@ -73,7 +74,7 @@ import BookSearchCore
         authorizationWatch=Task{@MainActor [weak self] in
             while !Task.isCancelled{
                 guard let active=self?.authorization.isActive(capability:.page) else{return}
-                if !active{self?.stop();return}
+                if !active{self?.stop();onAuthorizationLost();return}
                 do{try await Task.sleep(nanoseconds:250_000_000)}catch{return}
             }
         }
