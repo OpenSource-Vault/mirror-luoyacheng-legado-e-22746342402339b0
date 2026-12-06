@@ -15,6 +15,7 @@ import BookSearchCore
     private let authorization:SourceAuthorizationLease
     private let context:AuthorizedRequestContext
     private var authorizationWatch:Task<Void,Never>?
+    private var authorizationLost:(@MainActor ()->Void)?
     private let headers:[String:String]
     private let playlist:HLSMediaPlaylist
     let digest:String
@@ -57,7 +58,7 @@ import BookSearchCore
         let params=NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:Self.port)
         let instance=try NWListener(using:params)
-        listener=instance
+        listener=instance;authorizationLost=onAuthorizationLost
         instance.stateUpdateHandler={[weak self] state in
             Task{@MainActor in
                 guard let self,!self.stopped else{return}
@@ -66,7 +67,9 @@ import BookSearchCore
         }
         instance.newConnectionHandler={[weak self] connection in
             Task{@MainActor in
-                guard let self,!self.stopped,self.authorization.isActive(capability:.page),self.connections.count<4 else{connection.cancel();return}
+                guard let self,!self.stopped else{connection.cancel();return}
+                guard self.authorization.isActive(capability:.page) else{connection.cancel();self.invalidateAuthorization();return}
+                guard self.connections.count<4 else{connection.cancel();return}
                 self.accept(connection)
             }
         }
@@ -74,7 +77,7 @@ import BookSearchCore
         authorizationWatch=Task{@MainActor [weak self] in
             while !Task.isCancelled{
                 guard let active=self?.authorization.isActive(capability:.page) else{return}
-                if !active{self?.stop();onAuthorizationLost();return}
+                if !active{self?.invalidateAuthorization();return}
                 do{try await Task.sleep(nanoseconds:250_000_000)}catch{return}
             }
         }
@@ -87,10 +90,15 @@ import BookSearchCore
                 try await Task.sleep(nanoseconds:50_000_000)
             }
             throw SearchFailure.invalidResponse
-        }catch{stop();throw error}
+        }catch{if !authorization.isActive(capability:.page){invalidateAuthorization()}else{stop()};throw error}
+    }
+    private func invalidateAuthorization(){
+        guard !stopped else{return}
+        let callback=authorizationLost
+        stop();callback?()
     }
     func stop(){
-        stopped=true;authorizationWatch?.cancel();authorizationWatch=nil;listener?.cancel();listener=nil
+        authorizationLost=nil;stopped=true;authorizationWatch?.cancel();authorizationWatch=nil;listener?.cancel();listener=nil
         for task in jobs.values{task.cancel()};jobs.removeAll()
         for connection in connections.values{connection.cancel()};connections.removeAll()
     }
@@ -118,7 +126,7 @@ import BookSearchCore
         }
     }
     private func respond(_ id:UUID,bytes:Data)async{
-        guard authorization.isActive(capability:.page) else{stop();return}
+        guard authorization.isActive(capability:.page) else{invalidateAuthorization();return}
         guard let split=bytes.range(of:Data("\r\n\r\n".utf8)),split.upperBound==bytes.count,
               let raw=String(data:bytes[..<split.lowerBound],encoding:.utf8) else{reply(id,status:"400 Bad Request");return}
         let lines=raw.components(separatedBy:"\r\n"),first=lines.first?.split(separator:" ") ?? []
@@ -155,10 +163,10 @@ import BookSearchCore
                       let end=parts[1].isEmpty ? response.data.count-1:Int(parts[1]),end>=start,end<response.data.count else{reply(id,status:"416 Range Not Satisfiable");return}
                 reply(id,status:"206 Partial Content",body:response.data.subdata(in:start..<(end+1)),mime:"video/mp2t",head:head,extra:"Content-Range: bytes \(start)-\(end)/\(response.data.count)\r\n")
             }else{reply(id,status:"200 OK",body:response.data,mime:"video/mp2t",head:head)}
-        }catch{if !authorization.isActive(capability:.page){stop()}else{reply(id,status:"502 Bad Gateway")}}
+        }catch{if !authorization.isActive(capability:.page){invalidateAuthorization()}else{reply(id,status:"502 Bad Gateway")}}
     }
     private func reply(_ id:UUID,status:String,body:Data=Data(),mime:String="text/plain",head:Bool=false,extra:String=""){
-        guard authorization.isActive(capability:.page) else{stop();return}
+        guard authorization.isActive(capability:.page) else{invalidateAuthorization();return}
         guard let connection=connections[id] else{return}
         let header="HTTP/1.1 \(status)\r\nContent-Type: \(mime)\r\nContent-Length: \(body.count)\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n"+extra+"\r\n"
         connection.send(content:Data(header.utf8)+(head ? Data():body),completion:.contentProcessed{[weak self] _ in Task{@MainActor in self?.close(id)}})

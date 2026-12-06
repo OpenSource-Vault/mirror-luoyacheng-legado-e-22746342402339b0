@@ -171,6 +171,7 @@ public struct SQLiteSourceStore: Sendable {
                 let current=try read(db)
                 guard ids.isSubset(of:Set(current.map(\.id))) else { throw SourceEditError.missing }
                 for id in ids {
+                    try detachFeedFavorites(db,sourceID:id)
                     for table in ["sources","script_variables"] {
                         let key=table=="sources" ? "id" : "source_id"
                         try statement(db,"DELETE FROM \(table) WHERE \(key)=?") { stmt in
@@ -201,6 +202,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS subscription_rollback (id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS rss_articles (source_id TEXT PRIMARY KEY NOT NULL REFERENCES sources(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS rss_saved_favorites (source_id TEXT PRIMARY KEY NOT NULL,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
@@ -245,6 +247,7 @@ public struct SQLiteSourceStore: Sendable {
         }
     }
     private func replace(_ db: OpaquePointer, _ docs: [SourceDocument]) throws {
+        for id in try feedSourceIDs(db){try detachFeedFavorites(db,sourceID:id)}
         try execute(db, "DELETE FROM sources")
         try upsert(db, Array(docs.enumerated()).map { ($0.offset, $0.element) })
     }
@@ -749,28 +752,70 @@ extension SQLiteSourceStore {
             }
         }}
     }
-    private func feedRows(_ db:OpaquePointer,sourceID:String)throws->[FeedArticle]{
-        try statement(db,"SELECT payload FROM rss_articles WHERE source_id=?"){stmt in
-            try bindText(db,stmt,1,sourceID)
-            return try readRecords(db,stmt,as:[FeedArticle].self).first ?? []
+    private func feedSourceIDs(_ db:OpaquePointer)throws->[String]{
+        try statement(db,"SELECT source_id FROM rss_articles UNION SELECT source_id FROM rss_saved_favorites ORDER BY source_id"){stmt in
+            var ids:[String]=[]
+            while true{
+                let rc=sqlite3_step(stmt)
+                if rc==SQLITE_DONE{return ids}
+                guard rc==SQLITE_ROW,let raw=sqlite3_column_text(stmt,0) else{throw failure(db)}
+                ids.append(String(cString:raw))
+            }
         }
     }
-    private func writeFeed(_ db:OpaquePointer,sourceID:String,articles:[FeedArticle])throws{
-        let size=try JSONEncoder().encode(articles).count
-        let used=try statement(db,"SELECT COALESCE(SUM(length(payload)),0) FROM rss_articles WHERE source_id<>?"){stmt in
+    private func feedRows(_ db:OpaquePointer,sourceID:String)throws->[FeedArticle]{
+        func rows(_ table:BackupTable)throws->[FeedArticle]{
+            try statement(db,"SELECT payload FROM \(table.rawValue) WHERE source_id=?"){stmt in
+                try bindText(db,stmt,1,sourceID)
+                return try readRecords(db,stmt,as:[FeedArticle].self).first ?? []
+            }
+        }
+        let cached=try rows(.rss_articles),saved=try rows(.rss_saved_favorites)
+        let ids=Set(cached.map(\.id))
+        return cached+saved.filter{!ids.contains($0.id)}
+    }
+    private func removeFeedRow(_ db:OpaquePointer,table:BackupTable,sourceID:String)throws{
+        try statement(db,"DELETE FROM \(table.rawValue) WHERE source_id=?"){stmt in
+            try bindText(db,stmt,1,sourceID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+        }
+    }
+    /// Archive only favorites when the source is removed. Reattach them by
+    /// source identity on the next write, keeping existing feed list ordering.
+    private func detachFeedFavorites(_ db:OpaquePointer,sourceID:String)throws{
+        let favorites=try feedRows(db,sourceID:sourceID).filter(\.favorite)
+        try removeFeedRow(db,table:.rss_articles,sourceID:sourceID)
+        try writeFeed(db,sourceID:sourceID,articles:favorites,detached:true)
+    }
+    private func writeFeed(_ db:OpaquePointer,sourceID:String,articles:[FeedArticle],detached:Bool=false)throws{
+        let active=detached ? false:try statement(db,"SELECT 1 FROM sources WHERE id=?"){stmt in
             try bindText(db,stmt,1,sourceID)
-            guard sqlite3_step(stmt)==SQLITE_ROW else{throw failure(db)}
-            return sqlite3_column_int64(stmt,0)
+            let rc=sqlite3_step(stmt);guard rc==SQLITE_ROW || rc==SQLITE_DONE else{throw failure(db)}
+            return rc==SQLITE_ROW
+        }
+        let rows=active ? articles:articles.filter(\.favorite)
+        let target:BackupTable=active ? .rss_articles:.rss_saved_favorites
+        let other:BackupTable=active ? .rss_saved_favorites:.rss_articles
+        guard rows.count<=400,rows.filter(\.favorite).count<=200,rows.allSatisfy({$0.valid && $0.sourceID==sourceID}),Set(rows.map(\.id)).count==rows.count else{throw StorageError("RSS storage limit")}
+        let size=try JSONEncoder().encode(rows).count
+        var used:Int64=0
+        for table in [BackupTable.rss_articles,.rss_saved_favorites]{
+            used+=try statement(db,"SELECT COALESCE(SUM(length(payload)),0) FROM \(table.rawValue) WHERE source_id<>?"){stmt in
+                try bindText(db,stmt,1,sourceID)
+                guard sqlite3_step(stmt)==SQLITE_ROW else{throw failure(db)}
+                return sqlite3_column_int64(stmt,0)
+            }
         }
         guard size<=8*1024*1024,used+Int64(size)<=32*1024*1024 else{throw StorageError("RSS storage limit")}
-        try statement(db,"INSERT INTO rss_articles(source_id,payload) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET payload=excluded.payload"){stmt in
-            try bindText(db,stmt,1,sourceID);try bindRecord(db,stmt,2,articles)
+        try removeFeedRow(db,table:other,sourceID:sourceID)
+        if rows.isEmpty{try removeFeedRow(db,table:target,sourceID:sourceID);return}
+        try statement(db,"INSERT INTO \(target.rawValue)(source_id,payload) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET payload=excluded.payload"){stmt in
+            try bindText(db,stmt,1,sourceID);try bindRecord(db,stmt,2,rows)
             guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
         }
     }
     public func feedArticles()throws->[FeedArticle]{
-        try withDatabase{db in try statement(db,"SELECT payload FROM rss_articles ORDER BY source_id"){stmt in
-            try readRecords(db,stmt,as:[FeedArticle].self).flatMap{$0}
+        try withDatabase{db in try transaction(db){
+            try feedSourceIDs(db).flatMap{try feedRows(db,sourceID:$0)}
         }}
     }
     public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil)throws{
@@ -832,8 +877,8 @@ extension SQLiteSourceStore {
     }
     public func clearFeedFavoriteGroup(_ group:String?)throws{
         try withDatabase{db in try transaction(db){
-            let all=try statement(db,"SELECT payload FROM rss_articles"){stmt in try readRecords(db,stmt,as:[FeedArticle].self)}
-            for var items in all{guard let sourceID=items.first?.sourceID else{continue};try Task.checkCancellation()
+            for sourceID in try feedSourceIDs(db){try Task.checkCancellation()
+                var items=try feedRows(db,sourceID:sourceID)
                 for i in items.indices where items[i].favorite && (group==nil || items[i].resolvedFavoriteGroup==group){items[i].favorite=false;items[i].favoriteGroup=nil}
                 try writeFeed(db,sourceID:sourceID,articles:items)
             }
@@ -842,7 +887,7 @@ extension SQLiteSourceStore {
     public func clearFeedFavorites(sourceIDs:Set<String>)throws{
         guard sourceIDs.count<=4096 else{throw StorageError("RSS source limit")}
         try withDatabase{db in try transaction(db){
-            for id in sourceIDs{var articles=try feedRows(db,sourceID:id);for i in articles.indices{articles[i].favorite=false};try writeFeed(db,sourceID:id,articles:articles)}
+            for id in sourceIDs{var articles=try feedRows(db,sourceID:id);for i in articles.indices{articles[i].favorite=false;articles[i].favoriteGroup=nil};try writeFeed(db,sourceID:id,articles:articles)}
         }}
     }
     public func clearFeed(sourceID:String,keepFavorites:Bool=true)throws{
@@ -851,9 +896,7 @@ extension SQLiteSourceStore {
             if keepFavorites,!articles.filter(\.favorite).isEmpty{
                 try writeFeed(db,sourceID:sourceID,articles:articles.filter(\.favorite))
             }else{
-                try statement(db,"DELETE FROM rss_articles WHERE source_id=?"){stmt in
-                    try bindText(db,stmt,1,sourceID);guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
-                }
+                try writeFeed(db,sourceID:sourceID,articles:[])
             }
         }}
     }
@@ -1263,6 +1306,7 @@ extension SQLiteSourceStore{
                 try Task.checkCancellation()
                 try execute(db,"DELETE FROM library_books")
                 try execute(db,"DELETE FROM sources")
+                try execute(db,"DELETE FROM rss_saved_favorites")
                 try execute(db,"DELETE FROM subscription_rollback")
                 try execute(db,"DELETE FROM script_variables")
                 let grouped=Dictionary(grouping:incoming,by:\.table)
@@ -1325,7 +1369,7 @@ extension SQLiteSourceStore{
                 }
             }
             let local=try countAndBytes(.local_chapter_text),images=try countAndBytes(.local_book_assets)
-            let offline=try countAndBytes(.offline_chapters),feed=try countAndBytes(.rss_articles)
+            let offline=try countAndBytes(.offline_chapters),feed=try countAndBytes(.rss_articles),savedFeed=try countAndBytes(.rss_saved_favorites)
             let originalEPUB=try countAndBytes(.local_original_epub),originalTXT=try countAndBytes(.local_original_txt)
             let books=try countAndBytes(.library_books),jobs=try countAndBytes(.offline_jobs)
             let fm=FileManager.default
@@ -1333,7 +1377,7 @@ extension SQLiteSourceStore{
                 let size=(try? fm.attributesOfItem(atPath:path)[.size] as? NSNumber) ?? nil
                 return sum+(size?.int64Value ?? 0)
             }
-            return StorageUsage(books:books.0,localBodies:local.0,offlineBodies:offline.0,jobs:jobs.0,localBytes:local.1,imageBytes:images.1,originalBytes:originalEPUB.1+originalTXT.1,offlineBytes:offline.1,feedBytes:feed.1,databaseBytes:disk)
+            return StorageUsage(books:books.0,localBodies:local.0,offlineBodies:offline.0,jobs:jobs.0,localBytes:local.1,imageBytes:images.1,originalBytes:originalEPUB.1+originalTXT.1,offlineBytes:offline.1,feedBytes:feed.1+savedFeed.1,databaseBytes:disk)
         }}
     }
 }

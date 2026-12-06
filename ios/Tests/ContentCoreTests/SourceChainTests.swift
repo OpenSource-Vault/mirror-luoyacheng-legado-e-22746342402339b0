@@ -30,13 +30,13 @@ final class SourceChainTests:XCTestCase {
             "bookSourceUrl":origin.display,"bookSourceName":"chain","searchUrl":search,
             "ruleSearch":["bookList":"$.books[*]","name":"$.name","bookUrl":"$.url"],
             "ruleBookInfo":["name":"$.name","tocUrl":"$.toc"],
-            "ruleToc":["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url"],
+            "ruleToc":["chapterList":"$.chapters[*]","chapterName":"$.name","chapterUrl":"$.url","updateTime":"$.tag"],
             "ruleContent":["content":"$.body"]
         ]
         var pages=[
             "/search":#"{"books":[{"name":"书","url":"/book"}]}"#,
             "/book":#"{"name":"书","toc":"/toc"}"#,
-            "/toc":#"{"chapters":[{"name":"一","url":"/read"}]}"#,
+            "/toc":#"{"chapters":[{"name":"一","url":"/read","tag":"2026-12-06"}]}"#,
             "/read":#"{"body":"正文一"}"#
         ]
         if html{
@@ -78,6 +78,8 @@ final class SourceChainTests:XCTestCase {
         let detail=try await BookDetailPlan(source:source,hit:hit,permission:plan.permission).load(using:fixture)
         XCTAssertEqual(detail.book.title,"书")
         XCTAssertEqual(detail.chapters.map(\.title),paged ? ["一","二"]:["一"])
+        if !html && !paged{XCTAssertEqual(detail.chapters.first?.fields["tag"],.string("2026-12-06"))}
+        XCTAssertEqual(detail.chapters.first?.fields["baseUrl"],.string(origin.display+"/toc"))
         try db.addBookWithChapters(detail.book,chapters:detail.chapters)
         let reopened=SQLiteSourceStore(file:dbURL)
         let book=try XCTUnwrap(reopened.book(id:detail.book.id))

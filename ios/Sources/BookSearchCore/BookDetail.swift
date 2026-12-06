@@ -15,7 +15,7 @@ public enum ChapterIdentity {
         for item in items{
             try Task.checkCancellation()
             var fields=item.fields
-            fields.removeValue(forKey:"index");fields.removeValue(forKey:"readerChapterKey")
+            fields.removeValue(forKey:"index");fields.removeValue(forKey:"readerChapterKey");fields.removeValue(forKey:"baseUrl")
             let signature=try encoder.encode(fields)
             if seen.insert(signature).inserted{
                 rows.append((item,signature));counts[item.requestURL,default:0]+=1
@@ -72,7 +72,7 @@ public struct BookDetailPlan:Sendable {
             return result
         }
         info=try rules("ruleBookInfo",allowed:["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["downloadUrls"])
-        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl"],unsupported:["preUpdateJs","formatJs"])
+        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl","updateTime"],unsupported:["preUpdateJs","formatJs"])
         guard let list=toc["chapterList"],toc["chapterName"] != nil,toc["chapterUrl"] != nil else { throw SearchFailure.unsupported }
         reverseTOC=list.hasPrefix("-")
     }
@@ -187,6 +187,8 @@ public struct BookDetailPlan:Sendable {
             var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
                 "index":.integer(Int64(output.count)),"isVolume":try flag("isVolume"),"isVip":try flag("isVip"),"isPay":try flag("isPay")]
             if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            if toc["updateTime"] != nil{fields["tag"] = .string(try field("updateTime"))}
+            fields["baseUrl"] = .string(response.url.absoluteString)
             output.append(ChapterRecord(fields:fields))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
@@ -215,6 +217,8 @@ public struct BookDetailPlan:Sendable {
             var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
                 "index":.integer(Int64(output.count)),"isVolume":try await flag("isVolume"),"isVip":try await flag("isVip"),"isPay":try await flag("isPay")]
             if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            if toc["updateTime"] != nil{fields["tag"] = .string(try await field("updateTime"))}
+            fields["baseUrl"] = .string(response.url.absoluteString)
             output.append(ChapterRecord(fields:fields))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}

@@ -6,7 +6,7 @@ import SigmaCore
 import SourceCore
 
 enum BackupTable:String,CaseIterable,Codable,Sendable{
-    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub,local_original_txt
+    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub,local_original_txt,rss_saved_favorites
     var query:String{
         switch self{
         case .sources:return "SELECT id,'',position,payload FROM sources ORDER BY position,id"
@@ -15,7 +15,7 @@ enum BackupTable:String,CaseIterable,Codable,Sendable{
         case .local_chapter_text,.offline_chapters:return "SELECT book_id,url,0,payload FROM \(rawValue) ORDER BY book_id,url"
         case .local_book_assets:return "SELECT book_id,asset_id,0,payload FROM local_book_assets ORDER BY book_id,asset_id"
         case .offline_jobs:return "SELECT book_id,'',0,payload FROM offline_jobs ORDER BY book_id"
-        case .rss_articles:return "SELECT source_id,'',0,payload FROM rss_articles ORDER BY source_id"
+        case .rss_articles,.rss_saved_favorites:return "SELECT source_id,'',0,payload FROM \(rawValue) ORDER BY source_id"
         case .local_original_epub,.local_original_txt:return "SELECT book_id,'',0,payload FROM \(rawValue) ORDER BY book_id"
         }
     }
@@ -27,7 +27,7 @@ enum BackupTable:String,CaseIterable,Codable,Sendable{
         case .local_chapter_text,.offline_chapters:return "INSERT INTO \(rawValue)(book_id,url,payload) VALUES(?,?,?)"
         case .local_book_assets:return "INSERT INTO local_book_assets(book_id,asset_id,payload) VALUES(?,?,?)"
         case .offline_jobs:return "INSERT INTO offline_jobs(book_id,payload) VALUES(?,?)"
-        case .rss_articles:return "INSERT INTO rss_articles(source_id,payload) VALUES(?,?)"
+        case .rss_articles,.rss_saved_favorites:return "INSERT INTO \(rawValue)(source_id,payload) VALUES(?,?)"
         case .local_original_epub,.local_original_txt:return "INSERT INTO \(rawValue)(book_id,payload) VALUES(?,?)"
         }
     }
@@ -86,7 +86,7 @@ public enum BackupFormat{
     }
     static func summary(_ rows:[BackupRow],bytes:Int)throws->BackupSummary{
         var counts:[BackupTable:Int]=[:],articles=0
-        for row in rows{counts[row.table,default:0]+=1;if row.table == .rss_articles{articles+=try JSONDecoder().decode([FeedArticle].self,from:row.payload).count}}
+        for row in rows{counts[row.table,default:0]+=1;if row.table == .rss_articles || row.table == .rss_saved_favorites{articles+=try JSONDecoder().decode([FeedArticle].self,from:row.payload).count}}
         return BackupSummary(sources:counts[.sources,default:0],books:counts[.library_books,default:0],chapters:counts[.library_chapters,default:0],savedBodies:counts[.local_chapter_text,default:0]+counts[.offline_chapters,default:0],images:counts[.local_book_assets,default:0],articles:articles,bytes:bytes)
     }
     static func validate(_ rows:[BackupRow])throws{
@@ -95,7 +95,7 @@ public enum BackupFormat{
         struct Identity:Hashable{let table:BackupTable;let key:String;let sub:String}
         let decoder=JSONDecoder()
         var unique=Set<Identity>(),sources:[String:SourceDocument]=[:],books:[String:LibraryRecord]=[:],chapters:[String:[String:ChapterRecord]]=[:]
-        var indices:[String:Set<Int>]=[:],positions=Set<Int>(),bodies:[String:Set<String>]=[:],assets:[String:Set<String>]=[:],bodySize:[String:Int]=[:],assetSize:[String:Int]=[:],rssSize=0,offlineSize=0
+        var indices:[String:Set<Int>]=[:],positions=Set<Int>(),bodies:[String:Set<String>]=[:],assets:[String:Set<String>]=[:],bodySize:[String:Int]=[:],assetSize:[String:Int]=[:],rssSize=0,offlineSize=0,feedSources=Set<String>()
         let grouped=Dictionary(grouping:rows,by:\.table)
         for table in BackupTable.allCases{
             for row in grouped[table] ?? []{
@@ -146,9 +146,11 @@ public enum BackupFormat{
                 case .local_original_txt:
                     guard books[row.key]?.isLocalText==true,!row.payload.isEmpty,row.payload.count<=16*1024*1024,
                           row.key=="reader-local://txt/"+digest(row.payload) else{throw BackupError.invalid}
-                case .rss_articles:
+                case .rss_articles,.rss_saved_favorites:
                     let articles=try decoder.decode([FeedArticle].self,from:row.payload)
-                    guard sources[row.key]?.kind == .rss,articles.count<=400,articles.filter(\.favorite).count<=200,Set(articles.map(\.id)).count==articles.count,articles.allSatisfy({$0.valid && $0.sourceID==row.key}),row.payload.count<=8*1024*1024 else{throw BackupError.invalid}
+                    guard feedSources.insert(row.key).inserted,
+                          (table == .rss_articles ? sources[row.key]?.kind == .rss:articles.allSatisfy(\.favorite)),
+                          articles.count<=400,articles.filter(\.favorite).count<=200,Set(articles.map(\.id)).count==articles.count,articles.allSatisfy({$0.valid && $0.sourceID==row.key}),row.payload.count<=8*1024*1024 else{throw BackupError.invalid}
                     rssSize+=row.payload.count
                 }
             }
