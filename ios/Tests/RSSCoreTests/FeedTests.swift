@@ -39,6 +39,30 @@ final class FeedTests:XCTestCase{
         let count=await fixture.visits()
         XCTAssertEqual(count,1)
     }
+    func testAuthorizedRSSCommitRejectsWrongIssuerAndRevokedLease()async throws{
+        let src=try source(),folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=SQLiteSourceStore(file:folder.appendingPathComponent("db"))
+        _=try db.merge([src])
+        let repository=SourceRepository(store:db),issuer=SourceAuthorizationStore(),other=SourceAuthorizationStore()
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:src.url)!))
+        let lease=try issuer.grant(sourceKey:src.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let items=try parse(FeedPlan(source:src),"<rss><channel><item><guid>1</guid><title>原文</title><link>/one</link></item></channel></rss>")
+        try await repository.mergeAuthorizedFeed(expected:src,incoming:items,lease:lease,issuer:issuer)
+        do{try await repository.mergeAuthorizedFeed(expected:src,incoming:[],lease:lease,issuer:other);XCTFail("wrong issuer")}
+        catch NetworkError.authorizationDenied{}
+        try issuer.revoke(sourceKey:src.id)
+        do{try await repository.mergeAuthorizedFeed(expected:src,incoming:[],lease:lease,issuer:issuer);XCTFail("revoked merge")}
+        catch NetworkError.authorizationDenied{}
+        catch SourceAuthorizationError.denied{}
+        do{_=try await repository.saveAuthorizedFeedBody(expected:src,id:items[0].id,link:items[0].link,body:"不应保存",lease:lease,issuer:issuer);XCTFail("revoked body")}
+        catch NetworkError.authorizationDenied{}
+        catch SourceAuthorizationError.denied{}
+        XCTAssertEqual(try db.feedArticles(),items)
+        let fresh=try issuer.grant(sourceKey:src.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let updated=try await repository.saveAuthorizedFeedBody(expected:src,id:items[0].id,link:items[0].link,body:"正文",lease:fresh,issuer:issuer)
+        XCTAssertEqual(updated.displayBody,"正文")
+    }
     private func source(_ raw:String = #"{"sourceUrl":"https://example.test/feed.xml","sourceName":"订阅"}"#)throws->SourceDocument{try SourceCodec.decode(Data(raw.utf8))[0]}
     private func parse(_ plan:FeedPlan,_ text:String)throws->[FeedArticle]{
         try plan.parse(SourceResponse(data:Data(text.utf8),url:plan.request.url,status:200,contentType:"application/xml",charset:nil))

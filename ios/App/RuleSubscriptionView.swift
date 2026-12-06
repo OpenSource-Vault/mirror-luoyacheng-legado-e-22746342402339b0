@@ -101,8 +101,10 @@ import ContentCore
             do{
                 let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
                 let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
-                let lease=try grants.grant(sourceKey:"subscription:"+UUID().uuidString,origin:origin,expiresAt:Date().addingTimeInterval(120))
-                let response=try await client.performAuthorized(SourceRequest(url:url),authorization:lease)
+                let sourceID="subscription:"+UUID().uuidString
+                let lease=try grants.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(120))
+                let context=try AuthorizedRequestContext(sourceID:sourceID,origin:origin,lease:lease,issuer:grants,capability:.page)
+                let response=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:client)
                 guard origin.allows(response.url) else{throw NetworkError.invalidURL}
                 if kind==3{
                     guard response.data.count<=256*1024,let rawText=String(data:response.data,encoding:.utf8) else{throw CleanupError.limit}

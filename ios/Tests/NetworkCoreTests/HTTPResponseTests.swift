@@ -55,6 +55,25 @@ private final class CheckpointProbe:@unchecked Sendable{
     func check()->Bool{lock.lock();defer{lock.unlock()};count+=1;return count<=allowed}
 }
 final class HTTPResponseTests:XCTestCase {
+    func testTypedExecutorRejectsInvalidHostConfirmationAndRevocationBeforeTransport()async throws{
+        RetryFixture.reset()
+        let url=URL(string:"https://example.test/retry")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let store=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
+        let lease=try store.grant(sourceKey:"confirmed",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        let context=try AuthorizedRequestContext(sourceID:"confirmed",origin:origin,lease:lease,issuer:store,capability:.page)
+        let client=SourceHTTPClient(cookiesEnabled:false,protocolClasses:[RetryFixture.self])
+        let request=SourceRequest(url:url)
+        do{_=try await SourceRequestExecutor.execute(request,context:context,client:client,additionalCheck:{false});XCTFail("disabled host confirmation")}
+        catch NetworkError.authorizationDenied{}
+        let foreign=SourceRequest(url:URL(string:"https://other.test/retry")!)
+        do{_=try await SourceRequestExecutor.execute(foreign,context:context,client:client);XCTFail("foreign origin")}
+        catch NetworkError.authorizationDenied{}
+        XCTAssertEqual(RetryFixture.count(),0)
+        try store.revoke(sourceKey:"confirmed")
+        do{_=try await SourceRequestExecutor.execute(request,context:context,client:client);XCTFail("revoked lease")}
+        catch NetworkError.authorizationDenied{}
+        XCTAssertEqual(RetryFixture.count(),0)
+    }
     func testAuthorizedExecutorSharesReceivedBytesAcrossClients()async throws{
         let url=URL(string:"https://example.test/missing")!,origin=try XCTUnwrap(HTTPSOrigin(url))
         let store=SourceAuthorizationStore(maxReceivedBytes:10)

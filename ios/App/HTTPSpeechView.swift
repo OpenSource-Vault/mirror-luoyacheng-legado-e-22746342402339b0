@@ -69,7 +69,9 @@ import NetworkCore
                 let plan=try HTTPSpeechPlan(template:endpoint,method:method,textField:textField,speed:sendSpeed ? speed:nil)
                 let segments=try SpeechSegments.make(text,start:offset,maximum:400).prefix(12)
                 let grants=SourceAuthorizationStore(maxRequests:12,maxConcurrent:1)
-                let lease=try grants.grant(sourceKey:"speech:"+UUID().uuidString,origin:plan.origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:method != .get)
+                let sourceID="speech:"+UUID().uuidString
+                let lease=try grants.grant(sourceKey:sourceID,origin:plan.origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:method != .get)
+                let context=try AuthorizedRequestContext(sourceID:sourceID,origin:plan.origin,lease:lease,issuer:grants,capability:.page)
                 let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:2*1024*1024,loginOrigin:plan.origin)
                 try AVAudioSession.sharedInstance().setCategory(.playback,mode:.spokenAudio)
                 try AVAudioSession.sharedInstance().setActive(true)
@@ -77,7 +79,7 @@ import NetworkCore
                     try Task.checkCancellation()
                     if segment.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{nextOffset=segment.end;continue}
                     nextOffset=segment.offset;status="正在朗读位置 \(segment.offset)"
-                    let response=try await client.performAuthorized(plan.request(text:segment.text),authorization:lease)
+                    let response=try await SourceRequestExecutor.execute(plan.request(text:segment.text),context:context,client:client)
                     try Task.checkCancellation()
                     let audio=try AVAudioPlayer(data:plan.audio(response))
                     let completion=HTTPSpeechCompletion()

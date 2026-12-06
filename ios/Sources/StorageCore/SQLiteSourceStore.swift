@@ -3,6 +3,7 @@ import Foundation
 import CSQLite
 import SourceCore
 import SigmaCore
+import NetworkCore
 
 public struct StorageError: Error, LocalizedError {
     public let errorDescription: String?
@@ -1012,6 +1013,24 @@ public actor SourceRepository {
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
+    // Network-derived RSS state must be committed on this actor, under the
+    // same authorization-store lock used by revoke. Never await inside it.
+    public func mergeAuthorizedFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil,lease:SourceAuthorizationLease,issuer:SourceAuthorizationStore)throws{
+        try validateFeedLease(expected,lease:lease,issuer:issuer)
+        try lease.withAuthorizedCommit(capability:.page){
+            try store.mergeFeed(expected:expected,incoming:incoming,categoryID:categoryID)
+        }
+    }
+    public func saveAuthorizedFeedBody(expected:SourceDocument,id:String,link:String?,body:String,lease:SourceAuthorizationLease,issuer:SourceAuthorizationStore)throws->FeedArticle{
+        try validateFeedLease(expected,lease:lease,issuer:issuer)
+        return try lease.withAuthorizedCommit(capability:.page){
+            try store.saveFeedBody(expected:expected,id:id,link:link,body:body)
+        }
+    }
+    private func validateFeedLease(_ expected:SourceDocument,lease:SourceAuthorizationLease,issuer:SourceAuthorizationStore)throws{
+        guard expected.kind == .rss,expected.enabled,let url=URL(string:expected.url),let origin=HTTPSOrigin(url) else{throw NetworkError.authorizationDenied}
+        _=try AuthorizedRequestContext(sourceID:expected.id,origin:origin,lease:lease,issuer:issuer,capability:.page)
+    }
     public func mergeFeed(expected:SourceDocument,incoming:[FeedArticle],categoryID:String?=nil)throws{try store.mergeFeed(expected:expected,incoming:incoming,categoryID:categoryID)}
     public func saveFeedBody(expected:SourceDocument,id:String,link:String?,body:String)throws->FeedArticle{try store.saveFeedBody(expected:expected,id:id,link:link,body:body)}
     public func setFeedState(sourceID:String,id:String,read:Bool?,favorite:Bool?)throws{try store.setFeedState(sourceID:sourceID,id:id,read:read,favorite:favorite)}
