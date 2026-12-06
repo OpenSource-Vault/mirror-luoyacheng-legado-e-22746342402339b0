@@ -495,7 +495,10 @@ final class StageBTests:XCTestCase{
         var fields=original.fields
         fields["ruleToc"] = .object(["chapterList":.string("$.chapters[*]"),"chapterName":.string("$.name"),"chapterUrl":.string("$.url"),"nextTocUrl":.string("$.next"),"formatJs":.string("gInt++; index + ':' + gInt + ':' + title")])
         let src=SourceDocument(kind:.book,fields:fields)
-        let grant=try permission(src),hit=SearchHit(sourceID:src.id,sourceName:src.name,name:"书",author:"",bookURL:URL(string:"https://books.example.test/book")!,coverURL:nil,intro:"",kind:"",lastChapter:"",wordCount:"")
+        let grant=try permission(src)
+        let search=try SearchPlan(source:src,keyword:"书",permission:grant)
+        let response=SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:search.request.url,status:200,contentType:"application/json",charset:nil)
+        let hit=try XCTUnwrap(search.parse(response).first)
         XCTAssertThrowsError(try BookDetailPlan(source:src,hit:hit,permission:grant))
         let plan=try BookDetailPlan(source:src,hit:hit,permission:grant.grantingScript(true))
         let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"}],"next":"/toc2"}"#,"/toc2":#"{"chapters":[{"name":"一","url":"/1"},{"name":"二","url":"/2"}]}"#])
