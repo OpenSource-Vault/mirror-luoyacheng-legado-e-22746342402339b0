@@ -104,6 +104,7 @@ struct ReaderChrome {
     var imageBlur:Double=0
     var defaultCover:Data=Data()
     var darkHeader=false
+    var liquidGlass=true
 }
 private struct ReaderChromeKey:EnvironmentKey{static let defaultValue=ReaderChrome()}
 extension EnvironmentValues{
@@ -156,6 +157,45 @@ struct ReaderSettingsLabel:View{
             Text(title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary)
             if !subtitle.isEmpty{Text(subtitle).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,9)
+    }
+}
+
+/// Shared navigation/control surface. Never blur the reading text itself.
+private struct ReaderGlassSurface:ViewModifier{
+    let radius:CGFloat
+    let tint:Color
+    let preview:Bool
+    @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewBuilder func body(content:Content)->some View{
+        let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
+        if reduceTransparency{
+            content.background(Color(uiColor:.systemBackground),in:shape)
+        }else if preview{
+            content.background{shape.fill(.ultraThinMaterial).opacity(0.22)}
+        }else{
+            #if compiler(>=6.2)
+            if #available(iOS 26.0,*),chrome.liquidGlass{
+                content.glassEffect(.regular.tint(tint.opacity(0.24)),in:shape)
+            }else{
+                fallback(content,shape:shape)
+            }
+            #else
+            fallback(content,shape:shape)
+            #endif
+        }
+    }
+    private func fallback(_ content:Content,shape:RoundedRectangle)->some View{
+        content.background{
+            shape.fill(.regularMaterial)
+            shape.fill(tint.opacity(0.12))
+        }
+        .overlay{shape.strokeBorder(Color.primary.opacity(0.08),lineWidth:0.5).allowsHitTesting(false)}
+    }
+}
+extension View{
+    func readerGlass(radius:CGFloat=22,tint:Color = Color(uiColor:.systemBackground),preview:Bool=false)->some View{
+        modifier(ReaderGlassSurface(radius:radius,tint:tint,preview:preview))
     }
 }
 
@@ -448,12 +488,7 @@ struct ReaderOriginalPopup<Content:View>:View{
                 }
                 .frame(width:min(max(geo.size.width*0.64,220),min(geo.size.width-16,340)),
                        height:min(CGFloat(max(1,count))*48+12,max(48,geo.size.height-16)))
-                .background{
-                    RoundedRectangle(cornerRadius:24).fill(.regularMaterial)
-                    RoundedRectangle(cornerRadius:24).fill(Color.white.opacity(0.82))
-                }
-                .clipShape(RoundedRectangle(cornerRadius:24))
-                .overlay{RoundedRectangle(cornerRadius:24).strokeBorder(Color.black.opacity(0.08),lineWidth:0.5).allowsHitTesting(false)}
+                .readerGlass(radius:24,tint:.white)
                 .environment(\.colorScheme,.light)
                 .shadow(color:.black.opacity(0.16),radius:16,x:0,y:8)
                 .padding(.top,6).padding(.trailing,8)
@@ -488,8 +523,10 @@ struct ReaderPopupRow:View{
 
 private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content:Content)->some View{
-        content.toolbarBackground(chrome.header,for:.navigationBar)
+        let surface=chrome.liquidGlass && !reduceTransparency ? AnyShapeStyle(Material.regular) : AnyShapeStyle(chrome.header)
+        return content.toolbarBackground(surface,for:.navigationBar)
             .toolbarBackground(.visible,for:.navigationBar)
             .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .navigationBarTitleDisplayMode(.inline)
@@ -506,8 +543,7 @@ struct ReaderTabEntrance:ViewModifier{
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible=true
     func body(content:Content)->some View{
-        content.opacity(visible || reduceMotion ? 1:0.80)
-            .offset(x:visible || reduceMotion ? 0:5)
+        content.opacity(visible || reduceMotion ? 1:0.92)
             .onChange(of:active,initial:true){_,isActive in
                 if !isActive{visible=false}
                 else{withAnimation(reduceMotion ? nil:.easeOut(duration:0.20)){visible=true}}

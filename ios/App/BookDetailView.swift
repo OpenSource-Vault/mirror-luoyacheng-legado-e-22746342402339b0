@@ -84,8 +84,7 @@ import UniformTypeIdentifiers
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
-        .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+        .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){
             Button{detailMenu.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("更多")
         }}
@@ -101,7 +100,7 @@ import UniformTypeIdentifiers
                     Button("阅读"){
                         if let detail{if saved{openReading=true}else{save(detail,read:true)}}else{pendingAction=2;load(allowScript:true,allowPOST:allowPOST)}
                     }.frame(maxWidth:.infinity).disabled(work != nil)
-                }.frame(height:50).background(.regularMaterial)
+                }.frame(height:50).readerGlass(radius:26).padding(.horizontal,12).padding(.bottom,4)
             }
         }
         .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
@@ -170,7 +169,7 @@ import UniformTypeIdentifiers
                     if saved{if action==2{openReading=true}}
                     else{handedOff=true;work=nil;save(loaded,read:action==2)}
                 }
-            }catch is CancellationError{status="已取消"}catch{
+            }catch is CancellationError{pendingAction=0;status="已取消"}catch{
                 if Task.isCancelled{return}
                 pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"
                 if reuse,detail==nil{onInitialFailure?()}

@@ -1,2 +1,2 @@
-F
-RC.7 build 31: user authorized release; rerun complete tests and both architectures, verify IPA and evidence, publish distinct unsigned prerelease only on success.
+E
+P0-P5 shared glass chrome and flow follow-up: run tests, simulator and unsigned ARM64 build; no release.

@@ -64,6 +64,16 @@ import SigmaCore
                 Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
             }
             if !executedQuery.isEmpty{Section{
+                if !status.isEmpty{
+                    HStack{
+                        Text(status).font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength:4)
+                        if work==nil{
+                            Button("重试"){query=executedQuery;start()}.font(.caption).disabled(chosen.isEmpty)
+                            if outcomes.contains(where:{$0.error != nil}){Button("日志"){showLog=true}.font(.caption)}
+                        }
+                    }.buttonStyle(.borderless)
+                }
                 if groups.isEmpty{
                     Text(work==nil ? "暂无结果":"正在搜索…").foregroundStyle(.secondary)
                     if work==nil,!hits.isEmpty{Text("请调整精确搜索或筛选条件").font(.caption).foregroundStyle(.secondary)}
@@ -97,9 +107,7 @@ import SigmaCore
             }
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(chrome.header,for:.navigationBar)
-        .toolbarBackground(.visible,for:.navigationBar)
-        .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+        .readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).focused($searchFocused).onSubmit{if canStart{start()}else{scopeSheet=true}}.disabled(work != nil)}
             ToolbarItem(placement:.topBarTrailing){
@@ -236,7 +244,7 @@ import SigmaCore
                 status="搜索结束 · \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败"
                 if !Task.isCancelled{loadAvailableCovers()}
             }catch is CancellationError{status="搜索已取消，保留已完成结果"}
-            catch{status="搜索未完成"}
+            catch{status="搜索未完成："+error.localizedDescription}
         }
     }
 }

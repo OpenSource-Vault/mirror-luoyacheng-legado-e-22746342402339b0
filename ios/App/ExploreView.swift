@@ -162,6 +162,7 @@ import WebLoginCore
     @State private var pageFailed=false
     @State private var nextPageTask:Task<Void,Never>?
     @State private var initialPrompt=false
+    @State private var pageActive=false
     var body:some View {
         List{
             if settingsExpanded{requestSection}
@@ -182,9 +183,11 @@ import WebLoginCore
                 Button("访问设置"){settingsExpanded.toggle()}
             }label:{ReaderHeaderIcon(name:"ellipsis")}}
         }
-        .onAppear{if !initialPrompt{initialPrompt=true;load()}}
+        .readerThemedNavigation()
+        .onAppear{pageActive=true;if !initialPrompt{initialPrompt=true;load()}else{loadAvailableCovers()}}
+        .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
         .onChange(of:source){_,_ in nextPageTask?.cancel();work?.cancel();hits=[];loadedPage=nil;reachedEnd=true;pageFailed=true;covers.reset();message="书源已更新，请刷新"}
-        .onDisappear{nextPageTask?.cancel();work?.cancel();covers.cancel()}
+        .onDisappear{pageActive=false;nextPageTask?.cancel();work?.cancel();covers.cancel()}
     }
     private var resultSection:some View{
             Section{
@@ -236,6 +239,10 @@ import WebLoginCore
             guard work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
             page=loadedPage+1;load(continuing:true)
         }
+    }
+    private func loadAvailableCovers(){
+        guard pageActive,let activePermission else{return}
+        covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:activePermission])
     }
     private func load(continuing:Bool=false){
         guard work==nil else{return}

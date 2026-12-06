@@ -506,7 +506,7 @@ import LocalBookCore
                 menuControl("界面","textformat.size"){readerMenuVisible=false;interfaceSheet=true}
                 menuControl("设置","gearshape"){readerMenuVisible=false;settings=true}
             }
-        }.padding(14).background(.regularMaterial)
+        }.padding(14).readerGlass(radius:24).padding(.horizontal,8)
     }
     private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
         Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title2);Text(title).font(.caption)}.frame(maxWidth:.infinity)}.buttonStyle(.plain)
@@ -671,7 +671,7 @@ import LocalBookCore
             Button("摘录"){selectedExcerpt=inlineRange;selectedNote="";noteSelection=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>4096)
             Button("净化"){selectionReplacement="";selectedCleanup=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>1024)
             Button("取消"){inlineSelection=false}
-        }.font(.subheadline).padding(12).background(.regularMaterial)
+        }.font(.subheadline).padding(12).readerGlass(radius:18)
     }
     private func saveInlineAnnotation(){
         guard let selectedExcerpt,let rendered,let chapter,let digest,selectedExcerpt.location>=0,selectedExcerpt.location<=rendered.length,selectedExcerpt.length<=rendered.length-selectedExcerpt.location else{return}

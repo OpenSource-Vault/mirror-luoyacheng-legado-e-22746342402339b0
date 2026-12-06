@@ -30,6 +30,7 @@ struct ReaderLiveLayoutPanel:View{
     @Binding var preferences:ReadingPreferences
     @Binding var conversion:ChineseConversion
     let onClose:()->Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var section=0
     @State private var translucent=false
     @State private var adjusting=false
@@ -47,7 +48,7 @@ struct ReaderLiveLayoutPanel:View{
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform:onClose)
                 VStack(spacing:0){
                     HStack{
-                        if section != 0{Button{section=0}label:{Image(systemName:"chevron.left")}}
+                        if section != 0{Button{navigate(0)}label:{Image(systemName:"chevron.left")}}
                         Text(names[section]).font(.headline)
                         Spacer()
                         Button{translucent.toggle()}label:{Image(systemName:translucent ? "eye.fill":"eye")}
@@ -58,9 +59,8 @@ struct ReaderLiveLayoutPanel:View{
                     ScrollView{VStack(alignment:.leading,spacing:12){panelContent}.padding(14)}
                         .frame(maxHeight:min(geo.size.height*0.46,400))
                 }
-                .background{RoundedRectangle(cornerRadius:20).fill(.regularMaterial).opacity(translucent || adjusting ? 0.25:0.98)}
-                .background{RoundedRectangle(cornerRadius:20).fill(Color(uiColor:.systemBackground)).opacity(translucent || adjusting ? 0.08:0.8)}
-                .overlay{RoundedRectangle(cornerRadius:20).strokeBorder(Color.secondary.opacity(0.18),lineWidth:0.5).allowsHitTesting(false)}
+                .readerGlass(radius:22,preview:translucent || adjusting)
+                .animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:translucent || adjusting)
                 .shadow(color:.black.opacity(translucent ? 0:0.12),radius:10,y:3)
                 .padding(8)
             }
@@ -115,8 +115,8 @@ struct ReaderLiveLayoutPanel:View{
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8){
                 ForEach(Array(ReaderTheme.allCases.enumerated()),id:\.offset){index,theme in
                     Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
-                        VStack(spacing:4){Text(String(index+1)).font(.headline);Text(themeName(theme)).font(.caption2)}
-                            .frame(maxWidth:.infinity,minHeight:48)
+                        VStack(spacing:4){Text(String(index+1)).font(.subheadline.weight(.medium));Text(themeName(theme)).font(.caption2)}
+                            .frame(maxWidth:.infinity,minHeight:44)
                             .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
                             .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.theme==theme ? Color.primary:Color.clear,lineWidth:1.5)}
                     }.buttonStyle(.plain)
@@ -141,7 +141,10 @@ struct ReaderLiveLayoutPanel:View{
     private func themeName(_ theme:ReaderTheme)->String{
         switch theme{case .system:return "系统";case .paper:return "纯白";case .sepia:return "米黄";case .green:return "护眼";case .dark:return "夜间";case .custom:return "自定义"}
     }
+    private func navigate(_ index:Int){
+        withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){section=index}
+    }
     private func link(_ index:Int,_ symbol:String)->some View{
-        Button{section=index}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)
+        Button{navigate(index)}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)
     }
 }

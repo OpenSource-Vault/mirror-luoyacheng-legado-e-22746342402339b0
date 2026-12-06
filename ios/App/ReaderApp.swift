@@ -41,6 +41,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
     @AppStorage("reader.ccssne.ui.fontScale") private var uiFontScale=1.0
     @AppStorage("reader.ccssne.ui.navShadow") private var navShadow=12.0
+    @AppStorage("reader.ui.liquidGlass") private var liquidGlass=true
+    @AppStorage("reader.ui.floatingTabBar") private var floatingTabBar=true
     @AppStorage("reader.ccssne.ui.immersiveNavigation") private var immersiveNavigation=true
     @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
     @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
@@ -122,7 +124,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
         let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)
         let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
-        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark)
+        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:liquidGlass)
     }
     private var bottomColor:Color{
         guard immersiveNavigation,originalColors else{return Color(uiColor:.systemBackground)}
@@ -137,13 +139,13 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                         .foregroundStyle(item==section ? chrome.accent:Color.secondary)
                         .scaleEffect(item==section ? 1.06:1)
                         .animation(reduceMotion ? nil:.easeInOut(duration:0.20),value:section)
-                        .frame(maxWidth:.infinity).frame(height:50).contentShape(Rectangle())
+                        .frame(maxWidth:.infinity).frame(height:50)
+                        .background{
+                            if floatingTabBar && item==section{Capsule().fill(chrome.accent.opacity(0.12)).padding(.horizontal,6).padding(.vertical,5)}
+                        }.contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityAddTraits(item==section ? .isSelected:[])
             }
-        }.background{
-            if originalColors && (darkTheme ? nightTransparent:dayTransparent){Color.clear}
-            else{bottomColor.ignoresSafeArea(edges:.bottom)}
-        }
+        }.modifier(ReaderBottomBarSurface(floating:floatingTabBar,tint:bottomColor,transparent:originalColors && (darkTheme ? nightTransparent:dayTransparent)))
     }
     private var navigation:some View{
         TabView(selection:$section){
@@ -152,9 +154,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     destination(item)
                         .modifier(ReaderTabEntrance(active:item==section))
                         .safeAreaInset(edge:.bottom,spacing:0){originalBottomBar}
-                        .toolbarBackground(chrome.header,for:.navigationBar)
-                        .toolbarBackground(.visible,for:.navigationBar)
-                        .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+                        .readerThemedNavigation()
                 }.toolbar(.hidden,for:.tabBar)
                     .tabItem{Label(item.title,systemImage:"book")}.tag(item)
             }
@@ -283,5 +283,23 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         sources=result.records
         status="新增 \(result.inserted) 条，更新 \(result.replaced) 条，跳过 \(result.skipped) 条，文件内重复 \(result.duplicates) 条；当前共有 \(result.records.filter{$0.kind == .book}.count) 条书源、\(result.records.filter{$0.kind == .rss}.count) 条订阅源。未验证在线可用性。"
         Task{await DiagnosticsJournal.shared.record(.sourceImportOK)}
+    }
+}
+
+// Keep the original four navigation items and their independent stacks.
+private struct ReaderBottomBarSurface:ViewModifier{
+    let floating:Bool
+    let tint:Color
+    let transparent:Bool
+    @ViewBuilder func body(content:Content)->some View{
+        if floating{
+            content.padding(4).readerGlass(radius:32,tint:tint)
+                .padding(.horizontal,16).padding(.bottom,4)
+        }else{
+            content.background{
+                if transparent{Color.clear}
+                else{tint.ignoresSafeArea(edges:.bottom)}
+            }
+        }
     }
 }
