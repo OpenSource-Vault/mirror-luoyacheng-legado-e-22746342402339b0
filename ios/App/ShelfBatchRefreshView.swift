@@ -15,6 +15,7 @@ import BookSearchCore
     @State private var results:[String]=[]
     @State private var work:Task<Void,Never>?
     @State private var allowScript=false
+    @State private var allowPOST=false
     @State private var confirm=false
     @State private var status=""
     private var eligible:[LibraryRecord]{books.filter{book in
@@ -26,6 +27,7 @@ import BookSearchCore
                 Section("更新范围"){
                     Text("可更新 \(eligible.count) 本，本次最多 20 本，按顺序执行。仅匿名同源访问，失败不覆盖旧数据。")
                     Toggle("允许 JS 规则",isOn:$allowScript).disabled(work != nil)
+                    Toggle("允许所选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
                     if work != nil{Button("停止",role:.cancel){work?.cancel()}}
                     else{Button("更新目录"){confirm=true}.disabled(eligible.isEmpty || eligible.count>20)}
                     if eligible.count>20{Text("请在书架选择不超过20本后重试。").font(.caption)}
@@ -39,7 +41,7 @@ import BookSearchCore
     }
     private func start(){
         guard work==nil,!eligible.isEmpty,eligible.count<=20 else{return}
-        let selected=eligible,script=allowScript
+        let selected=eligible,script=allowScript,post=allowPOST
         results=[];status="更新中"
         work=Task{@MainActor in
             defer{work=nil}
@@ -49,8 +51,8 @@ import BookSearchCore
                 do{
                     guard let current=try await repository.libraryBook(id:book.id),let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==current.origin}),
                           let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.permission}
-                    let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-                    let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:script,authorization:lease))
+                    let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,purpose:.detail)
+                    let plan=try BookDetailPlan(source:source,book:current,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,authorization:lease))
                     let detail=try await plan.load(using:transport)
                     try Task.checkCancellation()
                     try await repository.refreshAuthorizedBook(expected:current,refreshed:detail.book,chapters:detail.chapters,source:source,lease:lease,issuer:transport.authorizationStore)

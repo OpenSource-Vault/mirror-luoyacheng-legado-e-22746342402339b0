@@ -57,6 +57,7 @@ import LocalBookCore
     @State private var bookAnimation:OriginalPageAnimation?
     @State private var autoPanel=false
     @State private var grantedNetwork=false
+    @State private var grantedPOST=false
     @State private var readerLease:SourceAuthorizationLease?
     @State private var grantedScript=false
     @State private var directory=false
@@ -339,7 +340,9 @@ import LocalBookCore
         .confirmationDialog("访问该可信书源的正文？",isPresented:$confirming,titleVisibility:.visible){
             Button("加载静态规则"){authorizeReading(allowScript:false)}
             Button("允许 JS 并加载"){authorizeReading(allowScript:true)}
-        }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
+            Button("允许 POST 并加载"){authorizeReading(allowScript:false,allowPOST:true)}
+            Button("允许 JS 和 POST 并加载"){authorizeReading(allowScript:true,allowPOST:true)}
+        }message:{Text("仅访问已授权同源且拒绝明确标记的受限章节。POST 仅在本次明确选择后允许，并适用于本次授权期间的正文和分页加载。独立 JS 源网络须另行开启，只使用匿名请求；不开放文件或 Cookie。")}
 
     }
     private func initializeReader<V:View>(_ view:V)->some View{
@@ -386,7 +389,7 @@ import LocalBookCore
         }
         .onChange(of:scheme){_,_ in rebuild()}
         .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
-        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false}
+        .onDisappear{autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false;grantedPOST=false}
     }
     private var directoryChapters:[ChapterRecord]{
         let filtered=chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}
@@ -470,14 +473,14 @@ import LocalBookCore
     private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
         Button(action:action){VStack(spacing:5){Image(systemName:symbol).font(.title2);Text(title).font(.caption)}.frame(maxWidth:.infinity)}.buttonStyle(.plain)
     }
-    private func authorizeReading(allowScript:Bool){
+    private func authorizeReading(allowScript:Bool,allowPOST:Bool=false){
         if chapter?.isLocalVolumeHeading==true{if work==nil{readCache()};return}
         guard work==nil,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
         preloadTask?.cancel()
         do{
-            readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:allowScript && allowScriptNetwork,allowLogin:allowLogin,purpose:.detail)
-            grantedNetwork=true;grantedScript=allowScript;loadNetwork(allowScript:allowScript)
-        }catch{readerLease=nil;grantedNetwork=false;message="书源授权失败"}
+            readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:allowScript && allowScriptNetwork,allowLogin:allowLogin,purpose:.detail)
+            grantedNetwork=true;grantedPOST=allowPOST;grantedScript=allowScript;loadNetwork(allowScript:allowScript)
+        }catch{readerLease=nil;grantedNetwork=false;grantedPOST=false;message="书源授权失败"}
     }
     private func plan(allowScript:Bool=false,allowLogin:Bool=false,online:Bool=false)throws->ChapterContentPlan{
         guard let chapter,let source,let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{throw SearchFailure.invalidResponse}
@@ -487,7 +490,7 @@ import LocalBookCore
             guard let lease,lease.sourceKey==source.id,lease.allows(SourceRequest(url:url),capability:allowLogin ? .login:.page),
                   !network || lease.isActive(capability:.script) else{throw SearchFailure.permission}
         }
-        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease),knownChapters:chapters)
+        return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:online ? grantedPOST:true,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease),knownChapters:chapters)
     }
     private func readCache(){
         work=Task{@MainActor in
@@ -510,7 +513,7 @@ import LocalBookCore
                 originalContent=cached ?? currentBook?.chapterEdits[chapter?.url ?? ""].map{ChapterContent(title:$0.title,text:$0.text)}
                 if cached==nil,currentBook?.chapterEdits[chapter?.url ?? ""]==nil,grantedNetwork,source != nil,!book.isLocalBook{
                     guard readerLease?.isActive(capability:allowLogin ? .login:.page)==true else{
-                        grantedNetwork=false;readerLease=nil;message="书源授权已失效，请重新确认";applyCleanup();return
+                        grantedNetwork=false;grantedPOST=false;readerLease=nil;message="书源授权已失效，请重新确认";applyCleanup();return
                     }
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin,online:true))
                     try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return

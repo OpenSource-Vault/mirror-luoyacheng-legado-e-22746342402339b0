@@ -97,22 +97,27 @@ import UniformTypeIdentifiers
         }
         .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
-        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许 JS 并加载"){load(allowScript:true)}}
+        .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){
+            Button("加载静态规则"){load()}
+            Button("允许 JS 并加载"){load(allowScript:true)}
+            Button("允许 POST 并加载"){load(allowPOST:true)}
+            Button("允许 JS 和 POST 并加载"){load(allowScript:true,allowPOST:true)}
+        }
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel()}
     }
-    private func permission(allowScript:Bool=false,allowLogin:Bool=false)throws->SearchPermission {
+    private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
         let network=allowScript && allowScriptNetwork
-        let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network,allowLogin:allowLogin)
-        return SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
+        let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:network,allowLogin:allowLogin)
+        return SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
     }
-    private func load(allowScript:Bool=false){
+    private func load(allowScript:Bool=false,allowPOST:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
             do {
-                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript,allowLogin:allowLogin))
+                let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST))
                 let loaded=try await plan.load(using:transport)
                 detail=loaded;cover=nil;switchIndex=nil
                 if let old=switchFrom {
@@ -535,6 +540,8 @@ import UniformTypeIdentifiers
             .confirmationDialog("重新访问此书源并更新目录？",isPresented:$refreshConfirm,titleVisibility:.visible){
                 Button("静态规则更新"){refreshTOC(allowScript:false)}
                 Button("允许 JS 更新"){refreshTOC(allowScript:true)}
+                Button("允许 POST 更新"){refreshTOC(allowScript:false,allowPOST:true)}
+                Button("允许 JS 和 POST 更新"){refreshTOC(allowScript:true,allowPOST:true)}
             }message:{Text("仅同源匿名访问；更新前不会删除旧目录，已保存的未变章节将保留。正在进行的旧下载任务需重新选择。")}
             .onDisappear{refreshing?.cancel()}
     }
@@ -605,15 +612,15 @@ import UniformTypeIdentifiers
     private func textDestination(_ source:SourceDocument?,index:Int,resume:Bool=false)->some View{
         OriginalReaderSession(book:latestBook ?? book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume)
     }
-    private func refreshTOC(allowScript:Bool){
+    private func refreshTOC(allowScript:Bool,allowPOST:Bool=false){
         guard refreshing==nil,let baseline=latestBook,let source=activeSource,
               let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
         refreshStatus="更新中"
         refreshing=Task{@MainActor in
             defer{refreshing=nil}
             do{
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-                let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowScript:allowScript,authorization:lease))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                let plan=try BookDetailPlan(source:source,book:baseline,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,authorization:lease))
                 let result=try await plan.load(using:transport)
                 try Task.checkCancellation()
                 try await repository.refreshAuthorizedBook(expected:baseline,refreshed:result.book,chapters:result.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
