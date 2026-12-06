@@ -45,6 +45,30 @@ final class BookShelfTests:XCTestCase {
         XCTAssertEqual(try store.book(id:"b")?.fields["order"],.integer(0))
         XCTAssertThrowsError(try store.reorderShelf(expected:[a,b],orderedIDs:["a","a"]))
     }
+    func testOriginalAndroidGroupMaskAndMerge()throws{
+        let groups=Data(#"[{"groupId":-1,"groupName":"全部"},{"groupId":2,"groupName":"B","order":2,"show":false},{"groupId":1,"groupName":"A","order":1,"bookSort":4},{"groupId":-9223372036854775808,"groupName":"高位","order":3}]"#.utf8)
+        let books=Data(#"[{"bookUrl":"one","group":3},{"bookUrl":"two","group":-9223372036854775807},{"bookUrl":"missing","group":4}]"#.utf8)
+        let plan=try OriginalShelfGroupImportPlan.decode(groupData:groups,bookData:books)
+        XCTAssertEqual(plan.groups.map(\.name),["A","B","高位"])
+        XCTAssertEqual(plan.groups.first?.sort,.combined)
+        XCTAssertEqual(plan.memberships["one"],["A","B"])
+        XCTAssertEqual(plan.memberships["two"],["A","高位"])
+        XCTAssertEqual(plan.unknownMaskBooks,1)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let original=LibraryRecord(fields:["bookUrl":.string("one"),"name":.string("本地已有"),"durChapterPos":.integer(8)])
+        try store.saveBook(original);try store.moveShelf(ids:["one"],group:"现有")
+        let baseline=try XCTUnwrap(store.book(id:"one"))
+        XCTAssertEqual(try store.mergeOriginalShelfGroups(plan,expected:[baseline]),1)
+        let merged=try XCTUnwrap(store.book(id:"one"))
+        XCTAssertEqual(Set(merged.shelfGroups),Set(["现有","A","B"]))
+        XCTAssertEqual(merged.characterOffset,8)
+        XCTAssertNil(try store.book(id:"missing"))
+        XCTAssertThrowsError(try store.mergeOriginalShelfGroups(plan,expected:[baseline]))
+        let invalid=Data(#"[{"groupId":3,"groupName":"非法"}]"#.utf8)
+        XCTAssertThrowsError(try OriginalShelfGroupImportPlan.decode(groupData:invalid,bookData:books))
+    }
     func testBatchGroupMoveRollsBackAndPreservesFields()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

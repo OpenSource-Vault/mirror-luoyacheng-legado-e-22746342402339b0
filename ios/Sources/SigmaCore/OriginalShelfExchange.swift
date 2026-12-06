@@ -93,3 +93,68 @@ public enum OriginalShelfReadStatus{
         return total-index-1
     }
 }
+
+
+/// A bounded bridge for the original Android bookGroup.json and bookshelf.json.
+/// It maps signed 64-bit membership masks, not URL-based book search or restore.
+public struct OriginalShelfGroupDefinition:Sendable,Equatable{
+    public let name:String
+    public let id:Int64
+    public let order:Int
+    public let show:Bool
+    public let refresh:Bool
+    public let onlyRead:Bool
+    public let sort:OriginalShelfSort?
+}
+public struct OriginalShelfGroupImportPlan:Sendable{
+    private struct RawGroup:Decodable{
+        let groupId:Int64
+        let groupName:String
+        let order:Int?
+        let show:Bool?
+        let enableRefresh:Bool?
+        let onlyUpdateRead:Bool?
+        let bookSort:Int?
+    }
+    private struct RawBook:Decodable{
+        let bookUrl:String
+        let group:Int64?
+    }
+    public let groups:[OriginalShelfGroupDefinition]
+    public let memberships:[String:[String]]
+    public let unknownMaskBooks:Int
+    public static func decode(groupData:Data,bookData:Data)throws->Self{
+        guard groupData.count<=2*1024*1024,bookData.count<=16*1024*1024 else{throw CocoaError(.fileReadTooLarge)}
+        let decoder=JSONDecoder()
+        let raw=try decoder.decode([RawGroup].self,from:groupData)
+        let books=try decoder.decode([RawBook].self,from:bookData)
+        guard raw.count<=128,books.count<=4096 else{throw CocoaError(.fileReadTooLarge)}
+        var known:UInt64=0
+        var names=Set<String>()
+        var groups:[OriginalShelfGroupDefinition]=[]
+        for entry in raw{
+            // Negative built-in IDs (-1, -2, …) are filters, not memberships.
+            // Int64.min is the one explicit signed high-bit custom ID.
+            guard entry.groupId>0 || entry.groupId==Int64.min else{continue}
+            let bit=UInt64(bitPattern:entry.groupId)
+            let name=entry.groupName.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard bit.nonzeroBitCount==1,known & bit==0,!name.isEmpty,
+                  name.utf8.count<=256,!name.contains(","),!name.contains("，"),
+                  names.insert(name).inserted else{throw CocoaError(.fileReadCorruptFile)}
+            known |= bit
+            groups.append(OriginalShelfGroupDefinition(name:name,id:entry.groupId,order:entry.order ?? 0,
+                show:entry.show ?? true,refresh:entry.enableRefresh ?? true,onlyRead:entry.onlyUpdateRead ?? false,
+                sort:OriginalShelfSort(androidCode:entry.bookSort ?? -1)))
+        }
+        groups.sort{a,b in a.order==b.order ? UInt64(bitPattern:a.id)<UInt64(bitPattern:b.id):a.order<b.order}
+        var memberships:[String:[String]]=[:]
+        var unknown=0
+        for book in books{
+            guard !book.bookUrl.isEmpty,book.bookUrl.utf8.count<=8192,memberships[book.bookUrl]==nil else{throw CocoaError(.fileReadCorruptFile)}
+            let mask=UInt64(bitPattern:book.group ?? 0)
+            if mask & ~known != 0{unknown+=1}
+            memberships[book.bookUrl]=groups.filter{mask & UInt64(bitPattern:$0.id) != 0}.map(\.name)
+        }
+        return Self(groups:groups,memberships:memberships,unknownMaskBooks:unknown)
+    }
+}

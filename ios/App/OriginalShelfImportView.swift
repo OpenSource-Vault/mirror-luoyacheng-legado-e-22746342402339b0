@@ -119,3 +119,98 @@ private actor ShelfHitCollector{
         }
     }
 }
+
+
+/// Select two extracted original backup files locally. Never upload the
+/// library, execute source rules, or replace unmatched iOS records.
+@MainActor struct AndroidShelfGroupImportView:View{
+    let repository:SourceRepository
+    let onApplied:([OriginalShelfGroupDefinition])->Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var groupBytes:Data?
+    @State private var bookBytes:Data?
+    @State private var selectingGroups=false
+    @State private var picking=false
+    @State private var plan:OriginalShelfGroupImportPlan?
+    @State private var expected:[LibraryRecord]=[]
+    @State private var busy=false
+    @State private var confirm=false
+    @State private var status=""
+    var body:some View{
+        NavigationStack{
+            List{
+                Section("原版备份文件"){
+                    Button(groupBytes==nil ? "选择 bookGroup.json":"重新选择 bookGroup.json"){selectingGroups=true;picking=true}.disabled(busy)
+                    Button(bookBytes==nil ? "选择 bookshelf.json":"重新选择 bookshelf.json"){selectingGroups=false;picking=true}.disabled(busy)
+                    Text("先从 Android 备份中解压这两个 JSON 文件。仅导入分组名称和已在 iOS 书架中的书籍归属，不恢复整份数据库。").font(.caption).foregroundStyle(.secondary)
+                    Button("预览分组"){preview()}.disabled(groupBytes==nil || bookBytes==nil || busy)
+                }
+                if let plan{
+                    Section("导入预览"){
+                        LabeledContent("自定义分组",value:String(plan.groups.count))
+                        LabeledContent("已匹配书籍",value:String(expected.filter{plan.memberships[$0.id] != nil}.count))
+                        LabeledContent("可合并归属",value:String(expected.filter{!(plan.memberships[$0.id] ?? []).isEmpty}.count))
+                        LabeledContent("未识别分组位的书籍",value:String(plan.unknownMaskBooks))
+                        ForEach(plan.groups,id:\.id){group in Text(group.name)}
+                        Button("合并分组"){confirm=true}.disabled(busy || plan.groups.isEmpty)
+                    }
+                }
+                if busy{ProgressView()}
+                if !status.isEmpty{Text(status).font(.caption)}
+            }.navigationTitle("导入原版分组").navigationBarTitleDisplayMode(.inline)
+            .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
+            .fileImporter(isPresented:$picking,allowedContentTypes:[.json,.plainText]){result in
+                do{
+                    let bytes=try readFile(result.get(),limit:selectingGroups ? 2*1024*1024:16*1024*1024)
+                    if selectingGroups{groupBytes=bytes}else{bookBytes=bytes}
+                    plan=nil;expected=[];status="文件已读取，请预览"
+                }catch{status="读取失败："+error.localizedDescription}
+            }
+            .confirmationDialog("合并这些分组？",isPresented:$confirm,titleVisibility:.visible){
+                Button("确认合并"){apply()}
+            }message:{Text("仅按完全相同的书籍 URL 合并现有归属，保留当前分组、阅读进度、书籍内容及书源。未匹配书籍不会新增。")}
+            .interactiveDismissDisabled(busy)
+        }
+    }
+    private func readFile(_ url:URL,limit:Int)throws->Data{
+        let access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}}
+        var coordinationError:NSError?
+        var result:Result<Data,Error>?
+        NSFileCoordinator().coordinate(readingItemAt:url,options:[],error:&coordinationError){file in
+            result=Result{
+                let handle=try FileHandle(forReadingFrom:file);defer{try? handle.close()}
+                let bytes=try handle.read(upToCount:limit+1) ?? Data()
+                guard bytes.count<=limit else{throw CocoaError(.fileReadTooLarge)}
+                return bytes
+            }
+        }
+        if let coordinationError{throw coordinationError}
+        guard let result else{throw CocoaError(.fileReadUnknown)}
+        return try result.get()
+    }
+    private func preview(){
+        guard !busy,let groupBytes,let bookBytes else{return}
+        busy=true;plan=nil;expected=[];status=""
+        Task{@MainActor in
+            defer{busy=false}
+            do{
+                let decoded=try OriginalShelfGroupImportPlan.decode(groupData:groupBytes,bookData:bookBytes)
+                expected=try await repository.libraryBooks();plan=decoded
+                status="预览完成；不会联网"
+            }catch{status="文件格式、分组 ID 或书籍标识无效："+error.localizedDescription}
+        }
+    }
+    private func apply(){
+        guard !busy,let plan else{return}
+        let baseline=expected;busy=true
+        Task{@MainActor in
+            defer{busy=false}
+            do{
+                let count=try await repository.mergeOriginalShelfGroups(plan,expected:baseline)
+                let saved=onApplied(plan.groups)
+                status=saved ? "已合并 \(count) 本书的归属及分组设置":"已合并 \(count) 本书的归属；分组显示设置未保存（超过配置限制）"
+                self.plan=nil;expected=[]
+            }catch{status="书架已变化或分组超过限制；未完成合并，请重新预览。"}
+        }
+    }
+}

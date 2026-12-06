@@ -191,6 +191,7 @@ import UniformTypeIdentifiers
     @State private var orderError=""
     @State private var localChoice=false
     @State private var groupSheet=false
+    @State private var androidGroupImport=false
     @State private var shelfImport=false
     @State private var shelfExport=false
     @State private var shelfFile=SourceJSONFile()
@@ -260,6 +261,9 @@ import UniformTypeIdentifiers
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
             .sheet(isPresented:$groupSheet){groupManager}
+            .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
+                AndroidShelfGroupImportView(repository:repository,onApplied:applyImportedGroupSettings)
+            }
             .sheet(isPresented:$ordering){manualOrderSheet}
             .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
             .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
@@ -505,6 +509,21 @@ import UniformTypeIdentifiers
         var options=groupSettings;options[key]=draft
         guard let data=try? JSONEncoder().encode(options),data.count<=8*1024*1024 else{groupError="分组封面总大小超过限制，请清除其他封面";return false};groupOptionsData=data;return true
     }
+    private func applyImportedGroupSettings(_ imported:[OriginalShelfGroupDefinition])->Bool{
+        var names=groupNames,hidden=hiddenGroups,options=groupSettings
+        var known=Set(names)
+        for item in imported where known.insert(item.name).inserted{
+            names.append(item.name)
+            let key=groupKey(item.name)
+            if !item.show{hidden.insert(key)}
+            options[key]=ShelfGroupSettings(sortCode:item.sort?.rawValue ?? "inherit",refresh:item.refresh,onlyRead:item.onlyRead)
+        }
+        guard let groupBytes=try? JSONEncoder().encode(names),
+              let hiddenBytes=try? JSONEncoder().encode(hidden.sorted()),
+              let optionBytes=try? JSONEncoder().encode(options),optionBytes.count<=8*1024*1024 else{return false}
+        groupData=groupBytes;hiddenGroupData=hiddenBytes;groupOptionsData=optionBytes
+        return true
+    }
     private func saveGroups(_ names:[String]){if let bytes=try? JSONEncoder().encode(names){groupData=bytes}}
     private func renameGroup(_ old:String?,to raw:String?,replacement:ShelfGroupSettings?=nil,onSuccess:@escaping @MainActor ()->Void = {}){
         guard !groupMutation else{return}
@@ -588,6 +607,7 @@ import UniformTypeIdentifiers
             Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
             NavigationLink("缓存/导出"){jobList}
             Button("分组管理"){groupSheet=true}
+            Button("导入原版分组"){androidGroupImport=true}
             Button("书架布局"){layoutSheet=true}
             Button("手动调整书籍顺序"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
             Button("导出书架"){do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}

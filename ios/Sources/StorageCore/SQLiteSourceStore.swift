@@ -733,6 +733,27 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    /// Merge Android group memberships for exact existing book URLs.
+    /// All matching records are updated atomically; missing books are not imported.
+    public func mergeOriginalShelfGroups(_ plan:OriginalShelfGroupImportPlan,expected:[LibraryRecord])throws->Int{
+        guard expected.count<=4096,Set(expected.map(\.id)).count==expected.count else{throw StorageError("Invalid shelf snapshot")}
+        let selected=expected.filter{!(plan.memberships[$0.id] ?? []).isEmpty}
+        return try withDatabase{db in try transaction(db){
+            for old in selected{
+                let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                    try bindText(db,stmt,1,old.id);return try readRecords(db,stmt,as:LibraryRecord.self).first
+                }
+                guard let current,current.shelfGroups==old.shelfGroups else{throw ReadingStateError.conflict}
+                let groups=try ShelfQuery.validatedGroups(plan.memberships[old.id] ?? [])
+                let updated=try ShelfQuery.updatingGroups(current,groups:groups,change:.add)
+                try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                    try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,old.id)
+                    guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+                }
+            }
+            return selected.count
+        }}
+    }
     /// Update only global order, checking the snapshot inside the transaction.
     public func reorderShelf(expected:[LibraryRecord],orderedIDs:[String])throws{
         guard !orderedIDs.isEmpty,orderedIDs.count<=4096,
@@ -1157,6 +1178,7 @@ public actor SourceRepository {
     public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{try store.saveOffline(value,chapter:chapter,job:job)}
     public func clearOffline(bookID:String,removeContent:Bool)throws{try store.clearOffline(bookID:bookID,removeContent:removeContent)}
     public func editShelf(bookID:String,title:String,author:String,group:String)throws{try store.editShelf(bookID:bookID,title:title,author:author,group:group)}
+    public func mergeOriginalShelfGroups(_ plan:OriginalShelfGroupImportPlan,expected:[LibraryRecord])throws->Int{try store.mergeOriginalShelfGroups(plan,expected:expected)}
     public func reorderShelf(expected:[LibraryRecord],orderedIDs:[String])throws{try store.reorderShelf(expected:expected,orderedIDs:orderedIDs)}
     public func setShelfCanUpdate(ids:Set<String>,enabled:Bool)throws{try store.setShelfCanUpdate(ids:ids,enabled:enabled)}
     public func renameShelfGroup(_ old:String,to new:String?)throws{try store.renameShelfGroup(old,to:new)}
