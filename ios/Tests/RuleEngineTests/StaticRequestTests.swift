@@ -21,6 +21,10 @@ final class StaticRequestTests: XCTestCase {
         let request = try StaticRequestRule.compile(rule,key:"a &中",page:2)
         XCTAssertEqual(String(data:try XCTUnwrap(request.body),encoding:.utf8),"q=a+%26%E4%B8%AD&page=2")
     }
+    func testUTF8LiteralFormAndEscapedKey()throws{
+        let request=try StaticRequestRule.compile(#"https://example.test/,{method:POST,body:'literal=中文 A&q={{key}}&old=%2F'}"#,key:"a+b%",page:1)
+        XCTAssertEqual(request.body,Data("literal=%E4%B8%AD+A&q=a%2Bb%25&old=%2F".utf8))
+    }
     func testLegacyGBKKeywordAndForm()throws{
         let query=try StaticRequestRule.compile(#"https://example.test/?q={{key}},{"charset":"gbk"}"#,key:"中文",page:1)
         XCTAssertEqual(query.url.absoluteString,"https://example.test/?q=%D6%D0%CE%C4")

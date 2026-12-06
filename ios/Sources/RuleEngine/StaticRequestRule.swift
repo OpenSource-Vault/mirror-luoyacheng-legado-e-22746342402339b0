@@ -101,11 +101,11 @@ public enum StaticRequestRule {
     // Keep existing ASCII separators and already escaped bytes. Encode
     // non-ASCII literal query/form text with the selected legacy charset.
     private static func encodeLegacyLiteral(_ raw:String,charset:String,spaceAsPlus:Bool)throws->String{
-        if ["utf-8","utf8"].contains(charset.lowercased()){return raw}
         var result=""
         for scalar in raw.unicodeScalars{
             if scalar.isASCII{
-                result += scalar.value==32 ? (spaceAsPlus ? "+":"%20"):String(scalar)
+                if scalar.value==32{result += spaceAsPlus ? "+":"%20"}
+                else{result += String(scalar)}
             }else{
                 result += try JavaUtilities.bytes(String(scalar),charset:charset).map{String(format:"%%%02X",$0)}.joined()
             }

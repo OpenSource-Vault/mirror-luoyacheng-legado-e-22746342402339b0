@@ -18,6 +18,7 @@ public final class ScriptDOMArena:@unchecked Sendable{
     private var inputBytes=0
     private var lastHTML:String?
     private var lastRoot:Entry?
+    private var lastResponseBase:URL?
     public init(){}
     public static func token(_ value:JSONValue)->String?{
         guard case .object(let fields)=value,fields.count==1 else{return nil}
@@ -48,9 +49,9 @@ public final class ScriptDOMArena:@unchecked Sendable{
         }
     }
     private func scopedRoot(_ html:String,baseURL:URL?)throws->Entry{
-        if lastHTML==html,let root=lastRoot,root.baseURL==baseURL{return root}
+        if lastHTML==html,let root=lastRoot,lastResponseBase==baseURL{return root}
         let value=try create(html,baseURL:baseURL)
-        lastHTML=html;lastRoot=value
+        lastHTML=html;lastRoot=value;lastResponseBase=baseURL
         return value
     }
     private func step()throws{
@@ -73,7 +74,14 @@ public final class ScriptDOMArena:@unchecked Sendable{
         let document=try Kanna.HTML(html:html.isEmpty ? "<html><head></head><body></body></html>":html,encoding:.utf8,
             option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
         inputBytes+=html.utf8.count;documents+=1
-        return Entry(document:document,node:nil,baseURL:baseURL)
+        var effectiveBase=baseURL
+        // HTML base affects URL resolution, not the network authorization origin.
+        for node in document.xpath("//base[@href]"){
+            guard let raw=node["href"],!raw.isEmpty,let url=URL(string:raw,relativeTo:baseURL)?.absoluteURL,
+                  ["http","https"].contains(url.scheme?.lowercased() ?? ""),url.host != nil,url.user==nil,url.password==nil else{continue}
+            effectiveBase=url;break
+        }
+        return Entry(document:document,node:nil,baseURL:effectiveBase)
     }
     private func child(_ parent:Entry,_ node:any Kanna.XMLElement)->Entry{
         Entry(document:parent.document,node:node,baseURL:parent.baseURL)
@@ -123,7 +131,7 @@ public final class ScriptDOMArena:@unchecked Sendable{
                 let tag=node.tagName?.lowercased() ?? ""
                 if tag=="text" || tag=="cdata"{
                     let segment=node.text ?? ""
-                    if !segment.isEmpty{if !result.isEmpty{result+=" "};result+=segment}
+                    if !segment.isEmpty{result+=segment}
                 }else if tag=="br"{result+=" "}
             }
         }else if let node=value.node{try visit(node,depth:0)}
@@ -296,7 +304,7 @@ public final class ScriptDOMArena:@unchecked Sendable{
             var seen=Set<String>()
             values=values.compactMap{raw in
                 let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
-                guard !text.isEmpty,let url=URL(string:text,relativeTo:baseURL ?? value.baseURL)?.absoluteURL,
+                guard !text.isEmpty,let url=URL(string:text,relativeTo:value.baseURL ?? baseURL)?.absoluteURL,
                       ["http","https"].contains(url.scheme?.lowercased() ?? ""),url.host != nil,url.user==nil,url.password==nil,seen.insert(url.absoluteString).inserted else{return nil}
                 return url.absoluteString
             }

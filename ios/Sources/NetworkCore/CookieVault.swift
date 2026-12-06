@@ -17,7 +17,11 @@ public enum CookieSnapshot {
     public static func encode(_ cookies: [HTTPCookie], now: Date = Date()) throws -> Data {
         let records = cookies.filter { !$0.isSessionOnly && ($0.expiresDate ?? .distantPast) > now }.compactMap { cookie -> [String: Any]? in
             guard let properties = cookie.properties else { return nil }
-            return Dictionary(uniqueKeysWithValues: properties.map { ($0.key.rawValue, $0.value) })
+            var record=Dictionary(uniqueKeysWithValues: properties.map { ($0.key.rawValue, $0.value) })
+            // Foundation may represent Secure as Bool/NSNumber on one platform
+            // and a string on another. Persist the canonical cookie property.
+            if cookie.isSecure{record[HTTPCookiePropertyKey.secure.rawValue]="TRUE"}
+            return record
         }
         return try PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0)
     }

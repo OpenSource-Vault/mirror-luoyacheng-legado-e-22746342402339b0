@@ -91,8 +91,7 @@ import NetworkCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:1024*1024,loginOrigin:origin)
-                let response=try await client.perform(SourceRequest(url:url))
+                let response=try await ExplicitDownload.perform(SourceRequest(url:url),maxBytes:1024*1024)
                 try Task.checkCancellation()
                 try importData(response.data)
             }catch is CancellationError{}catch{self.error=error.localizedDescription}
@@ -120,6 +119,7 @@ import NetworkCore
     @State private var current:String?
     @State private var result=""
     @State private var loading=false
+    @State private var pendingPOST:String?
     @Environment(\.dismiss) private var dismiss
     private var rules:[OriginalDictionaryRule]{OriginalDictionaryRule.load(data).filter(\.enabled)}
     var body:some View{
@@ -136,16 +136,23 @@ import NetworkCore
                 .task{if current==nil{current=rules.first?.id}}
                 .task(id:current){await lookup()}
         }.presentationDetents([.medium,.large])
+            .confirmationDialog("允许向该字典提交查询词？",isPresented:Binding(get:{pendingPOST != nil},set:{if !$0{pendingPOST=nil}}),titleVisibility:.visible){
+                Button("允许 POST"){
+                    let selected=pendingPOST;pendingPOST=nil
+                    Task{@MainActor in guard selected==current else{return};await lookup(allowPOST:true)}
+                }
+            }
     }
     private func tab(_ rule:OriginalDictionaryRule)->some View{
         Button{current=rule.id}label:{VStack(spacing:8){Text(rule.name).font(.subheadline).lineLimit(1);Rectangle().fill(current==rule.id ? Color.accentColor:.clear).frame(height:2)}.padding(.horizontal,6).padding(.top,12)}.buttonStyle(.plain)
     }
-    private func lookup()async{
+    private func lookup(allowPOST:Bool=false)async{
         guard let current,let rule=rules.first(where:{$0.id==current}) else{return}
         result="";loading=true
         defer{if self.current==current{loading=false}}
         do{
-            let value=try await rule.lookup(word:word)
+            if try rule.request(word:word).method == .post,!allowPOST{pendingPOST=current;return}
+            let value=try await rule.lookup(word:word,allowPOST:allowPOST)
             try Task.checkCancellation()
             guard self.current==current else{return}
             result=value.isEmpty ? "没有查询结果":value

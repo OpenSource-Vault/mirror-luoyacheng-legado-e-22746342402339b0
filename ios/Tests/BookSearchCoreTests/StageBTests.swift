@@ -427,6 +427,15 @@ final class StageBTests:XCTestCase{
         let plan=try await SearchPlan.prepare(source:trusted,keyword:"x",page:2,permission:trustedGrant)
         XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/toc?p=3&v=ok")
     }
+    func testNestedStaticPOSTAddressReplay()throws{
+        let src=try source(),base=try permission(src),url=URL(string:"https://books.example.test/toc")!
+        let grant=SearchPermission(sourceID:src.id,origin:base.origin,allowPOST:true)
+        let raw=#"/toc,{"method":"POST","body":{"filter":{"page":2}}}"#
+        let address=try RuleRequestAddress.resolve(raw,base:url,source:src,permission:grant)
+        let request=try RuleRequestAddress.request(url:address.url,rule:address.rule,source:src,permission:grant)
+        XCTAssertEqual(request.method,.post)
+        XCTAssertEqual(request.body,Data(#"{"filter":{"page":2}}"#.utf8))
+    }
     func testTOCPageContextReachesNextLink()async throws{
         let src=try source()
         var fields=src.fields

@@ -16,7 +16,7 @@ public struct RuleRequestAddress:Sendable{
     public static func resolve(_ raw:String,base:URL,source:SourceDocument,permission:SearchPermission)throws->RuleRequestAddress{
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty,value.utf8.count<=8192,!value.contains("\0") else{throw SearchFailure.invalidResponse}
-        guard !value.contains("{{"),!value.contains("}}"),!value.lowercased().contains("<js>"),!value.lowercased().contains("@js:") else{throw SearchFailure.unsupported}
+        guard !value.contains("{{"),!value.lowercased().contains("<js>"),!value.lowercased().contains("@js:") else{throw SearchFailure.unsupported}
         if let marker=value.range(of:#",\s*\{"#,options:.regularExpression){
             // These are already extracted links, not search templates. Do not
             // replay unresolved expressions with a different key/page context.
@@ -28,7 +28,7 @@ public struct RuleRequestAddress:Sendable{
             let suffix=String(decoding:try encoder.encode(options),as:UTF8.self)
             return RuleRequestAddress(url:request.url,rule:request.url.absoluteString+","+suffix)
         }
-        guard let url=URL(string:value,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
+        guard !value.contains("}}"),let url=URL(string:value,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
         return RuleRequestAddress(url:url,rule:nil)
     }
     /// Extracted links are data even when a trusted source script produced

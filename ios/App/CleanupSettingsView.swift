@@ -173,7 +173,7 @@ import UniformTypeIdentifiers
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:256*1024,loginOrigin:origin).perform(SourceRequest(url:url))
+                let response=try await ExplicitDownload.perform(SourceRequest(url:url),maxBytes:256*1024)
                 try Task.checkCancellation();try prepare(response.text())
             }catch is CancellationError{}catch{self.error=error.localizedDescription}
         }

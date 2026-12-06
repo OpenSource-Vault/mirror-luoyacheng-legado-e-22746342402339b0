@@ -31,7 +31,14 @@ final class ScriptIntegrationTests:XCTestCase {
         let node=try XCTUnwrap(arena.selectRule("@CSS:p",in:.string(html))?.first)
         let context=SourceScriptContext(result:.string(html),src:node,preserveDOM:true)
         let value=try await session.evaluate("var doc=Jsoup.parse(result);var p=doc.selectFirst('p');[doc.selectFirst('div').ownText(),java.getString('@CSS:p@data-text',p),java.getString('@CSS:p@data-text',false),java.getString(null,p)]",context:context,domArena:arena)
-        XCTAssertEqual(value,.array([.string("甲 乙"),.string("<"),.string("&lt;"),.string("")]))
+        XCTAssertEqual(value,.array([.string("甲乙"),.string("<"),.string("&lt;"),.string("")]))
+    }
+    func testJsoupDocumentBaseAndOwnText()async throws{
+        let session=SourceScriptSession(sourceID:"dom")
+        let html="<html><head><base href='/nested/'></head><body><div>A<b>x</b>B<br>C</div><a href='one'>link</a></body></html>"
+        let context=SourceScriptContext(result:.string(html),baseURL:URL(string:"https://example.test/original/")!)
+        let value=try await session.evaluate("var d=Jsoup.parse(result,baseUrl);[d.selectFirst('div').ownText(),d.selectFirst('a').absUrl('href')]",context:context)
+        XCTAssertEqual(value,.array([.string("AB C"),.string("https://example.test/nested/one")]))
     }
     func testJsoupDocumentElementElementsChain()async throws{
         let session=SourceScriptSession(sourceID:"dom")

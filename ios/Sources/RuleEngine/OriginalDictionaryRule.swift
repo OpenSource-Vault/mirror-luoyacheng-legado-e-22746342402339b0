@@ -89,11 +89,9 @@ public struct OriginalDictionaryRule:Codable,Identifiable,Equatable,Sendable{
         try BoundedOnlineSelector.validate(raw,list:false)
         return try RuleEngine().strings(raw,in:body).joined(separator:"\n")
     }
-    public func lookup(word:String)async throws->String{
+    public func lookup(word:String,allowPOST:Bool=false)async throws->String{
         let request=try request(word:word)
-        guard let origin=HTTPSOrigin(request.url) else{throw NetworkError.invalidURL}
-        let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:2*1024*1024,loginOrigin:origin)
-        let response=try await client.perform(request)
+        let response=try await ExplicitDownload.perform(request,maxBytes:2*1024*1024,allowPOST:allowPOST)
         try Task.checkCancellation()
         return try extract(response.text())
     }

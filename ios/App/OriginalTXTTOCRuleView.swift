@@ -91,7 +91,7 @@ import NetworkCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                let response=try await SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:1024*1024,loginOrigin:origin).perform(SourceRequest(url:url))
+                let response=try await ExplicitDownload.perform(SourceRequest(url:url),maxBytes:1024*1024)
                 try Task.checkCancellation()
                 persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(response.data)))
             }catch is CancellationError{}catch{self.error=error.localizedDescription}

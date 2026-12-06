@@ -12,6 +12,7 @@ final class HardeningTests: XCTestCase {
         let session = try XCTUnwrap(HTTPCookie(properties: [.name:"session", .value:"temp", .domain:"example.test", .path:"/"]))
         let snapshot = try CookieSnapshot.encode([persistent,session])
         XCTAssertEqual(try CookieSnapshot.decode(snapshot).map(\.name), ["persistent"])
+        XCTAssertTrue(try XCTUnwrap(CookieSnapshot.decode(snapshot).first).isSecure)
         XCTAssertTrue(try CookieSnapshot.decode(snapshot, now: expiry.addingTimeInterval(1)).isEmpty)
     }
     func testCancelledRateWait() async throws {

@@ -61,8 +61,7 @@ import NetworkCore
         Task{@MainActor in
             defer{busy=false}
             do{
-                let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:128*1024,loginOrigin:origin)
-                let response=try await client.perform(SourceRequest(url:url))
+                let response=try await ExplicitDownload.perform(SourceRequest(url:url),maxBytes:128*1024)
                 guard origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=128*1024,let script=String(data:response.data,encoding:.utf8),!script.isEmpty,!script.contains("\0") else{throw SourceEditError.invalid}
                 raw=script
             }catch{self.error="下载失败：仅支持同源 HTTPS 与 128 KiB 内 UTF-8 源码"}
