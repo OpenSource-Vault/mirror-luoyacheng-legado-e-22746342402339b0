@@ -1,2 +1,2 @@
 F
-RC.4 build 28 retry 1: fix Swift raw string color fixture compilation from run 47661023796. Preserve full test and release gates.
+RC.4 build 28 retry 2: fix executable mode and invoke project generation with bash after run 47661436410 passed 412 tests, skipped 4 private fixtures, failed 0. All release gates unchanged.
