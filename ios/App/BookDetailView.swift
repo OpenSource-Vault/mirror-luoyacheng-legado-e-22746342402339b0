@@ -290,7 +290,13 @@ import UniformTypeIdentifiers
     }
     private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
     @State private var error=""
+    // Keep SwiftUI generic modifier chains in separate opaque-return
+    // properties. No presentation state or existing action is removed.
     var body:some View {
+        shelfLifecycle
+    }
+
+    private var shelfNavigation:some View{
         shelfList
             .navigationTitle("").readerThemedNavigation()
             .overlay{if shelfPopup{shelfMenuPanel}}
@@ -305,6 +311,10 @@ import UniformTypeIdentifiers
                 ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}}
                 ToolbarItem(placement:.topBarTrailing){shelfMenu}
             }
+    }
+
+    private var shelfGroupPresentation:some View{
+        shelfNavigation
             .confirmationDialog("本地书籍",isPresented:$localChoice,titleVisibility:.visible){
                 Button("TXT"){importing=true};Button("EPUB"){importingEPUB=true}
             }
@@ -315,8 +325,57 @@ import UniformTypeIdentifiers
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
-            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){
-                GeometryReader{geo in
+            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){shelfGroupDialog
+            }
+            .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
+                AndroidShelfGroupImportView(repository:repository,onApplied:applyImportedGroupSettings)
+            }
+            .sheet(isPresented:$ordering){manualOrderSheet}
+            .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
+    }
+
+    private var shelfFilePresentation:some View{
+        shelfGroupPresentation
+            .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
+            .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
+            .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
+            .sheet(item:$details,onDismiss:{Task{await reload()}}){book in NavigationStack{SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}
+            .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
+            .sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}
+    }
+
+    private var shelfActionPresentation:some View{
+        shelfFilePresentation
+            .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
+                Button("删除",role:.destructive){deleteSelected()}
+            }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
+            .sheet(isPresented:$batchRefresh,onDismiss:{Task{await reload()}}){
+                ShelfBatchRefreshView(books:refreshSelection,records:records,repository:repository,transport:transport)
+            }
+            .alert("批量分组",isPresented:$moving){
+                TextField("分组名称（逗号分隔）",text:$targetGroup)
+                Button("替换全部分组"){groupChange = .replace;moveSelected()}
+                Button("添加分组"){groupChange = .add;moveSelected()}
+                Button("移除分组"){groupChange = .remove;moveSelected()}
+                Button("取消",role:.cancel){}
+            }message:{Text("仅修改所选书籍的分组，不改变进度和缓存。")}
+            .sheet(isPresented:$autoRefreshSettings){shelfAutoRefreshDialog
+            }
+    }
+
+    private var shelfLifecycle:some View{
+        shelfActionPresentation
+            .onAppear{Task{await reload();startAutoRefresh()}}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel();shelfPopup=false}
+            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
+            .onChange(of:scenePhase){_,phase in
+                if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
+            }
+            .onChange(of:autoRefreshEnabled){_,enabled in updateAutoRefresh(enabled)}
+            .refreshable{await refreshShelfFromGesture()}
+    }
+    private var shelfGroupDialog:some View{
+        GeometryReader{geo in
                     ZStack{
                         Color.black.opacity(0.60).ignoresSafeArea().onTapGesture{if !groupEditing && !groupMutation{groupSheet=false}}
                         groupManager.frame(width:min(geo.size.width*0.82,520),height:max(180,geo.size.height-32))
@@ -333,33 +392,9 @@ import UniformTypeIdentifiers
                     }
                     Button("取消",role:.cancel){deletingGroup=nil}
                 }message:{Text("删除分组及其归属，不删除任何书籍、正文或阅读进度。")}
-            }
-            .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
-                AndroidShelfGroupImportView(repository:repository,onApplied:applyImportedGroupSettings)
-            }
-            .sheet(isPresented:$ordering){manualOrderSheet}
-            .sheet(isPresented:$shelfImport,onDismiss:{Task{await reload()}}){OriginalShelfImportView(records:records,repository:repository,transport:transport,group:group)}
-            .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-            .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
-            .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
-            .sheet(item:$details,onDismiss:{Task{await reload()}}){book in NavigationStack{SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}
-            .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
-            .sheet(isPresented:$importingEPUB,onDismiss:{Task{await reload()}}){EPUBImportView(repository:repository)}
-            .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
-                Button("删除",role:.destructive){deleteSelected()}
-            }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
-            .sheet(isPresented:$batchRefresh,onDismiss:{Task{await reload()}}){
-                ShelfBatchRefreshView(books:refreshSelection,records:records,repository:repository,transport:transport)
-            }
-            .alert("批量分组",isPresented:$moving){
-                TextField("分组名称（逗号分隔）",text:$targetGroup)
-                Button("替换全部分组"){groupChange = .replace;moveSelected()}
-                Button("添加分组"){groupChange = .add;moveSelected()}
-                Button("移除分组"){groupChange = .remove;moveSelected()}
-                Button("取消",role:.cancel){}
-            }message:{Text("仅修改所选书籍的分组，不改变进度和缓存。")}
-            .sheet(isPresented:$autoRefreshSettings){
-                NavigationStack{Form{
+    }
+    private var shelfAutoRefreshDialog:some View{
+        NavigationStack{Form{
                     Toggle("书架前台自动更新",isOn:$autoRefreshEnabled)
                     Picker("检查间隔",selection:$autoRefreshHours){
                         Text("6小时").tag(6);Text("12小时").tag(12);Text("24小时").tag(24)
@@ -368,28 +403,21 @@ import UniformTypeIdentifiers
                     Text(autoRefreshStatus).font(.caption)
                     Button("完成"){autoRefreshSettings=false}
                 }.navigationTitle("自动更新")}
-            }
-            .onAppear{Task{await reload();startAutoRefresh()}}
-            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel();shelfPopup=false}
-            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
-            .onChange(of:scenePhase){_,phase in
-                if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
-            }
-            .onChange(of:autoRefreshEnabled){_,enabled in
-                if enabled{
-                    autoRefreshLeases=Dictionary(uniqueKeysWithValues:records.compactMap{source -> (String,SourceAuthorizationLease)? in
-                        guard source.kind == .book,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url),
-                              let lease=try? transport.authorize(sourceID:source.id,origin:origin,purpose:.detail) else{return nil}
-                        return (source.id,lease)
-                    })
-                    startAutoRefresh()
-                }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
-            }
-            .refreshable{
-                guard groupSettings[activeGroupKey]?.refresh != false else{return}
-                await reload()
-                if !selecting,refreshSelection.contains(where:{book in !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}){batchRefresh=true}
-            }
+    }
+    private func updateAutoRefresh(_ enabled:Bool){
+        if enabled{
+            autoRefreshLeases=Dictionary(uniqueKeysWithValues:records.compactMap{source -> (String,SourceAuthorizationLease)? in
+                guard source.kind == .book,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url),
+                      let lease=try? transport.authorize(sourceID:source.id,origin:origin,purpose:.detail) else{return nil}
+                return (source.id,lease)
+            })
+            startAutoRefresh()
+        }else{autoRefreshTask?.cancel();autoRefreshTask=nil;autoRefreshLeases=[:]}
+    }
+    private func refreshShelfFromGesture()async{
+        guard groupSettings[activeGroupKey]?.refresh != false else{return}
+        await reload()
+        if !selecting,refreshSelection.contains(where:{book in !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}){batchRefresh=true}
     }
     private var shelfList:some View{
         VStack(spacing:0){
