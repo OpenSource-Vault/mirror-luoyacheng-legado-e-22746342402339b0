@@ -24,3 +24,60 @@ public struct OriginalShelfEntry:Codable,Equatable,Sendable,Identifiable{
         _=try decode(data);return data
     }
 }
+
+
+/// Android BooksFragment sort codes: 0=reading, 1=update, 2=name,
+/// 3=order, 4=max(reading, update), 5=author. Group -1 inherits global.
+/// Stable ties retain input order; use iOS Chinese collation for names.
+public enum OriginalShelfSort:String,CaseIterable,Codable,Sendable{
+    case recent,latest,title,manual,combined,author
+    public var displayTitle:String{
+        switch self{
+        case .recent:return "最近阅读"
+        case .latest:return "最近更新"
+        case .title:return "书名"
+        case .manual:return "手动顺序"
+        case .combined:return "综合排序"
+        case .author:return "作者"
+        }
+    }
+    public var androidCode:Int{switch self{
+        case .recent:return 0
+        case .latest:return 1
+        case .title:return 2
+        case .manual:return 3
+        case .combined:return 4
+        case .author:return 5
+    }}
+    public init?(androidCode:Int){
+        guard let value=Self.allCases.first(where:{$0.androidCode==androidCode}) else{return nil}
+        self=value
+    }
+    public func apply(_ books:[LibraryRecord])->[LibraryRecord]{
+        func time(_ book:LibraryRecord,_ key:String)->Int{book.fields[key]?.int ?? 0}
+        func textCompare(_ left:String,_ right:String)->ComparisonResult{
+            left.compare(right,options:[.caseInsensitive,.diacriticInsensitive,.numeric],range:nil,locale:Locale(identifier:"zh_Hans_CN"))
+        }
+        return books.enumerated().sorted{lhs,rhs in
+            let a=lhs.element,b=rhs.element
+            switch self{
+            case .title,.author:
+                let result=textCompare(self == .title ? a.title:a.author,self == .title ? b.title:b.author)
+                if result != .orderedSame{return result == .orderedAscending}
+            case .recent,.latest,.manual,.combined:
+                func value(_ book:LibraryRecord)->Int{
+                    switch self{
+                    case .recent:return time(book,"durChapterTime")
+                    case .latest:return time(book,"latestChapterTime")
+                    case .manual:return time(book,"order")
+                    case .combined:return max(time(book,"durChapterTime"),time(book,"latestChapterTime"))
+                    default:return 0
+                    }
+                }
+                let x=value(a),y=value(b)
+                if x != y{return self == .manual ? x<y:x>y}
+            }
+            return lhs.offset<rhs.offset
+        }.map(\.element)
+    }
+}

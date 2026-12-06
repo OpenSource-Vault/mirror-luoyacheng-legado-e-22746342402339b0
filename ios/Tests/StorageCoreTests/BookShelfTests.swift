@@ -4,6 +4,25 @@ import SigmaCore
 import StorageCore
 
 final class BookShelfTests:XCTestCase {
+    func testOriginalSixShelfSortsAndStableTies(){
+        func book(_ id:String,_ name:String,_ author:String,_ read:Int64,_ update:Int64,_ order:Int64)->LibraryRecord{
+            LibraryRecord(fields:["bookUrl":.string(id),"name":.string(name),"author":.string(author),
+                "durChapterTime":.integer(read),"latestChapterTime":.integer(update),"order":.integer(order)])
+        }
+        let a=book("a","B","C",10,40,2),b=book("b","A","B",30,20,3),c=book("c","C","A",20,50,1)
+        let values=[a,b,c]
+        XCTAssertEqual(OriginalShelfSort.recent.apply(values).map(\.id),["b","c","a"])
+        XCTAssertEqual(OriginalShelfSort.latest.apply(values).map(\.id),["c","a","b"])
+        XCTAssertEqual(OriginalShelfSort.title.apply(values).map(\.id),["b","a","c"])
+        XCTAssertEqual(OriginalShelfSort.manual.apply(values).map(\.id),["c","a","b"])
+        XCTAssertEqual(OriginalShelfSort.combined.apply(values).map(\.id),["c","a","b"])
+        XCTAssertEqual(OriginalShelfSort.author.apply(values).map(\.id),["c","b","a"])
+        XCTAssertEqual((0...5).compactMap(OriginalShelfSort.init(androidCode:)),OriginalShelfSort.allCases)
+        XCTAssertNil(OriginalShelfSort(androidCode:-1))
+        let tied=book("d","A","B",30,20,3)
+        XCTAssertEqual(OriginalShelfSort.recent.apply([tied,b]).map(\.id),["d","b"])
+    }
+
     func testBatchGroupMoveRollsBackAndPreservesFields()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

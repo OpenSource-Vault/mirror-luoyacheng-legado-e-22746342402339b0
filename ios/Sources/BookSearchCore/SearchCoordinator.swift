@@ -29,8 +29,11 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     private var entries:[String:Entry]=[:]
     // Keep all active sessions and any rate window that could still be live.
     // Only retired, anonymous, cookie-free sessions are eligible for eviction.
+    static func mayRetireAnonymousClient(active:Int,elapsed:Duration,rate:RatePolicy?)->Bool{
+        active==0 && elapsed >= .milliseconds(rate?.milliseconds ?? 0)
+    }
     private func canRetire(_ entry:Entry,now:ContinuousClock.Instant)->Bool{
-        entry.active==0 && entry.lastFinished.duration(to:now) >= .milliseconds(entry.rate?.milliseconds ?? 0)
+        Self.mayRetireAnonymousClient(active:entry.active,elapsed:entry.lastFinished.duration(to:now),rate:entry.rate)
     }
     private let loginRegistry:LoginRegistry?
     public nonisolated let authorizationStore:SourceAuthorizationStore

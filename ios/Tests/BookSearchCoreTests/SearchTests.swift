@@ -3,7 +3,7 @@ import Foundation
 import SigmaCore
 import SourceCore
 import NetworkCore
-import BookSearchCore
+@testable import BookSearchCore
 
 private final class SearchLeaseClock:@unchecked Sendable{
     private let lock=NSLock()
@@ -37,6 +37,13 @@ final class SearchTests:XCTestCase {
     }
     func permission(_ source:SourceDocument,post:Bool=false)throws->SearchPermission {
         SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))),allowPOST:post)
+    }
+    func testAnonymousClientRetirementPreservesActiveRateWindow(){
+        let rate=RatePolicy(rule:"3/1000")
+        XCTAssertFalse(AnonymousSearchTransport.mayRetireAnonymousClient(active:1,elapsed:.seconds(10),rate:rate))
+        XCTAssertFalse(AnonymousSearchTransport.mayRetireAnonymousClient(active:0,elapsed:.milliseconds(999),rate:rate))
+        XCTAssertTrue(AnonymousSearchTransport.mayRetireAnonymousClient(active:0,elapsed:.seconds(1),rate:rate))
+        XCTAssertTrue(AnonymousSearchTransport.mayRetireAnonymousClient(active:0,elapsed:.zero,rate:nil))
     }
     func testJSONAndURL()throws {
         let source=try source()

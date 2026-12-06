@@ -222,6 +222,7 @@ struct ReaderResultBookCover:View{
     private var work:Task<Void,Never>?
     private let capacity=48
     private let batchLimit=24
+    private let attemptLimit=192
 
     func image(for hit:SearchHit,source:SourceDocument?)->UIImage?{
         guard let source,source.id==hit.sourceID,let url=hit.coverURL,
@@ -232,7 +233,7 @@ struct ReaderResultBookCover:View{
         let byID=Dictionary(sources.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
         var seen=attempted
         var result:[Candidate]=[]
-        let limit=min(batchLimit,max(0,capacity-entries.count))
+        let limit=min(batchLimit,max(0,capacity-entries.count),max(0,attemptLimit-attempted.count))
         guard limit>0 else{return []}
         for hit in hits{
             guard let source=byID[hit.sourceID],let url=hit.coverURL,
@@ -253,16 +254,23 @@ struct ReaderResultBookCover:View{
         guard !busy else{return}
         let selected=candidates(hits,sources:sources)
         guard !selected.isEmpty else{return}
-        // Grant only in this user-confirmed action, never inside a later
-        // retry or after revocation. All requests are anonymous same-origin.
-        let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
-            guard let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail) else{return nil}
-            return (item,lease)
-        }
-        guard !grants.isEmpty else{status="封面授权失败";return}
         busy=true;status="正在加载封面"
         work=Task{@MainActor in
-            defer{busy=false;work=nil}
+            defer{
+                if Task.isCancelled,!status.isEmpty{status="封面加载已取消"}
+                busy=false;work=nil
+            }
+            // Verify persisted source snapshots before issuing any grants.
+            // Issue all grants once for the confirmed batch, never mint a
+            // replacement after a later fetch failure or revocation.
+            guard let current=try? await repository.load() else{status="无法核对书源";return}
+            guard !Task.isCancelled else{return}
+            let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
+                guard current.contains(item.source),
+                      let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail) else{return nil}
+                return (item,lease)
+            }
+            guard !grants.isEmpty else{status="封面授权失败或书源已更新";return}
             var loaded=0,failed=selected.count-grants.count
             for (item,lease) in grants{
                 if Task.isCancelled{return}

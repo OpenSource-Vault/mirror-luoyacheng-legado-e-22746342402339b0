@@ -182,7 +182,7 @@ import UniformTypeIdentifiers
     @AppStorage("reader.ccssne.shelf.showUnread") private var showUnread=true
     @AppStorage("reader.ccssne.shelf.showUpdate") private var showUpdate=true
     @State private var details:LibraryRecord?
-    @State private var sort:ShelfSort = .recent
+    @AppStorage("reader.ccssne.shelf.sort") private var sort:OriginalShelfSort = .recent
     @State private var layoutSheet=false
     @State private var localChoice=false
     @State private var groupSheet=false
@@ -192,7 +192,7 @@ import UniformTypeIdentifiers
     @State private var clearCacheConfirm=false
     @AppStorage("reader.ccssne.shelf.groups") private var groupData=Data()
     @AppStorage("reader.ccssne.shelf.hiddenGroups") private var hiddenGroupData=Data()
-    @State private var groupSortDraft:ShelfSort = .recent
+    @State private var groupSortDraft:OriginalShelfSort?=nil
     @State private var groupCoverDraft=Data()
     @State private var groupAliasDraft=""
     @State private var groupOnlyReadDraft=false
@@ -228,7 +228,8 @@ import UniformTypeIdentifiers
     @State private var jobs:[OfflineJob]=[]
     private var visible:[LibraryRecord]{
         let items=systemGroup.map{selected in books.filter{selected.matches($0)}} ?? books
-        return ShelfQuery.filter(items,keyword:keyword,group:group,sort:groupSettings[activeGroupKey]?.sort ?? sort)
+        let filtered=ShelfQuery.filter(items,keyword:keyword,group:group,sort:.recent)
+        return (groupSettings[activeGroupKey]?.sort ?? sort).apply(filtered)
     }
     private var refreshSelection:[LibraryRecord]{let selected=selecting ? books.filter{selection.contains($0.id)}:visible;return groupSettings[activeGroupKey]?.onlyRead == true ? selected.filter{$0.readingPosition != nil || $0.shelfRecent>0}:selected}
     private var activeGroupKey:String{systemGroup?.key ?? groupKey(group)}
@@ -247,7 +248,7 @@ import UniformTypeIdentifiers
                 Picker("布局",selection:$columns){Text("列表").tag(0);ForEach(3...6,id:\.self){Text("\($0)列宫格").tag($0)}}
                 Toggle("显示未读数",isOn:$showUnread)
                 Toggle("显示最后更新时间",isOn:$showUpdate)
-                Picker("排序",selection:$sort){Text("最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}
+                Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
             .sheet(isPresented:$groupSheet){groupManager}
@@ -314,7 +315,7 @@ import UniformTypeIdentifiers
                     ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in groupTab(name,value:name)}
                 }.padding(.horizontal,16)
             }.background(chrome.background)
-            Rectangle().fill(Color.primary.opacity(0.13)).frame(height:0.5)
+            if !visible.isEmpty || selecting{Rectangle().fill(Color.primary.opacity(0.13)).frame(height:0.5)}
             if selecting{
                 HStack{
                     Button(Set(visible.map(\.id)).isSubset(of:selection) && !visible.isEmpty ? "取消全选":"全选"){let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}
@@ -368,13 +369,19 @@ import UniformTypeIdentifiers
         case local="本地",audio="音频",networkNone="网络未分组",localNone="本地未分组",video="视频",failed="更新失败"
         var key:String{"system:"+rawValue}
         func matches(_ book:LibraryRecord)->Bool{
+            // Android BookType flags coexist with native iOS media markers.
+            // These are display classifications, not permission to open a
+            // missing local asset or access a network source.
             let type=book.fields["type"]?.int ?? 0
+            let local=book.isLocalBook || type & 256 != 0
+            let audio=book.isAudio || type & 32 != 0
+            let video=book.isVideo || type & 4 != 0
             switch self{
-            case .local:return book.isLocalBook
-            case .audio:return book.isAudio
-            case .video:return book.isVideo
-            case .networkNone:return !book.isLocalBook && !book.isAudio && !book.isVideo && book.shelfGroups.isEmpty
-            case .localNone:return book.isLocalBook && book.shelfGroups.isEmpty
+            case .local:return local
+            case .audio:return audio
+            case .video:return video
+            case .networkNone:return !local && !audio && !video && book.shelfGroups.isEmpty
+            case .localNone:return local && !audio && !video && book.shelfGroups.isEmpty
             case .failed:return type & 16 != 0 || book.fields["readerUpdateFailed"] == .bool(true)
             }
         }
@@ -398,7 +405,8 @@ import UniformTypeIdentifiers
         var cover:Data?=nil
         var alias:String?=nil
         var onlyRead:Bool?=nil
-        var sort:ShelfSort{sortCode=="title" ? .title:sortCode=="author" ? .author:.recent}
+        // Existing recent/title/author codes are preserved; inherit is new.
+        var sort:OriginalShelfSort?{OriginalShelfSort(rawValue:sortCode)}
     }
     private func groupTitle(_ fallback:String,key:String)->String{groupSettings[key]?.alias.flatMap{$0.isEmpty ? nil:$0} ?? fallback}
     private func groupKey(_ value:String?)->String{value.map{"group:"+$0} ?? "all"}
@@ -413,11 +421,11 @@ import UniformTypeIdentifiers
     }
     private func editGroup(_ value:String?){
         editingSystemGroup=nil;editingAll=false;groupError=nil;groupEditor=value;groupName=value ?? "";let options=groupSettings[groupKey(value)]
-        groupSortDraft=options?.sort ?? sort;groupRefreshDraft=options?.refresh ?? true;groupCoverDraft=options?.cover ?? Data();groupAliasDraft=options?.alias ?? "";groupOnlyReadDraft=options?.onlyRead ?? false;groupEditing=true
+        groupSortDraft=options?.sort;groupRefreshDraft=options?.refresh ?? true;groupCoverDraft=options?.cover ?? Data();groupAliasDraft=options?.alias ?? "";groupOnlyReadDraft=options?.onlyRead ?? false;groupEditing=true
     }
     private var groupManager:some View{
         VStack(spacing:0){
-            HStack{Text("分组管理").font(.system(size:22,weight:.medium));Spacer();Button{editGroup(nil);groupCoverDraft=Data();groupAliasDraft="";groupOnlyReadDraft=false;groupSortDraft=sort;groupRefreshDraft=true}label:{Image(systemName:"plus").font(.title2)}.accessibilityLabel("添加分组")}
+            HStack{Text("分组管理").font(.system(size:22,weight:.medium));Spacer();Button{editGroup(nil);groupCoverDraft=Data();groupAliasDraft="";groupOnlyReadDraft=false;groupSortDraft=nil;groupRefreshDraft=true}label:{Image(systemName:"plus").font(.title2)}.accessibilityLabel("添加分组")}
                 .foregroundStyle(chrome.headerInk).padding(16).background(chrome.header)
             ScrollView{
                 VStack(spacing:0){
@@ -436,7 +444,10 @@ import UniformTypeIdentifiers
                     .padding(.horizontal,16)
                 if groupEditor=="" || editingSystemGroup != nil || editingAll{TextField("显示名称（留空恢复默认）",text:$groupAliasDraft).textFieldStyle(.roundedBorder).padding(.horizontal,16)}
                 ReaderThemeImageRow(title:"分组封面",subtitle:"设置该分组内无独立封面的书籍封面",bytes:$groupCoverDraft).padding(.horizontal,16)
-                Picker("排序",selection:$groupSortDraft){Text("默认 / 最近阅读").tag(ShelfSort.recent);Text("书名").tag(ShelfSort.title);Text("作者").tag(ShelfSort.author)}.padding(.horizontal,16)
+                Picker("排序",selection:$groupSortDraft){
+                    Text("跟随全局排序").tag(Optional<OriginalShelfSort>.none)
+                    ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(Optional(option))}
+                }.padding(.horizontal,16)
                 Toggle("允许下拉刷新",isOn:$groupRefreshDraft).padding(.horizontal,16)
                 Toggle("只更新已读",isOn:$groupOnlyReadDraft).padding(.horizontal,16)
                 if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(.horizontal,16)}
@@ -466,7 +477,7 @@ import UniformTypeIdentifiers
     }
     private func systemGroupRow(_ item:ShelfSystemGroup)->some View{
         VStack(spacing:0){HStack(spacing:12){groupThumbnail(item.key);Text(groupTitle(item.rawValue,key:item.key)).font(.system(size:16*chrome.fontScale));Spacer(minLength:0);Button("编辑"){
-            editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort ?? sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? "";groupOnlyReadDraft=groupSettings[item.key]?.onlyRead ?? false
+            editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? "";groupOnlyReadDraft=groupSettings[item.key]?.onlyRead ?? false
         }.buttonStyle(.plain).foregroundStyle(.secondary)
         Toggle("显示 "+item.rawValue,isOn:Binding(get:{systemGroupVisible(item)},set:{setSystemGroupVisible(item,$0)})).labelsHidden()}.padding(.horizontal,16).frame(minHeight:62)
         Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)}
@@ -475,12 +486,12 @@ import UniformTypeIdentifiers
         Group{if let data=groupSettings[key]?.cover,let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFill()}else{Image(systemName:"folder").foregroundStyle(.secondary)}}.frame(width:32,height:40).clipped()
     }
     private func moveGroup(_ name:String,by delta:Int){var names=groupNames;guard let index=names.firstIndex(of:name),names.indices.contains(index+delta) else{return};names.swapAt(index,index+delta);saveGroups(names)}
-    private func draftGroupOptions(sort:ShelfSort,refresh:Bool)->ShelfGroupSettings?{
+    private func draftGroupOptions(sort:OriginalShelfSort?,refresh:Bool)->ShelfGroupSettings?{
         let alias=groupAliasDraft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard alias.utf8.count<=256,groupCoverDraft.count<=512*1024 else{groupError="分组设置超过大小限制";return nil}
-        return ShelfGroupSettings(sortCode:sort == .title ? "title":sort == .author ? "author":"recent",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias,onlyRead:groupOnlyReadDraft)
+        return ShelfGroupSettings(sortCode:sort?.rawValue ?? "inherit",refresh:refresh,cover:groupCoverDraft.isEmpty ? nil:groupCoverDraft,alias:alias.isEmpty ? nil:alias,onlyRead:groupOnlyReadDraft)
     }
-    @discardableResult private func saveGroupOptions(key:String,sort:ShelfSort,refresh:Bool)->Bool{
+    @discardableResult private func saveGroupOptions(key:String,sort:OriginalShelfSort?,refresh:Bool)->Bool{
         guard let draft=draftGroupOptions(sort:sort,refresh:refresh) else{return false}
         var options=groupSettings;options[key]=draft
         guard let data=try? JSONEncoder().encode(options),data.count<=8*1024*1024 else{groupError="分组封面总大小超过限制，请清除其他封面";return false};groupOptionsData=data;return true
@@ -521,9 +532,7 @@ import UniformTypeIdentifiers
                 ForEach(groupNames,id:\.self){name in Text(name).tag(Optional(name))}
             }
             Picker("排序",selection:$sort){
-                Text("书名").tag(ShelfSort.title)
-                Text("作者").tag(ShelfSort.author)
-                Text("最近阅读").tag(ShelfSort.recent)
+                ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}
             }
             NavigationLink("阅读历史"){historyList}
             if !jobs.isEmpty{NavigationLink("下载任务（\(jobs.count) 本）"){jobList}}
