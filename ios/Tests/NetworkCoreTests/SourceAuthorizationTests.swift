@@ -12,6 +12,27 @@ private final class FixtureClock:@unchecked Sendable{
     func advance(_ seconds:TimeInterval){lock.lock();defer{lock.unlock()};value=value.addingTimeInterval(seconds)}
 }
 final class SourceAuthorizationTests:XCTestCase{
+    func testAuthorizedContextRejectsWrongIssuerOriginAndSource()throws{
+        let store=SourceAuthorizationStore(),other=SourceAuthorizationStore()
+        let url=URL(string:"https://example.test")!,origin=try XCTUnwrap(HTTPSOrigin(url))
+        let lease=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        XCTAssertThrowsError(try AuthorizedRequestContext(sourceID:"b",origin:origin,lease:lease,issuer:store,capability:.page))
+        XCTAssertThrowsError(try AuthorizedRequestContext(sourceID:"a",origin:origin,lease:lease,issuer:other,capability:.page))
+        let context=try AuthorizedRequestContext(sourceID:"a",origin:origin,lease:lease,issuer:store,capability:.page)
+        XCTAssertNoThrow(try context.validate(SourceRequest(url:url)))
+        XCTAssertThrowsError(try context.validate(SourceRequest(url:URL(string:"https://other.test")!)))
+        try store.revoke(sourceKey:"a")
+        XCTAssertThrowsError(try context.validate(SourceRequest(url:url)))
+        XCTAssertThrowsError(try lease.withAuthorizedCommit(capability:.page){XCTFail("revoked body entered")})
+    }
+    func testAuthorizedCommitThrowsAndReleasesLock()throws{
+        let store=SourceAuthorizationStore(),origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))
+        let lease=try store.grant(sourceKey:"a",origin:origin,expiresAt:Date().addingTimeInterval(60))
+        XCTAssertThrowsError(try lease.withAuthorizedCommit(capability:.page){throw SourceAuthorizationError.invalid})
+        XCTAssertTrue(lease.isActive(capability:.page))
+        try store.revoke(sourceKey:"a")
+        XCTAssertFalse(lease.isActive(capability:.page))
+    }
     func testGenerationInvalidationPublishedAndLateSubscriptionRejected()async throws{
         let store=SourceAuthorizationStore()
         let origin=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))

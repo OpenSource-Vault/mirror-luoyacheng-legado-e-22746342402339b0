@@ -29,7 +29,7 @@ final class ScriptIntegrationTests:XCTestCase {
         let html="<div>甲<span>hidden</span>乙</div><p data-text='&amp;lt;'>x</p>"
         let arena=ScriptDOMArena()
         let node=try XCTUnwrap(arena.selectRule("@CSS:p",in:.string(html))?.first)
-        let context=SourceScriptContext(result:.string(html),src:node)
+        let context=SourceScriptContext(result:.string(html),src:node,preserveDOM:true)
         let value=try await session.evaluate("var doc=Jsoup.parse(result);var p=doc.selectFirst('p');[doc.selectFirst('div').ownText(),java.getString('@CSS:p@data-text',p),java.getString('@CSS:p@data-text',false),java.getString(null,p)]",context:context,domArena:arena)
         XCTAssertEqual(value,.array([.string("甲 乙"),.string("<"),.string("&lt;"),.string("")]))
     }

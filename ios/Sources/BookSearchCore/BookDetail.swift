@@ -124,23 +124,26 @@ public struct BookDetailPlan:Sendable {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
         var input:JSONValue = .string(try text(response))
         let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
+        // Bind extracted detail fields to the existing book identity rather
+        // than leaking book-specific java.put values into the source scope.
+        let bookContext:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"name":.string(hit.name),"author":.string(hit.author),"origin":.string(source.url),"originName":.string(source.name)]
         if let rule=info["init"]{
-            guard let selected=try await engine.values(rule,in:input,baseURL:response.url).first,selected != .null,selected != .string(""),try JSONEncoder().encode(selected).count<=512*1024 else{throw SearchFailure.invalidResponse}
+            guard let selected=try await engine.values(rule,in:input,baseURL:response.url,book:bookContext).first,selected != .null,selected != .string(""),try JSONEncoder().encode(selected).count<=512*1024 else{throw SearchFailure.invalidResponse}
             input=selected
         }
         func field(_ key:String,_ fallback:String)async throws->String {
             guard let rule=info[key] else {return fallback}
-            let value=try await engine.strings(rule,in:input,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
+            let value=try await engine.strings(rule,in:input,baseURL:response.url,book:bookContext).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             return value.isEmpty ? fallback:String(value.prefix(4096))
         }
         func url(_ key:String,_ fallback:URL?)async throws->URL? {
             guard let rule=info[key] else{return fallback}
-            guard let value=try await engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true).first else {return fallback}
+            guard let value=try await engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true,book:bookContext).first else {return fallback}
             guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
             return url
         }
         let tocAddress:RuleRequestAddress
-        if let rule=info["tocUrl"],let raw=try await engine.strings(rule,in:input,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
+        if let rule=info["tocUrl"],let raw=try await engine.strings(rule,in:input,baseURL:response.url,book:bookContext).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
             tocAddress=try RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission)
         }else{tocAddress=try RuleRequestAddress.resolve(response.url.absoluteString,base:response.url,source:source,permission:permission)}
         let tocURL=tocAddress.url
@@ -228,7 +231,7 @@ public struct BookDetailPlan:Sendable {
         let links=try await session.strings(rule,in:raw,baseURL:response.url,page:page,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         guard links.count<=1 else{throw SearchFailure.unsupported}
         guard let link=links.first else{return nil}
-        return try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1,scriptedRule:OnlineRuleSession.isScript(rule))
+        return try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1)
     }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}

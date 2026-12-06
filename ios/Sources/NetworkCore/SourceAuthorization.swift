@@ -201,6 +201,15 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
               let entry=ledgers[key],entry.generation==scope.generation else{throw SourceAuthorizationError.denied}
         return try entry.ledger.reserve()
     }
+    /// Linearize a short synchronous local state commit against revoke/grant.
+    /// The body must not call back into this store, await, or do network I/O.
+    /// Lock order: authorization store -> SQLite; no reverse acquisition.
+    fileprivate func commit<T>(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,_ body:()throws->T)throws->T{
+        lock.lock();defer{lock.unlock()}
+        guard checkLocked(key:key,scope:scope,capability:capability,request:nil) else{throw SourceAuthorizationError.denied}
+        try Task.checkCancellation()
+        return try body()
+    }
     private func checkLocked(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,request:SourceRequest?)->Bool{
         guard let value=try? read(key),!value.revoked,value.generation==scope.generation,scope.expiresAt>now() else{return false}
         switch capability{
@@ -234,6 +243,10 @@ public struct SourceAuthorizationLease:Sendable{
     public func generationInvalidations()->AsyncStream<UInt64>{store.invalidations(key:sourceKey,generation:scope.generation)}
     public func reserveRequest(_ request:SourceRequest,capability:SourceAuthorizationCapability)throws->SourceRequestReservation{
         try store.reserve(key:sourceKey,scope:scope,capability:capability,request:request)
+    }
+    /// Only for bounded local persistence; never invoke lease/store APIs in body.
+    public func withAuthorizedCommit<T>(capability:SourceAuthorizationCapability,_ body:()throws->T)throws->T{
+        try store.commit(key:sourceKey,scope:scope,capability:capability,body)
     }
     public func isActive(capability:SourceAuthorizationCapability)->Bool{
         store.check(key:sourceKey,scope:scope,capability:capability,request:nil)

@@ -16,6 +16,7 @@ public struct RuleRequestAddress:Sendable{
     public static func resolve(_ raw:String,base:URL,source:SourceDocument,permission:SearchPermission)throws->RuleRequestAddress{
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty,value.utf8.count<=8192,!value.contains("\0") else{throw SearchFailure.invalidResponse}
+        guard !value.contains("{{"),!value.contains("}}"),!value.lowercased().contains("<js>"),!value.lowercased().contains("@js:") else{throw SearchFailure.unsupported}
         if let marker=value.range(of:#",\s*\{"#,options:.regularExpression){
             // These are already extracted links, not search templates. Do not
             // replay unresolved expressions with a different key/page context.
@@ -30,22 +31,14 @@ public struct RuleRequestAddress:Sendable{
         guard let url=URL(string:value,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
         return RuleRequestAddress(url:url,rule:nil)
     }
-    /// Extracted pagination links are request descriptors, not book identities.
-    /// Use the next page's context; only an explicitly scripted source rule
-    /// may emit a second-stage script. Never evaluate script found in plain
-    /// remote HTML/JSON selector output.
-    public static func preparePagination(_ raw:String,base:URL,source:SourceDocument,permission:SearchPermission,page:Int,scriptedRule:Bool=false)async throws->SourceRequest{
+    /// Extracted links are data even when a trusted source script produced
+    /// them. A script may forward an untrusted server value. Only source
+    /// definitions may enter the expression runtime; never evaluate output again.
+    public static func preparePagination(_ raw:String,base:URL,source:SourceDocument,permission:SearchPermission,page:Int)async throws->SourceRequest{
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty,value.utf8.count<=8192,!value.contains("\0"),(1...100).contains(page),permission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
-        let lower=value.lowercased()
-        let request:SourceRequest
-        if InlineRequestExpression.requiresScript(value){
-            guard scriptedRule,permission.allowScript,!lower.hasPrefix("@js:") else{throw SearchFailure.permission}
-            let resolved=lower.contains("<js>") ? try await InlineRequestExpression.mixed(value,source:source,permission:permission,key:"",page:page,base:base):value
-            request=try await InlineRequestExpression.request(resolved,source:source,permission:permission,key:"",page:page,base:base)
-        }else{
-            request=try StaticPageRequest.validate(StaticRequestRule.compile(value,key:"",page:page,baseURL:base),source:source,permission:permission)
-        }
+        guard !InlineRequestExpression.requiresScript(value) else{throw SearchFailure.permission}
+        let request=try StaticPageRequest.validate(StaticRequestRule.compile(value,key:"",page:page,baseURL:base),source:source,permission:permission)
         try Task.checkCancellation()
         guard permission.allows(request) else{throw SearchFailure.permission}
         return request

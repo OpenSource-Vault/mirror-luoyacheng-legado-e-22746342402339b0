@@ -49,10 +49,12 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int)async throws->SourceResponse {
         // Offline parse plans may carry no lease; actual transport cannot.
-        guard source.id==permission.sourceID,let lease=permission.authorization,
-              lease.sourceKey==source.id,lease.isIssued(by:authorizationStore),
-              lease.allows(request,capability:permission.allowLogin ? .login:.page) else{throw NetworkError.authorizationDenied}
+        guard source.enabled,source.id==permission.sourceID,let lease=permission.authorization,
+              let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin else{throw NetworkError.authorizationDenied}
+        let context=try AuthorizedRequestContext(sourceID:source.id,origin:permission.origin,lease:lease,issuer:authorizationStore,capability:permission.allowLogin ? .login:.page)
+        try context.validate(request)
         let request=try await StaticPageRequest.prepare(request,source:source,permission:permission)
+        try context.validate(request)
         if permission.allowLogin{
             guard limit==512*1024,let loginRegistry,let policy=try? LoginPolicy.session(for:source),
                   policy.sourceID==permission.sourceID,policy.origin==permission.origin else{throw SearchFailure.permission}

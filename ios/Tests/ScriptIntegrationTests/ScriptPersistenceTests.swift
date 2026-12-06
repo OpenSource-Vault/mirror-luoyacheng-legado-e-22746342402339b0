@@ -4,6 +4,7 @@ import SigmaCore
 import ScriptContextCore
 import StorageCore
 import SourceCore
+import NetworkCore
 
 private final class CommitCheckFixture:@unchecked Sendable{
     private let lock=NSLock()
@@ -21,6 +22,22 @@ final class ScriptPersistenceTests:XCTestCase {
         let snapshot=await session.snapshot()
         XCTAssertTrue(snapshot.source.isEmpty)
         XCTAssertNil(try store.scriptState(sourceID:"a"))
+    }
+    func testRevokedBetweenPrecheckAndCommitCannotWrite()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let storage=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let auth=SourceAuthorizationStore(),url=URL(string:"https://example.test")!
+        let lease=try auth.grant(sourceKey:"a",origin:XCTUnwrap(HTTPSOrigin(url)),expiresAt:Date().addingTimeInterval(60))
+        let check=CommitCheckFixture()
+        let session=SourceScriptSession(sourceID:"a",storage:storage,authorizationCheck:{
+            if !check.allowed(){try? auth.revoke(sourceKey:"a")}
+            return true
+        },commitLease:lease)
+        do{_=try await session.evaluate("java.put('x','stale')",context:SourceScriptContext());XCTFail("revoked commit")}catch SourceAuthorizationError.denied{}
+        XCTAssertNil(try storage.scriptState(sourceID:"a"))
+        let snapshot=await session.snapshot()
+        XCTAssertTrue(snapshot.source.isEmpty)
     }
     func testReopenAndSourceIsolation() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

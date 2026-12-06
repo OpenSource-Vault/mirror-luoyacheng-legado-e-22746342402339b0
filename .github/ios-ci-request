@@ -1,2 +1,2 @@
 E
-C55–C57 grouped validation with corrected raw-string fixture and live DOM raw/default overload checks. No F or real E2E claim.
+C58–C60: restore DOM fixture, typed transport context, lease-serialized local commit, pagination data boundary and detail scope. No F or real E2E claim.

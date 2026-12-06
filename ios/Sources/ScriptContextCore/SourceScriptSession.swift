@@ -6,6 +6,7 @@ import JavaScriptBridge
 import StorageCore
 import SourceCore
 import RuleEngine
+import NetworkCore
 
 public struct SourceScriptContext: Sendable {
     public let result:JSONValue
@@ -168,11 +169,14 @@ public actor SourceScriptSession {
     private let expectedSource:SourceDocument?
     private let now:@Sendable ()->Date
     private let authorizationCheck:(@Sendable ()->Bool)?
-    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false,authorizationCheck:(@Sendable ()->Bool)?=nil) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.authorizationCheck=authorizationCheck;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
+    private let commitLease:SourceAuthorizationLease?
+    private let commitCapability:SourceAuthorizationCapability
+    public init(sourceID:String,variables:ScriptVariables=ScriptVariables(),storage:SQLiteSourceStore?=nil,expectedSource:SourceDocument?=nil,now:@escaping @Sendable ()->Date={Date()},sharedScope:Bool=false,authorizationCheck:(@Sendable ()->Bool)?=nil,commitLease:SourceAuthorizationLease?=nil,commitCapability:SourceAuthorizationCapability = .page) { self.sourceID=sourceID;self.variables=variables;self.storage=storage;self.expectedSource=expectedSource;self.now=now;self.authorizationCheck=authorizationCheck;self.commitLease=commitLease;self.commitCapability=commitCapability;self.runtime=ScriptRuntime(sharedScope:sharedScope && storage==nil) }
     public func snapshot()->ScriptVariables { variables }
     public func evaluate(_ rule:String,context:SourceScriptContext,library:String="",limits:ScriptLimits=ScriptLimits(),additional:(any ScriptUtilityProvider)?=nil,domArena:ScriptDOMArena?=nil) async throws -> JSONValue {
         guard !sourceID.isEmpty,!active,context.page>0,let stored=try? JSONEncoder().encode(variables),stored.count<=512*1024 else { throw ScriptFailure.limit }
-        guard authorizationCheck?() ?? true else{throw CancellationError()}
+        guard authorizationCheck?() ?? true,
+              commitLease.map({$0.sourceKey==sourceID && $0.isActive(capability:commitCapability)}) ?? true else{throw CancellationError()}
         active=true;defer{active=false}
         let persisted=try storage?.scriptState(sourceID:sourceID,expectedSource:expectedSource)
         let before:ScriptVariables
@@ -189,7 +193,14 @@ public actor SourceScriptSession {
         let next=bridge.snapshot()
         guard authorizationCheck?() ?? true else{throw CancellationError()}
         if let storage,next != before {
-            _=try storage.saveScriptState(sourceID:sourceID,payload:JSONEncoder().encode(next),expectedRevision:persisted?.revision ?? 0,expectedSource:expectedSource)
+            let payload=try JSONEncoder().encode(next)
+            if let lease=commitLease {
+                _=try lease.withAuthorizedCommit(capability:commitCapability){
+                    try storage.saveScriptState(sourceID:sourceID,payload:payload,expectedRevision:persisted?.revision ?? 0,expectedSource:expectedSource)
+                }
+            }else{
+                _=try storage.saveScriptState(sourceID:sourceID,payload:payload,expectedRevision:persisted?.revision ?? 0,expectedSource:expectedSource)
+            }
         }
         variables=next
         return value

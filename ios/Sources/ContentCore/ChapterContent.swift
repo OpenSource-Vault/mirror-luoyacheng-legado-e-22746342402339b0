@@ -106,7 +106,7 @@ public struct ChapterContentPlan:Sendable {
         let links=try await engine.strings(nextRule,in:raw,baseURL:response.url,page:page,book:bookFields,chapter:chapter.fields,nextChapterURL:nextChapterURL).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         guard links.count<=1 else{throw SearchFailure.unsupported}
         guard let link=links.first else{return nil}
-        let request=try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1,scriptedRule:OnlineRuleSession.isScript(nextRule))
+        let request=try await RuleRequestAddress.preparePagination(link,base:response.url,source:source,permission:permission,page:page+1)
         guard !boundaries.contains(Self.canonical(request.url)) else{return nil}
         return request
     }

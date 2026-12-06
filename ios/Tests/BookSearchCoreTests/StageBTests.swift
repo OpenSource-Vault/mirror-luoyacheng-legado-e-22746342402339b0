@@ -422,8 +422,10 @@ final class StageBTests:XCTestCase{
         let dynamic=#"/toc?p={{page+1}},{"js":"result+'&v=ok'"}"#
         let grant=base.grantingScript(true)
         do{_=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2);XCTFail("untrusted response must not execute code")}catch SearchFailure.permission{}
-        let request=try await RuleRequestAddress.preparePagination(dynamic,base:url,source:src,permission:grant,page:2,scriptedRule:true)
-        XCTAssertEqual(request.url.absoluteString,"https://books.example.test/toc?p=3&v=ok")
+        let trusted=try source(search:dynamic)
+        let trustedGrant=try permission(trusted).grantingScript(true)
+        let plan=try await SearchPlan.prepare(source:trusted,keyword:"x",page:2,permission:trustedGrant)
+        XCTAssertEqual(plan.request.url.absoluteString,"https://books.example.test/toc?p=3&v=ok")
     }
     func testTOCPageContextReachesNextLink()async throws{
         let src=try source()
@@ -437,6 +439,19 @@ final class StageBTests:XCTestCase{
         let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"}]}"#,"/toc2":#"{"chapters":[{"name":"二","url":"/2"}]}"#])
         let detail=try await BookDetailPlan(source:dynamic,hit:hit,permission:grant).load(using:fixture)
         XCTAssertEqual(detail.chapters.map(\.title),["一","二"])
+    }
+    func testDetailScriptReceivesBookIdentity()async throws{
+        let src=try source()
+        var fields=src.fields
+        guard case .object(var rules)=fields["ruleBookInfo"] else{return XCTFail("missing fixture")}
+        rules["name"] = .string("@js:java.put('detail','value');book.bookUrl+'|'+java.get('detail')")
+        fields["ruleBookInfo"] = .object(rules)
+        let source=SourceDocument(kind:.book,fields:fields),grant=try permission(source).grantingScript(true)
+        let search=try SearchPlan(source:source,keyword:"x",permission:grant)
+        let hit=try XCTUnwrap(search.parse(SourceResponse(data:Data(#"{"books":[{"name":"书","url":"/book"}]}"#.utf8),url:search.request.url,status:200,contentType:"application/json",charset:nil)).first)
+        let detail=try BookDetailPlan(source:source,hit:hit,permission:grant)
+        let book=try await detail.parseInfoOnline(SourceResponse(data:Data(#"{"toc":"/toc"}"#.utf8),url:hit.bookURL,status:200,contentType:"application/json",charset:nil))
+        XCTAssertEqual(book.title,"https://books.example.test/book|value")
     }
     func testMultiPageTOC()async throws{
         let plan=try detail(source())
