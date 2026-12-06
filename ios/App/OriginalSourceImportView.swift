@@ -40,6 +40,14 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                         Spacer()
                         Text("已有 \(activePreview.rows.filter{$0.state == .existing}.count)")
                     }.font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    if activePreview.duplicateCount>0 || activePreview.excludedCount>0{
+                        Text("原始 \(activePreview.inputCount) 条 · 文件内重复 \(activePreview.duplicateCount) 条 · 其他类型未选 \(activePreview.excludedCount) 条")
+                            .font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    }
+                    if activePreview.rows.allSatisfy({$0.state == .existing}){
+                        Text("全部来源已存在，默认不覆盖。若要更新定义，可手动全选后确定。")
+                            .font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    }
                     if refreshRequired{
                         Button("刷新导入预览"){refreshPreview()}.foregroundStyle(chrome.accent)
                         Text("书源已变化，请重新核对后确认。").font(.caption).foregroundStyle(.secondary)
@@ -50,7 +58,13 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     Button{toggle(row.id)}label:{
                         HStack(spacing:12){
                             Image(systemName:selection.contains(row.id) ? "checkmark.square.fill":"square").foregroundStyle(Color.accentColor)
-                            Text(row.incoming.name).foregroundStyle(.primary).lineLimit(1)
+                            VStack(alignment:.leading,spacing:3){
+                                Text(row.incoming.name).foregroundStyle(.primary).lineLimit(1)
+                                if !row.incoming.groups.isEmpty || activePreview.kind==nil{
+                                    Text((activePreview.kind==nil ? (row.incoming.kind == .book ? "书源 · ":"订阅源 · "):"")+row.incoming.groups.joined(separator:"、"))
+                                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.buttonStyle(.borderless)
                     Text(row.state == .new ? "新增":row.state == .update ? "更新":"已有").foregroundStyle(.secondary).font(.subheadline)
@@ -58,7 +72,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                 }.padding(.vertical,4).listRowBackground(Color.clear)
                 }
             }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
-            .navigationTitle(preview.rows.first?.incoming.kind == .rss ? "导入订阅源":"导入书源").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(activePreview.kind.map{$0 == .rss ? "导入订阅源":"导入书源"} ?? "导入来源").navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
             .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .toolbar{
@@ -73,7 +87,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
             }
             .safeAreaInset(edge:.bottom){
                 VStack(spacing:7){
-                Text("共 \(activePreview.rows.count) 条书源 · 仅保存定义，不执行脚本").font(.caption).foregroundStyle(.secondary)
+                Text("共 \(activePreview.rows.count) 条来源 · 仅保存定义，不执行脚本").font(.caption).foregroundStyle(.secondary)
                 HStack{
                     Button((selection.count==activePreview.rows.count ? "取消全选":"全选")+" (\(selection.count)/\(activePreview.rows.count))"){
                         selection=selection.count==activePreview.rows.count ? []:Set(activePreview.rows.map(\.id))
@@ -105,12 +119,12 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
         if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
     }
     private func refreshPreview(){
-        guard !busy,let kind=activePreview.rows.first?.incoming.kind else{return}
+        guard !busy else{return}
         busy=true
         Task{@MainActor in
             defer{busy=false}
             do{
-                let refreshed=try OriginalSourceImport(incoming:activePreview.rows.map(\.incoming),current:try await repository.load(),kind:kind)
+                let refreshed=activePreview.refreshing(current:try await repository.load())
                 editedPreview=refreshed
                 // Re-select only new/update rows, not records that became existing.
                 selection=refreshed.initiallySelected
@@ -127,7 +141,10 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                 let docs=try activePreview.selected(selection,keepName:keepName,keepGroup:keepGroup,keepEnable:keepEnable,group:group,appendGroup:appendGroup)
                 let rows=activePreview.rows.filter{selection.contains($0.id)}
                 let result=try await repository.importPreview(docs,mode:.replaceExisting,previewRows:rows)
-                onSave(result);dismiss()
+                let summary=ManagedImportResult(records:result.records,inserted:result.inserted,replaced:result.replaced,
+                    skipped:result.skipped+activePreview.rows.count-selection.count,
+                    duplicates:activePreview.duplicateCount+result.duplicates)
+                onSave(summary);dismiss()
             }catch SourceEditError.conflict{refreshRequired=true;message="预览期间书源已变化，未写入任何记录。请刷新预览后再确认。"}
             catch{message=error.localizedDescription}
         }

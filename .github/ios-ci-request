@@ -1,2 +1,2 @@
-F
-RC.4 build 28 retry 3: split cover and theme photo picker expressions and share typed bounded ImageIO helper after simulator compiler timeout in run 47663853980. 416 tests / 4 private skips / 0 failures on preceding commit; all release gates unchanged.
+E
+P0 local source import: UIKit Files picker + dismissal-gated preview, mixed import and readback regression. Validate tests and both unsigned builds; no release.

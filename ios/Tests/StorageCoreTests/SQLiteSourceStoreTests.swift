@@ -27,6 +27,32 @@ final class SQLiteSourceStoreTests: XCTestCase {
         XCTAssertEqual(try SQLiteSourceStore(file:db).load(),incoming)
     }
 
+    func testMixedLocalFilePreviewAndAtomicReimport()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let file=folder.appendingPathComponent("混合来源.json")
+        let db=folder.appendingPathComponent("sources.sqlite")
+        let raw=Data(#"[{"bookSourceUrl":"a","bookSourceName":"book","unknown":{"keep":true}},{"sourceUrl":"a","sourceName":"rss"},{"bookSourceUrl":"a","bookSourceName":"latest","bookSourceGroup":"小说"}]"#.utf8)
+        try (Data([0xef,0xbb,0xbf])+raw).write(to:file)
+        let repository=SourceRepository(store:SQLiteSourceStore(file:db))
+        guard case .documents(let docs)=try await repository.readSourcePayload(file) else{return XCTFail("local file")}
+        let preview=try await repository.previewSourceDocuments(docs,kind:nil)
+        XCTAssertEqual(preview.duplicateCount,1)
+        XCTAssertEqual(preview.initiallySelected.count,2)
+        let selected=try preview.selected(preview.initiallySelected,keepName:false,keepGroup:false,keepEnable:false)
+        let result=try await repository.importPreview(selected,mode:.replaceExisting,previewRows:preview.rows)
+        XCTAssertEqual(result.inserted,2)
+        XCTAssertEqual(try SQLiteSourceStore(file:db).load(),selected)
+        let again=try await repository.previewSourceDocuments(docs,kind:nil)
+        XCTAssertTrue(again.initiallySelected.isEmpty)
+        let repeated=try again.selected(Set(again.rows.map(\.id)),keepName:false,keepGroup:false,keepEnable:false)
+        let saved=try await repository.importPreview(repeated,mode:.replaceExisting,previewRows:again.rows)
+        XCTAssertEqual(saved.inserted,0)
+        XCTAssertEqual(saved.replaced,0)
+        XCTAssertEqual(saved.skipped,2)
+        XCTAssertEqual(try SQLiteSourceStore(file:db).load(),selected)
+    }
     func testPreviewConflictRollsBackWholeSelectionAndReadback()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

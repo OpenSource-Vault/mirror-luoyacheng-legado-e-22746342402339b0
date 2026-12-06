@@ -42,6 +42,28 @@ final class OriginalSourceImportTests:XCTestCase{
         guard case .manifest(let urls)=try SourceImportPayload.decode(Data(#"{"sourceUrls":["https://example.test/a"]}"#.utf8)) else{return XCTFail("manifest")}
         XCTAssertEqual(urls,["https://example.test/a"])
     }
+    func testMixedImportDuplicateCountsAndUnchangedLocalOrder()throws{
+        let input=try SourceCodec.decode(Data(#"[{"bookSourceUrl":"a","bookSourceName":"old"},{"sourceUrl":"a","sourceName":"RSS"},{"bookSourceUrl":"a","bookSourceName":"new"}]"#.utf8))
+        let plan=try OriginalSourceImport(incoming:input,current:[],kind:nil)
+        XCTAssertEqual(plan.inputCount,3)
+        XCTAssertEqual(plan.duplicateCount,1)
+        XCTAssertEqual(plan.excludedCount,0)
+        XCTAssertEqual(plan.rows.map(\.incoming.name),["new","RSS"])
+        let books=try OriginalSourceImport(incoming:input,current:[],kind:.book)
+        XCTAssertEqual(books.excludedCount,1)
+        XCTAssertEqual(books.duplicateCount,1)
+        let refreshed=plan.refreshing(current:plan.rows.map(\.incoming))
+        XCTAssertTrue(refreshed.initiallySelected.isEmpty)
+        XCTAssertEqual(refreshed.duplicateCount,1)
+        let all=try refreshed.selected(Set(refreshed.rows.map(\.id)),keepName:false,keepGroup:false,keepEnable:false)
+        XCTAssertEqual(all,plan.rows.map(\.incoming))
+        let edited=try SourceDocument.parseSingle(#"{"bookSourceUrl":"a","bookSourceName":"edited"}"#,kind:.book)
+        let changed=try refreshed.replacing(edited.id,with:edited,current:[])
+        XCTAssertEqual(changed.rows.count,2)
+        XCTAssertEqual(changed.rows.last?.incoming.kind,.rss)
+        XCTAssertEqual(changed.rows.first?.current,refreshed.rows.first?.current)
+        XCTAssertEqual(changed.duplicateCount,1)
+    }
     func testLargeSourceCollectionAndBOM()throws{
         let docs=(0..<464).map{index in SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test/\(index)"),"bookSourceName":.string("测试\(index)"),"jsLib":.string(String(repeating:"a",count:index<3 ? 272000:13000))])}
         let data=try SourceCodec.encode(docs)

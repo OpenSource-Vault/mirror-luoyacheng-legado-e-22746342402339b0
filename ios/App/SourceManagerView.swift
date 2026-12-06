@@ -39,8 +39,6 @@ struct SourceJSONFile:FileDocument {
     @State private var groupDialog=false
     @State private var groupAdd=true
     @State private var manageGroups=false
-    @State private var manifest:[String]=[]
-    @State private var manifestImport=false
     @State private var shareURL:URL?
     @State private var sharing=false
     @State private var groupText=""
@@ -48,14 +46,11 @@ struct SourceJSONFile:FileDocument {
     @State private var exportFile=SourceJSONFile()
     @State private var exporting=false
     @State private var importing=false
-    @State private var originalImport:OriginalImportTarget?
-    @State private var pendingImportResult:ManagedImportResult?
     @State private var descending=false
     @State private var domainGrouping=false
     @State private var domainSort="manual"
     @State private var discoveryFilter=0
     @State private var loginFilter=false
-    @State private var importMode:SourceImportMode = .keepExisting
     @State private var textImport=false
     @State private var networkImport=false
     @State private var passphraseImport=false
@@ -117,6 +112,16 @@ struct SourceJSONFile:FileDocument {
     private var sourceList:some View {
         List {
             if selecting && kind == .rss { batchSection }
+            if kindRecords.isEmpty{
+                Section{
+                    VStack(spacing:12){
+                        Text(kind == .book ? "还没有书源":"还没有订阅源").foregroundStyle(.secondary)
+                        Button("本地导入",systemImage:"doc.badge.plus"){importing=true}
+                            .buttonStyle(.borderedProminent).accessibilityIdentifier("source.localImport")
+                        Button("网络导入",systemImage:"globe"){networkImport=true}.buttonStyle(.borderless)
+                    }.frame(maxWidth:.infinity).padding(.vertical,20)
+                }.listRowBackground(Color.clear)
+            }
             if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .safeAreaInset(edge:.bottom){if selecting || kind == .book{selectionBar}}
@@ -125,7 +130,7 @@ struct SourceJSONFile:FileDocument {
             Section {
                 HStack {
                     Button { networkImport=true } label:{Label("网络导入",systemImage:"globe").frame(maxWidth:.infinity)}.buttonStyle(.borderedProminent)
-                    Button { importMode = .keepExisting;importing=true } label:{Label("本地导入",systemImage:"doc.badge.plus").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
+                    Button { importing=true } label:{Label("本地导入",systemImage:"doc.badge.plus").frame(maxWidth:.infinity)}.buttonStyle(.bordered)
                 }
                 HStack(spacing:16){
                     ReaderMetric(title:"全部",value:kindRecords.count,icon:"books.vertical")
@@ -255,7 +260,7 @@ struct SourceJSONFile:FileDocument {
             if mainPopup{
                 ReaderOriginalPopup(count:kind == .book ? 6:10,close:{mainPopup=false}){
                     Button{mainPopup=false;structuredEditor=EditorTarget(original:nil)}label:{ReaderPopupRow(title:kind == .book ? "新建书源":"新建订阅源",icon:"plus")}.buttonStyle(.plain)
-                    Button{mainPopup=false;importing=true}label:{ReaderPopupRow(title:"本地导入",icon:"square.and.arrow.down")}.buttonStyle(.plain)
+                    Button{mainPopup=false;importing=true}label:{ReaderPopupRow(title:"本地导入",icon:"square.and.arrow.down")}.buttonStyle(.plain).accessibilityIdentifier("source.menu.localImport")
                     Button{mainPopup=false;networkImport=true}label:{ReaderPopupRow(title:"网络导入",icon:"square.and.arrow.down")}.buttonStyle(.plain)
                     Button{mainPopup=false;qrImport=true}label:{ReaderPopupRow(title:"二维码导入",icon:"qrcode")}.buttonStyle(.plain)
                     Button{domainGrouping.toggle();mainPopup=false}label:{ReaderPopupRow(title:"按域名分组显示",checked:domainGrouping)}.buttonStyle(.plain)
@@ -320,39 +325,12 @@ struct SourceJSONFile:FileDocument {
         .sheet(isPresented:$qrImport) { SourceQRImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
         .sheet(isPresented:$networkImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in applyImport(result)} }
         .sheet(isPresented:$passphraseImport){SourcePassphraseView(repository:repository,kind:kind){result in applyImport(result)}}
-        .sheet(isPresented:$manifestImport){NetworkSourceImportView(repository:repository,originalKind:kind,initialManifest:manifest){result in applyImport(result)}}
         .sheet(isPresented:$manageGroups){OriginalSourceGroupManager(kind:kind,records:$records,repository:repository)}
         .sheet(isPresented:$sharing,onDismiss:{if let shareURL{try? FileManager.default.removeItem(at:shareURL.deletingLastPathComponent())};shareURL=nil}){if let shareURL{NavigationStack{ShareLink(item:shareURL).padding().navigationTitle("分享选中书源")}}}
     }
     private var filePresentation:some View {
         importPresentation
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]) { result in
-            if case .failure(let error)=result{if (error as NSError).code != NSUserCancelledError{status=error.localizedDescription};return}
-            guard !busy,case .success(let url)=result else{return}
-            let scoped=url.startAccessingSecurityScopedResource()
-            busy=true
-            Task{@MainActor in
-                defer{if scoped{url.stopAccessingSecurityScopedResource()};busy=false}
-                do{
-                    let payload=try await repository.readSourcePayload(url)
-                    switch payload{
-                    case .manifest(let urls):
-                        busy=false;manifest=urls;manifestImport=true
-                    case .documents(let incoming):
-                        let value=try OriginalSourceImport(incoming:incoming,current:try await repository.load(),kind:kind)
-                        // Finish the busy state before presenting the preview.
-                        busy=false;originalImport=OriginalImportTarget(value:value)
-                    }
-                }catch is CancellationError{}catch{status="本地导入失败：\(error.localizedDescription)"}
-            }
-        }
-        .sheet(item:$originalImport,onDismiss:{
-            if let result=pendingImportResult{pendingImportResult=nil;applyImport(result)}
-        }){target in
-            OriginalSourceImportView(preview:target.value,repository:repository){result in
-                records=result.records;pendingImportResult=result
-            }
-        }
+        .sourceLocalImporter(isPresented:$importing,repository:repository,preferredKind:kind,onSave:applyImport)
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:kind == .book ? "book-sources" : "rss-sources") { result in
             if case .failure=result { status="导出失败" }
         }
@@ -460,9 +438,8 @@ struct SourceJSONFile:FileDocument {
     private func applyImport(_ result:ManagedImportResult) {
         records=result.records
         keyword="";selectGroup();onlyScript=false;selection=[]
-        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(kindRecords.count) 条；尚未验证在线可用性。"
+        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(result.records.filter{$0.kind == .book}.count) 条书源、\(result.records.filter{$0.kind == .rss}.count) 条订阅源；尚未验证在线可用性。"
     }
-    private struct OriginalImportTarget:Identifiable {let id=UUID();let value:OriginalSourceImport}
     private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }
 }
 
