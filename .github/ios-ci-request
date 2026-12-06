@@ -1,2 +1,2 @@
-F
-RC.6 build 30: user-authorized release of P0-P5 consolidation after successful E run 47681946341. Re-run complete tests, simulator and ARM64 builds, IPA and evidence gates. Independent prerelease.
+E
+RC.6 device-feedback: UI, icon, paging, local import hub, reader defaults and cover reuse. Full tests and unsigned builds, no release.

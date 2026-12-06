@@ -161,6 +161,14 @@ struct ReaderSettingsLabel:View{
 
 // Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
 @MainActor enum ReaderSourceImage {
+    private struct Cached{let source:SourceDocument;let image:UIImage}
+    private static var shared:[String:Cached]=[:]
+    private static func key(_ url:URL,source:SourceDocument)->String{source.id+"\u{1f}"+url.absoluteString}
+    static func cached(_ raw:String,source:SourceDocument)->UIImage?{
+        guard let (_,url)=target(raw,source:source,allowCrossOrigin:true),
+              let entry=shared[key(url,source:source)],entry.source==source else{return nil}
+        return entry.image
+    }
     static func target(_ raw:String,source:SourceDocument,allowCrossOrigin:Bool=false)->(HTTPSOrigin,URL)?{
         guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
               let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil,
@@ -181,7 +189,10 @@ struct ReaderSettingsLabel:View{
               w>0,h>0,w<=4096,h<=4096,
               let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
         guard lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
-        return UIImage(cgImage:thumb)
+        let result=UIImage(cgImage:thumb)
+        if shared.count>=64{shared.removeAll()}
+        shared[key(url,source:source)]=Cached(source:source,image:result)
+        return result
     }
 }
 
@@ -227,9 +238,9 @@ struct ReaderResultBookCover:View{
     private let attemptLimit=192
 
     func image(for hit:SearchHit,source:SourceDocument?)->UIImage?{
-        guard let source,source.id==hit.sourceID,let url=hit.coverURL,
-              let entry=entries[Key(sourceID:hit.sourceID,url:url)],entry.source==source else{return nil}
-        return entry.image
+        guard let source,source.id==hit.sourceID,let url=hit.coverURL else{return nil}
+        if let entry=entries[Key(sourceID:hit.sourceID,url:url)],entry.source==source{return entry.image}
+        return ReaderSourceImage.cached(url.absoluteString,source:source)
     }
     private func candidates(_ hits:[SearchHit],sources:[SourceDocument])->[Candidate]{
         let byID=Dictionary(sources.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})

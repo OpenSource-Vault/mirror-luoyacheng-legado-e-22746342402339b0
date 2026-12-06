@@ -229,8 +229,8 @@ import LocalBookCore
                 Button{setBookAnimation(nil)}label:{if bookAnimation==nil{Label("跟随全局",systemImage:"checkmark")}else{Text("跟随全局")}}
                 ForEach(OriginalPageAnimation.allCases,id:\.self){value in Button{setBookAnimation(value)}label:{if bookAnimation==value{Label(value.title,systemImage:"checkmark")}else{Text(value.title)}}}
             }.disabled(currentBook==nil || work != nil)
-            Toggle("替换净化",isOn:$replaceEnabled)
-            Toggle("移除重复标题",isOn:$removeDuplicateTitle)
+            Toggle(isOn:$replaceEnabled){Label("替换净化",systemImage:"text.badge.checkmark")}
+            Toggle(isOn:$removeDuplicateTitle){Label("移除重复标题",systemImage:"text.line.first.and.arrowtriangle.forward")}
             Button("阅读设置",systemImage:"gearshape"){settings=true}
             if layout.showBrightness{Button("亮度",systemImage:"sun.max"){brightnessSheet=true}}
             if source != nil{Button("书源高级设置",systemImage:"slider.horizontal.3"){sourceAdvancedSheet=true}}

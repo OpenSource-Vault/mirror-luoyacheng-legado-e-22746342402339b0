@@ -176,7 +176,7 @@ import WebLoginCore
             }label:{ReaderHeaderIcon(name:"ellipsis")}}
         }
         .onAppear{if !initialPrompt{initialPrompt=true;load()}}
-        .onChange(of:source){_,_ in work?.cancel();hits=[];loadedPage=nil;covers.reset();message="书源已更新，请重新加载"}
+        .onChange(of:source){_,_ in nextPageTask?.cancel();work?.cancel();hits=[];loadedPage=nil;reachedEnd=true;pageFailed=true;covers.reset();message="书源已更新，请刷新"}
         .onDisappear{nextPageTask?.cancel();work?.cancel();covers.cancel()}
     }
     private var resultSection:some View{

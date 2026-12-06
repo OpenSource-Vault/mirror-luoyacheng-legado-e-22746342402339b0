@@ -32,6 +32,8 @@ import UniformTypeIdentifiers
     @State private var initialLoad=false
     @State private var allowPOST=false
     @State private var coverWork:Task<Void,Never>?
+    @State private var approveCover=false
+    private var rawCover:String?{detail?.book.fields["coverUrl"]?.string ?? hit.coverURL?.absoluteString}
     @State private var saved=false
     @State private var openReading=false
     @State private var showTOC=false
@@ -51,6 +53,7 @@ import UniformTypeIdentifiers
                         if let cover{Image(uiImage:cover).resizable().scaledToFit()}
                         else{Text(detail?.book.title ?? hit.name).font(.subheadline).multilineTextAlignment(.center).padding(10)}
                     }.frame(width:110,height:160)
+                    .onTapGesture{if cover==nil,rawCover != nil{approveCover=true}}
                     Text(detail?.book.title ?? hit.name).font(.title3).bold()
                     if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
@@ -113,8 +116,12 @@ import UniformTypeIdentifiers
                 allowScriptNetwork=permission.allowScriptNetwork;persistVariables=permission.scriptStorage != nil
                 activePermission=permission
             }
+            loadCover()
             load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
+        .confirmationDialog("加载书籍封面？",isPresented:$approveCover,titleVisibility:.visible){
+            Button("加载"){loadCover(explicit:true)}
+        }message:{Text(coverConsent)}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel();coverWork?.cancel();detailMenu=false}
     }
@@ -150,7 +157,7 @@ import UniformTypeIdentifiers
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:granted)
                 let loaded=try await plan.load(using:transport)
                 try Task.checkCancellation()
-                detail=loaded;cover=nil;switchIndex=nil
+                detail=loaded;switchIndex=nil
                 if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{saved=true}
                 loadCover()
                 if let old=switchFrom {
@@ -170,16 +177,21 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private func loadCover(){
+    private var coverConsent:String{
+        guard let raw=rawCover,let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let origin=HTTPSOrigin(url) else{return "封面地址不受支持。"}
+        return "仅匿名访问 "+origin.display+" 的该图片，不发送登录信息。"
+    }
+    private func loadCover(explicit:Bool=false){
         coverWork?.cancel()
-        guard let raw=detail?.book.fields["coverUrl"]?.string ?? hit.coverURL?.absoluteString,
-              ReaderSourceImage.target(raw,source:source) != nil else{return}
+        guard let raw=rawCover else{return}
+        if let cached=ReaderSourceImage.cached(raw,source:source){cover=cached;return}
+        guard ReaderSourceImage.target(raw,source:source,allowCrossOrigin:explicit) != nil else{return}
         coverWork=Task{@MainActor in
             do{
                 guard try await repository.load().contains(source) else{return}
-                guard let lease=activePermission?.authorization,
-                      lease.isActive(capability:.anonymousImage) else{return}
-                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,authorization:lease)
+                let lease=activePermission?.authorization
+                if !explicit{guard let lease,lease.isActive(capability:.anonymousImage) else{return}}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,authorization:explicit ? nil:lease,allowCrossOrigin:explicit)
                 try Task.checkCancellation()
                 guard try await repository.load().contains(source) else{return}
                 cover=image
@@ -226,6 +238,13 @@ import UniformTypeIdentifiers
     @AppStorage("reader.ccssne.shelf.columns") private var columns=0
     @AppStorage("reader.ccssne.shelf.showUnread") private var showUnread=true
     @AppStorage("reader.ccssne.shelf.showUpdate") private var showUpdate=true
+    @AppStorage("reader.ccssne.shelf.showPending") private var showPending=false
+    @AppStorage("reader.ccssne.shelf.quickActions") private var quickActions=false
+    @State private var shelfExchange=false
+    private var pendingCount:Int{
+        let eligible=visible.filter{book in !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}
+        return ShelfRefreshPolicy.due(eligible,now:Date(),intervalHours:autoRefreshHours).count
+    }
     @State private var details:LibraryRecord?
     @State private var openingBook:LibraryRecord?
     @AppStorage("reader.ccssne.shelf.sort") private var sort:OriginalShelfSort = .recent
@@ -315,13 +334,16 @@ import UniformTypeIdentifiers
 
     private var shelfGroupPresentation:some View{
         shelfNavigation
-            .confirmationDialog("本地书籍",isPresented:$localChoice,titleVisibility:.visible){
-                Button("TXT"){importing=true};Button("EPUB"){importingEPUB=true}
+            .sheet(isPresented:$localChoice,onDismiss:{Task{await reload()}}){LocalBookImportHub(repository:repository)}
+            .sheet(isPresented:$shelfExchange,onDismiss:{Task{await reload()}}){
+                ShelfExchangeHub(records:records,repository:repository,transport:transport,group:group,books:visible)
             }
             .sheet(isPresented:$layoutSheet){NavigationStack{Form{
                 Picker("布局",selection:$columns){Text("列表").tag(0);ForEach(3...6,id:\.self){Text("\($0)列宫格").tag($0)}}
                 Toggle("显示未读数",isOn:$showUnread)
                 Toggle("显示最后更新时间",isOn:$showUpdate)
+                Toggle("显示等待更新数量",isOn:$showPending)
+                Toggle("显示快捷功能",isOn:$quickActions)
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
@@ -421,6 +443,17 @@ import UniformTypeIdentifiers
     }
     private var shelfList:some View{
         VStack(spacing:0){
+            if !selecting,showPending || quickActions{
+                HStack(spacing:12){
+                    if showPending{Text("待更新 \(pendingCount) 本").font(.caption).foregroundStyle(.secondary)}
+                    Spacer()
+                    if quickActions{
+                        Button{localChoice=true}label:{Image(systemName:"square.and.arrow.down")}.accessibilityLabel("导入书籍")
+                        Button{batchRefresh=true}label:{Image(systemName:"arrow.clockwise")}.accessibilityLabel("更新目录").disabled(refreshSelection.isEmpty)
+                        Button{selecting=true}label:{Image(systemName:"checklist")}.accessibilityLabel("书架管理")
+                    }
+                }.buttonStyle(.plain).font(.subheadline).padding(.horizontal,16).padding(.vertical,8)
+            }
             if selecting{
                 HStack{
                     Button(Set(visible.map(\.id)).isSubset(of:selection) && !visible.isEmpty ? "取消全选":"全选"){let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}
@@ -726,7 +759,7 @@ import UniformTypeIdentifiers
         Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){shelfPopup.toggle()}}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90)).accessibilityLabel("更多")}.tint(chrome.headerInk)
     }
     private var shelfMenuPanel:some View{
-        ReaderOriginalPopup(count:13,close:{shelfPopup=false}){
+        ReaderOriginalPopup(count:12,close:{shelfPopup=false}){
             Button{shelfPopup=false;batchRefresh=true}label:{ReaderPopupRow(title:"更新目录")}.buttonStyle(.plain).disabled(refreshSelection.isEmpty)
             Button{shelfPopup=false;localChoice=true}label:{ReaderPopupRow(title:"本地书籍")}.buttonStyle(.plain)
             Button{shelfPopup=false;selecting.toggle();selection.removeAll()}label:{ReaderPopupRow(title:selecting ? "退出管理":"书架管理")}.buttonStyle(.plain)
@@ -735,8 +768,7 @@ import UniformTypeIdentifiers
             Button{shelfPopup=false;androidGroupImport=true}label:{ReaderPopupRow(title:"导入原版分组")}.buttonStyle(.plain)
             Button{shelfPopup=false;layoutSheet=true}label:{ReaderPopupRow(title:"书架布局")}.buttonStyle(.plain)
             Button{shelfPopup=false;openManualOrder()}label:{ReaderPopupRow(title:"手动调整书籍顺序")}.buttonStyle(.plain).disabled(books.count<2 || books.count>4096)
-            Button{shelfPopup=false;do{shelfFile=SourceJSONFile(data:try OriginalShelfEntry.encode(visible));shelfExport=true}catch{self.error=error.localizedDescription}}label:{ReaderPopupRow(title:"导出书架")}.buttonStyle(.plain)
-            Button{shelfPopup=false;shelfImport=true}label:{ReaderPopupRow(title:"导入书架")}.buttonStyle(.plain)
+            Button{shelfPopup=false;shelfExchange=true}label:{ReaderPopupRow(title:"书架 / 书单导入导出",icon:"arrow.up.arrow.down.square")}.buttonStyle(.plain)
             Button{shelfPopup=false;shelfMenuDestination="history"}label:{ReaderPopupRow(title:"阅读历史")}.buttonStyle(.plain)
             Button{shelfPopup=false;autoRefreshSettings=true}label:{ReaderPopupRow(title:"自动更新设置")}.buttonStyle(.plain)
             Button{shelfPopup=false;shelfMenuDestination="log"}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
@@ -794,7 +826,7 @@ import UniformTypeIdentifiers
     }
     private func shelfLabel(_ book:LibraryRecord)->some View{
         HStack(alignment:.top,spacing:12){
-            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:shelfImages[shelfImageKey(book)]).frame(width:66,height:92)
+            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).frame(width:66,height:92)
             VStack(alignment:.leading,spacing:5){
                 HStack{
                     Text(book.title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary).lineLimit(1)
@@ -810,10 +842,15 @@ import UniformTypeIdentifiers
         }.padding(.vertical,6)
     }
     private func shelfCover(_ book:LibraryRecord)->some View{
-        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:shelfImages[shelfImageKey(book)]).overlay(alignment:.topTrailing){
+        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).overlay(alignment:.topTrailing){
             let unread=OriginalShelfReadStatus.unread(book)
             if showUnread,unread>0{Text(String(unread)).font(.caption2).padding(4).foregroundStyle(.white).background(Color.accentColor,in:Capsule())}
         }
+    }
+    private func displayedShelfCover(_ book:LibraryRecord)->UIImage?{
+        guard let raw=book.fields["coverUrl"]?.string,
+              let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return nil}
+        return ReaderSourceImage.cached(raw,source:source) ?? shelfImages[shelfImageKey(book)]
     }
     private func shelfImageKey(_ book:LibraryRecord)->String{book.id+"\u{1f}"+(book.fields["coverUrl"]?.string ?? "")}
     private var shelfCoverConsent:String{

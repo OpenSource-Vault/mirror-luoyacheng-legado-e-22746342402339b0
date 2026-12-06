@@ -5,6 +5,8 @@ import StorageCore
 
 @MainActor struct TXTImportView:View{
     let repository:SourceRepository
+    var localOnly=false
+    var networkOnly=false
     @Environment(\.dismiss) private var dismiss
     @State private var picking=false
     @State private var bytes:Data?
@@ -21,14 +23,14 @@ import StorageCore
     var body:some View{
         NavigationStack{
             Form{
-                Section("本地文件"){
+                if !networkOnly{Section("本地文件"){
                     Button("选择 TXT 文件"){picking=true}.disabled(busy)
                     if !filename.isEmpty{Text(filename)}
                     Text("最大 16 MiB；导入后保留解析文本和原文件，可原样导出。不上传任何内容。").font(.caption)
-                }
-                RemoteBookFileSection(extensionName:"txt",maxBytes:16*1024*1024){data,name in
+                }}
+                if !localOnly{RemoteBookFileSection(extensionName:"txt",maxBytes:16*1024*1024){data,name in
                     bytes=data;filename=name+".txt";title=name;preview=nil;message="网络文件已下载，请解析预览"
-                }.disabled(busy)
+                }.disabled(busy)}
                 Section("导入配置"){
                     TextField("书名",text:$title)
                     TextField("作者（可选）",text:$author)

@@ -54,7 +54,7 @@ struct ReadingSettingsView:View{
                         .padding(CGFloat(preferences.validated.margin)).frame(maxWidth:.infinity,alignment:.leading)
                         .background{ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().opacity(preferences.backgroundOpacity).clipped()}}.clipped()}
                 }
-                Button("恢复默认设置"){preferences=ReadingPreferences()}
+                Button("应用中文小说默认排版"){preferences=ReadingPreferences()}
             }.sheet(isPresented:$styleLibrary){OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout)}
             .sheet(isPresented:$backgroundLibrary){NavigationStack{ScrollView{LazyVGrid(columns:[GridItem(.adaptive(minimum:100))]){ForEach(OriginalReaderStyle.backgrounds){item in Button{preferences.backgroundAsset=item.asset;backgroundLibrary=false}label:{VStack{Image(item.asset).resizable().scaledToFill().frame(height:120).clipped();Text(item.name).font(.caption)}}.buttonStyle(.plain)}}.padding()}.navigationTitle("背景图片").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){backgroundLibrary=false}}}}}
             .navigationTitle("界面").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){preferences=preferences.validated;dismiss()}}}
