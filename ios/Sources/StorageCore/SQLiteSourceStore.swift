@@ -39,7 +39,7 @@ public struct SQLiteSourceStore: Sendable {
             }
         }
     }
-    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode,expected:SourceUpdatePreview?=nil,commitCheck:(@Sendable ()->Bool)?=nil)throws->ManagedImportResult {
+    public func importManaged(_ incoming:[SourceDocument],mode:SourceImportMode,expected:SourceUpdatePreview?=nil,commitCheck:(@Sendable ()->Bool)?=nil,previewRows:[ImportSourceRow]?=nil,verifyReadback:Bool=false)throws->ManagedImportResult {
         try withDatabase { db in
             try migrate(db)
             return try transaction(db) {
@@ -49,6 +49,10 @@ public struct SQLiteSourceStore: Sendable {
                     guard unique==expected.incoming,expected.matches(current) else{throw SourceEditError.conflict}
                 }
                 let existing=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
+                if let previewRows{
+                    guard previewRows.count==unique.count,Set(previewRows.map(\.id))==Set(unique.map(\.id)),
+                          previewRows.allSatisfy({existing[$0.id]==$0.current}) else{throw SourceEditError.conflict}
+                }
                 let accepted=unique.filter{ if case .replaceExisting=mode { return true };return existing[$0.id]==nil }
                 let inserted=accepted.filter{existing[$0.id]==nil}.count
                 let updated=accepted.filter{existing[$0.id] != nil && existing[$0.id] != $0}.count
@@ -64,7 +68,19 @@ public struct SQLiteSourceStore: Sendable {
                 }
                 try Task.checkCancellation()
                 guard commitCheck?() ?? true else{throw NetworkError.authorizationDenied}
-                return ManagedImportResult(records:merged,inserted:inserted,replaced:updated,skipped:unique.count-inserted-updated,duplicates:incoming.count-unique.count)
+                var resultRecords=merged
+                if verifyReadback{
+                    // Verify within the same write transaction, so a readback
+                    // mismatch rolls back rather than reporting a false success.
+                    let persisted=try read(db)
+                    let byID=Dictionary(uniqueKeysWithValues:persisted.map{($0.id,$0)})
+                    guard persisted.count==merged.count,merged.allSatisfy({byID[$0.id]==$0}) else{
+                        throw StorageError("书源保存校验失败，导入已回滚")
+                    }
+                    resultRecords=persisted
+                    try Task.checkCancellation()
+                }
+                return ManagedImportResult(records:resultRecords,inserted:inserted,replaced:updated,skipped:unique.count-inserted-updated,duplicates:incoming.count-unique.count)
             }
         }
     }
@@ -1228,7 +1244,7 @@ public actor SourceRepository {
     public func importManagedFile(_ url:URL,mode:SourceImportMode)throws->ManagedImportResult {
         try store.importManaged(readFile(url),mode:mode)
     }
-    public func importPreview(_ documents:[SourceDocument],mode:SourceImportMode)throws->ManagedImportResult {
+    public func importPreview(_ documents:[SourceDocument],mode:SourceImportMode,previewRows:[ImportSourceRow]?=nil)throws->ManagedImportResult {
         // Validate individually, not by re-encoding the entire selected collection
         // into another giant array. Preserve all imported fields, including scripts,
         // and do not impose HTTP URL requirements on stored identities.
@@ -1243,7 +1259,7 @@ public actor SourceRepository {
             guard try SourceCodec.decode(bytes)==[doc] else{throw SourceImportError.invalidRecord(index)}
             try Task.checkCancellation()
         }
-        return try store.importManaged(documents,mode:mode)
+        return try store.importManaged(documents,mode:mode,previewRows:previewRows,verifyReadback:true)
     }
     public func hasSubscriptionRollback()throws->Bool{try store.hasSubscriptionRollback()}
     public func restoreSubscriptionRollback()throws->[SourceDocument]{try store.restoreSubscriptionRollback()}

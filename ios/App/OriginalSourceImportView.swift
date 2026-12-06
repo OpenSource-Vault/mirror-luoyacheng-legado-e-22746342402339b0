@@ -25,11 +25,27 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
     @State private var groupDialog=false
     @State private var busy=false
     @State private var message:String?
+    @State private var refreshRequired=false
+    @Environment(\.readerChrome) private var chrome
     @State private var inspected:ImportSourceRow?
     @Environment(\.dismiss) private var dismiss
     var body:some View{
         NavigationStack{
-            List(activePreview.rows){row in
+            List{
+                Section{
+                    HStack{
+                        Text("新增 \(activePreview.rows.filter{$0.state == .new}.count)")
+                        Spacer()
+                        Text("更新 \(activePreview.rows.filter{$0.state == .update}.count)")
+                        Spacer()
+                        Text("已有 \(activePreview.rows.filter{$0.state == .existing}.count)")
+                    }.font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    if refreshRequired{
+                        Button("刷新导入预览"){refreshPreview()}.foregroundStyle(chrome.accent)
+                        Text("书源已变化，请重新核对后确认。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(activePreview.rows){row in
                 HStack(spacing:8){
                     Button{toggle(row.id)}label:{
                         HStack(spacing:12){
@@ -39,9 +55,12 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     }.buttonStyle(.borderless)
                     Text(row.state == .new ? "新增":row.state == .update ? "更新":"已有").foregroundStyle(.secondary).font(.subheadline)
                     Button("打开"){inspected=row}.buttonStyle(.borderless).font(.subheadline)
-                }.padding(.vertical,4)
-            }.listStyle(.plain)
-            .navigationTitle("导入书源").navigationBarTitleDisplayMode(.inline)
+                }.padding(.vertical,4).listRowBackground(Color.clear)
+                }
+            }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+            .navigationTitle(preview.rows.first?.incoming.kind == .rss ? "导入订阅源":"导入书源").navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
+            .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .toolbar{
                 ToolbarItem(placement:.topBarTrailing){Button("自定义分组"){groupDialog=true}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
@@ -61,7 +80,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     }
                     Spacer()
                     Button("取消"){dismiss()}
-                    Button("确定"){save()}.disabled(selection.isEmpty)
+                    Button("确定"){save()}.disabled(selection.isEmpty || refreshRequired)
                 }
                 }.padding(16).background(Color(uiColor:.systemBackground)).disabled(busy)
             }
@@ -85,15 +104,32 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
         let ids=Set(activePreview.rows.filter{$0.state==state}.map(\.id))
         if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}
     }
+    private func refreshPreview(){
+        guard !busy,let kind=activePreview.rows.first?.incoming.kind else{return}
+        busy=true
+        Task{@MainActor in
+            defer{busy=false}
+            do{
+                let refreshed=try OriginalSourceImport(incoming:activePreview.rows.map(\.incoming),current:try await repository.load(),kind:kind)
+                editedPreview=refreshed
+                // Re-select only new/update rows, not records that became existing.
+                selection=refreshed.initiallySelected
+                refreshRequired=false
+            }catch{message=error.localizedDescription}
+        }
+    }
     private func save(){
+        guard !busy,!refreshRequired else{return}
         busy=true
         Task{@MainActor in
             defer{busy=false}
             do{
                 let docs=try activePreview.selected(selection,keepName:keepName,keepGroup:keepGroup,keepEnable:keepEnable,group:group,appendGroup:appendGroup)
-                let result=try await repository.importPreview(docs,mode:.replaceExisting)
+                let rows=activePreview.rows.filter{selection.contains($0.id)}
+                let result=try await repository.importPreview(docs,mode:.replaceExisting,previewRows:rows)
                 onSave(result);dismiss()
-            }catch{message=error.localizedDescription}
+            }catch SourceEditError.conflict{refreshRequired=true;message="预览期间书源已变化，未写入任何记录。请刷新预览后再确认。"}
+            catch{message=error.localizedDescription}
         }
     }
 }

@@ -248,7 +248,8 @@ struct SourceJSONFile:FileDocument {
         sourceList
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(kind == .book ? "书源":"订阅源")
-        .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
+        // Batch operations must never silently affect hidden filter results.
+        .onChange(of:visible.map(\.id)){_,ids in selection.formIntersection(Set(ids))}
         .navigationDestination(isPresented:$showHelp){CompatibilityView()}
         .overlay{
             if mainPopup{
@@ -459,7 +460,7 @@ struct SourceJSONFile:FileDocument {
     private func applyImport(_ result:ManagedImportResult) {
         records=result.records
         keyword="";selectGroup();onlyScript=false;selection=[]
-        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(kindRecords.count) 条；尚未验证可用性。"
+        status="新增 \(result.inserted)，更新 \(result.replaced)，跳过 \(result.skipped)，文件内重复 \(result.duplicates)。当前共 \(kindRecords.count) 条；尚未验证在线可用性。"
     }
     private struct OriginalImportTarget:Identifiable {let id=UUID();let value:OriginalSourceImport}
     private struct EditorTarget:Identifiable { let id=UUID();let original:SourceDocument? }

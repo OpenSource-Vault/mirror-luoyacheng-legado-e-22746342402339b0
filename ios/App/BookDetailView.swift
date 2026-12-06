@@ -382,11 +382,10 @@ import UniformTypeIdentifiers
             HStack(spacing:20){
                 groupTab(groupTitle("全部",key:groupKey(nil)),value:nil)
                 ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in systemTab(item)}
-                ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0)) && nameHasBooks($0)},id:\.self){name in groupTab(name,value:name)}
+                ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in groupTab(name,value:name)}
             }.padding(.horizontal,2)
         }.frame(height:44).frame(maxWidth:230,alignment:.leading)
     }
-    private func nameHasBooks(_ name:String)->Bool{!books.isEmpty || group==name}
     private func groupTab(_ name:String,value:String?)->some View{
         Button{systemGroup=nil;group=value}label:{
             VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:systemGroup==nil && group==value ? .medium:.regular));Rectangle().fill(systemGroup==nil && group==value ? chrome.accent:.clear).frame(height:2)}
@@ -461,7 +460,7 @@ import UniformTypeIdentifiers
             ScrollView{
                 VStack(spacing:0){
                     groupManagerRow("全部",value:nil,builtin:true)
-                    ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || records.contains(where:{$0.bookType == .video}) || groupSettings[$0.key] != nil || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
+                    ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || groupSettings[$0.key] != nil || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
                     ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
                 }
             }

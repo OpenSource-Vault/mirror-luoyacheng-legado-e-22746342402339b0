@@ -27,6 +27,31 @@ final class SQLiteSourceStoreTests: XCTestCase {
         XCTAssertEqual(try SQLiteSourceStore(file:db).load(),incoming)
     }
 
+    func testPreviewConflictRollsBackWholeSelectionAndReadback()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let repository=SourceRepository(store:store)
+        func source(_ id:String,_ name:String)->SourceDocument{
+            SourceDocument(kind:.book,fields:["bookSourceUrl":.string(id),"bookSourceName":.string(name)])
+        }
+        let old=source("existing","旧"),changed=source("existing","后台更新"),incoming=source("existing","导入"),new=source("new","新增")
+        _ = try store.merge([old])
+        let preview=try OriginalSourceImport(incoming:[incoming,new],current:store.load(),kind:.book)
+        _ = try store.merge([changed])
+        do{
+            _ = try await repository.importPreview([incoming,new],mode:.replaceExisting,previewRows:preview.rows)
+            XCTFail("Stale preview must fail")
+        }catch SourceEditError.conflict{}
+        XCTAssertEqual(try store.load(),[changed])
+        let refreshed=try OriginalSourceImport(incoming:[incoming,new],current:store.load(),kind:.book)
+        let result=try await repository.importPreview([incoming,new],mode:.replaceExisting,previewRows:refreshed.rows)
+        XCTAssertEqual(result.inserted,1)
+        XCTAssertEqual(result.replaced,1)
+        XCTAssertEqual(result.records,try store.load())
+        XCTAssertEqual(result.records,[incoming,new])
+    }
+
     func testLargeFilePreviewCommitAndReopen()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
