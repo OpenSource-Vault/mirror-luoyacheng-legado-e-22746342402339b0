@@ -71,8 +71,10 @@ import ContentCore
             let client=SourceHTTPClient(cookiesEnabled:false,maxConcurrent:1,maxBytes:8*1024*1024,loginOrigin:origin)
             guard let until=claimed.networkAuthorizedUntil,Self.stillAuthorized(claimed,background:background) else{throw NetworkError.authorizationDenied}
             let grants=SourceAuthorizationStore(maxRequests:1,maxConcurrent:1)
-            let lease=try grants.grant(sourceKey:"rule-task:"+id.uuidString,origin:origin,expiresAt:min(until,Date().addingTimeInterval(120)))
-            let response=try await client.performAuthorized(SourceRequest(url:url),authorization:lease,additionalCheck:{Self.stillAuthorized(claimed,background:background)})
+            let sourceID="rule-task:"+id.uuidString
+            let lease=try grants.grant(sourceKey:sourceID,origin:origin,expiresAt:min(until,Date().addingTimeInterval(120)))
+            let context=try AuthorizedRequestContext(sourceID:sourceID,origin:origin,lease:lease,issuer:grants,capability:.page)
+            let response=try await SourceRequestExecutor.execute(SourceRequest(url:url),context:context,client:client,additionalCheck:{Self.stillAuthorized(claimed,background:background)})
             guard origin.allows(response.url) else{throw NetworkError.invalidURL}
             try Task.checkCancellation()
             guard Self.stillAuthorized(claimed,background:background),!paused,(!background || backgroundEnabled),catalogContains(claimed),
