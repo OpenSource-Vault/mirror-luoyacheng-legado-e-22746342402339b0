@@ -96,7 +96,8 @@ struct AppearanceSettingsView:View{
                 }
                 sectionTitle("iOS 平台")
                 settingsBlock{
-                    ReaderSettingsLabel(title:"应用图标与启动界面",subtitle:"当前使用内置阅读图标。iOS 的备用图标和启动屏需随应用构建；暂不支持动态更换。")
+                    NavigationLink{ReaderAlternateIconSettingsView()}label:{ReaderSettingsLabel(title:"应用图标",subtitle:"系统支持时切换已内置的原版备用图标")}.buttonStyle(.plain)
+                    ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
                     ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
                 }

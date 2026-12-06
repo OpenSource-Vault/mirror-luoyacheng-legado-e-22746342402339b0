@@ -3,3 +3,9 @@
 Reader.xcodeproj/
 DerivedData/
 App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+# Generated alternate icon and launch previews
+App/Assets.xcassets/Launcher*.appiconset/Icon.png
+App/Assets.xcassets/Launcher*Preview.imageset/Preview.png
+App/Assets.xcassets/ReaderDefaultIconPreview.imageset/Preview.png
+App/Assets.xcassets/ReaderLaunchLogo.imageset/Logo.png

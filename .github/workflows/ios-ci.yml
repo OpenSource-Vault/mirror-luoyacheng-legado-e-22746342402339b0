@@ -68,7 +68,7 @@ jobs:
       - name: Generate project
         if: steps.options.outputs.stage != 'T'
         run: |
-          brew install xcodegen
+          brew install xcodegen librsvg
           ./scripts/generate-project.sh
       - name: Build unsigned simulator app
         if: steps.options.outputs.stage != 'T'
