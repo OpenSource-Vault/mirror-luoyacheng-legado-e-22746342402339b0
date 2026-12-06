@@ -14,6 +14,16 @@ final class AudioTests:XCTestCase{
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"isPay":.bool(paid)])
         return try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url))))))
     }
+    func testStoredManifestPOSTRequiresExplicitGrant()throws{
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":1,"ruleContent":["content":"$.audio"]]))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(1)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"readerChapterRequestRule":.string(#"https://example.test/chapter,{"method":"POST","body":"id=1"}"#)])
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        XCTAssertThrowsError(try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin)))
+        let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:true))
+        XCTAssertEqual(plan.request.method,.post)
+        XCTAssertEqual(plan.request.body,Data("id=1".utf8))
+    }
     func testAudioSubContent()async throws{
         let plan=try plan(sub:"$.lyrics")
         let response=SourceResponse(data:Data(#"{"audio":"/track.mp3","lyrics":"[00:01.00]一"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)

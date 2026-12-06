@@ -67,8 +67,8 @@ import VideoCore
                 Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，HLS 入口支持同源未加密 MPEG-TS 点播；不支持直播、DRM 或付费内容。").font(.caption).foregroundStyle(.secondary)
             }.padding()
         }.navigationTitle("视频")
-        .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
-        .confirmationDialog("访问可信 HLS 点播源？",isPresented:$confirmStream,titleVisibility:.visible){Button("加载 HLS"){load(streaming:true)}}message:{Text("仅同源 HTTPS 未加密 TS 片段，按需下载，通过本机临时代理播放。不会传递登录凭证。")}
+        .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}
+        .confirmationDialog("访问可信 HLS 点播源？",isPresented:$confirmStream,titleVisibility:.visible){Button("加载 HLS"){load(streaming:true)};Button("允许 POST 并加载 HLS"){load(streaming:true,allowPOST:true)}}message:{Text("仅同源 HTTPS 未加密 TS 片段，按需下载，通过本机临时代理播放。不会传递登录凭证。")}
         .task{
             guard !initialized else{return};initialized=true
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
@@ -116,7 +116,7 @@ import VideoCore
         stream?.stop();stream=nil;file=nil;digest=nil;seconds=0;duration=0;seeking=false;pipActive=false;lastSaved = -10
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
-    private func load(streaming:Bool=false){
+    private func load(streaming:Bool=false,allowPOST:Bool=false){
         guard task==nil,let chapter else{return}
         player.pause();save()
         let prior=loaded ? Int(seconds):restored?.offset ?? 0,priorDigest=digest ?? restored?.contentDigest
@@ -127,8 +127,8 @@ import VideoCore
             defer{if let temporary{player.replaceCurrentItem(with:nil);try? FileManager.default.removeItem(at:temporary)};if let pendingStream{player.replaceCurrentItem(with:nil);pendingStream.stop()}}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-                let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,authorization:lease))
                 if streaming{
                     let manifest=plan.needsManifest ? try await transport.fetchPage(plan.request,source:source,permission:plan.permission):nil
                     let media=try await HLSLoopback.prepare(request:plan.videoRequest(manifest),origin:origin,authorization:lease,sourceID:source.id,issuer:transport.authorizationStore,variant:streamVariant)

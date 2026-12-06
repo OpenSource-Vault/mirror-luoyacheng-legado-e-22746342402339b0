@@ -16,6 +16,16 @@ final class VideoTests:XCTestCase{
         let dref=box("dref",Data([0,0,0,0,0,0,0,1])+url)
         return box("ftyp",Data("isom0000".utf8))+box("moov",box("trak",box("mdia",box("minf",box("dinf",dref)))))+box("mdat",Data([1,2,3]))
     }
+    func testStoredManifestPOSTRequiresExplicitGrant()throws{
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":4,"ruleContent":["content":"$.video"]]))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(4)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"readerChapterRequestRule":.string(#"https://example.test/chapter,{"method":"POST","body":"id=1"}"#)])
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        XCTAssertThrowsError(try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin)))
+        let plan=try VideoPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:true))
+        XCTAssertEqual(plan.request.method,.post)
+        XCTAssertEqual(plan.request.body,Data("id=1".utf8))
+    }
     func testMasterVariantSelection()throws{
         let base=URL(string:"https://example.test/master.m3u8")!,origin=try XCTUnwrap(HTTPSOrigin(base))
         let raw="#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh.m3u8\n"

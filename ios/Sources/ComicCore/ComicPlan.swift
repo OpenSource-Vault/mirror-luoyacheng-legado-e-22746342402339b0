@@ -28,7 +28,7 @@ public struct ComicPlan:Sendable{
         try OnlineSelector.validate(rule,list:false)
         if let approvedCDN{guard let origin=HTTPSOrigin(approvedCDN) else{throw SearchFailure.permission};cdnOrigin=origin}else{cdnOrigin=nil}
         self.source=source;self.permission=permission;self.rule=rule
-        request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+        request=try RuleRequestAddress.request(url:url,rule:chapter.fields["readerChapterRequestRule"]?.string,source:source,permission:permission)
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         identity=try encoder.encode([JSONValue.string("comic-v2"),.object(source.fields),.string(book.id),.object(chapter.fields)])
     }

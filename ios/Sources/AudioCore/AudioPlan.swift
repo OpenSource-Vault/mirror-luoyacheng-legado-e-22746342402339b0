@@ -27,11 +27,14 @@ public struct AudioPlan:Sendable{
         if !content.isEmpty{try OnlineSelector.validate(content,list:false);rule=content}else{rule=nil}
         if let raw=rules["subContent"]?.string,!raw.isEmpty{try OnlineSelector.validate(raw,list:false);subRule=raw}else{subRule=nil}
         self.source=source;self.permission=permission
-        request=try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+        request=try RuleRequestAddress.request(url:url,rule:chapter.fields["readerChapterRequestRule"]?.string,source:source,permission:permission)
     }
     public var needsManifest:Bool{rule != nil || subRule != nil}
     public func audioRequest(_ response:SourceResponse?=nil)throws->SourceRequest{
-        guard let rule else{return request}
+        guard let rule else{
+            guard request.method == .get else{throw SearchFailure.unsupported}
+            return request
+        }
         guard let response,permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else{throw SearchFailure.invalidResponse}
         let raw=try response.text()
         guard raw.utf8.count<=512*1024 else{throw SearchFailure.limit}
@@ -82,6 +85,7 @@ public struct AudioLoader:Sendable{
         let track:String?
         do{track=try await plan.subContent(response,using:transport)}catch is CancellationError{throw CancellationError()}catch{track=nil}
         try Task.checkCancellation()
+        guard plan.permission.allows(plan.request) else{throw SearchFailure.permission}
         return (bytes,track)
     }
 }

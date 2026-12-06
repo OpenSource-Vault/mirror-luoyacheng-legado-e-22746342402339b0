@@ -15,6 +15,16 @@ final class ComicTests:XCTestCase{
         let lease=try grants?.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60),approvedImageCDN:allowCDN ? cdn.flatMap{HTTPSOrigin($0)}:nil)
         return try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),approvedCDN:cdn)
     }
+    func testStoredManifestPOSTRequiresExplicitGrant()throws{
+        let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","bookSourceType":2,"ruleContent":["content":"$.images[*]"]]))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url),"readerMediaType":.integer(2)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter"),"index":.integer(0),"readerChapterRequestRule":.string(#"https://example.test/chapter,{"method":"POST","body":"id=1"}"#)])
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        XCTAssertThrowsError(try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin)))
+        let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:true))
+        XCTAssertEqual(plan.request.method,.post)
+        XCTAssertEqual(plan.request.body,Data("id=1".utf8))
+    }
     func testManifestOrderAndScope()throws{
         let plan=try plan()
         let response=SourceResponse(data:Data(#"{"images":["/a.jpg","/b.jpg","/a.jpg"]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)

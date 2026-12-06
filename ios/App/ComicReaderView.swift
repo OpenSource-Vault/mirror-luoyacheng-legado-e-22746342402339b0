@@ -55,7 +55,7 @@ import StorageCore
             }.padding()
         }.navigationTitle(chapter?.title ?? "漫画").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
-        .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}message:{Text("读取同源 HTTPS 图片及手动指定的匿名 CDN，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
+        .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}message:{Text("读取同源 HTTPS 图片及手动指定的匿名 CDN，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
         .sheet(isPresented:$cdnSheet){NavigationStack{Form{TextField("https://cdn.example.com",text:$cdnAddress).textInputAutocapitalization(.never).autocorrectionDisabled();Text("仅允许明确指定的 HTTPS 图片主机，不转发书源 Cookie、授权头或其他凭据；留空关闭。").font(.caption);Button("完成"){cdnSheet=false}}.navigationTitle("图片 CDN")}}
         .confirmationDialog("清除漫画临时缓存？",isPresented:$clearConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{do{try await cache.clear();status="漫画缓存已清除"}catch{status="清除失败"}}}}
         .task{
@@ -111,7 +111,7 @@ import StorageCore
             catch{status="阅读进度保存冲突，请重新进入";return nil}
         }
     }
-    private func load(){
+    private func load(allowPOST:Bool=false){
         guard work==nil,let chapter else{return}
         let prior=restored ?? digest.map{ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:page,contentDigest:$0)}
         digest=nil;lastSaved=nil;images=[];page=0;visiblePage=nil;total=0;status="读取图片列表"
@@ -122,8 +122,8 @@ import StorageCore
                 let raw=cdnAddress.trimmingCharacters(in:.whitespacesAndNewlines)
                 let cdn:URL?
                 if raw.isEmpty{cdn=nil}else{guard let url=URL(string:raw),HTTPSOrigin(url) != nil else{throw SearchFailure.permission};cdn=url}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:cdn.flatMap{HTTPSOrigin($0)})
-                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),approvedCDN:cdn)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail,approvedImageCDN:cdn.flatMap{HTTPSOrigin($0)})
+                let plan=try ComicPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,authorization:lease),approvedCDN:cdn)
                 let loader=ComicLoader(transport:transport,cache:cache)
                 let urls=try await loader.manifest(plan);total=urls.count
                 var bytes=0

@@ -133,7 +133,7 @@ import VideoCore
             Text(message).font(.caption)
             Text("同源完整音频文件，最多 8 MiB。不支持流媒体或付费内容。").font(.caption).foregroundStyle(.secondary)
         }.padding().navigationTitle("听书")
-        .confirmationDialog("访问可信书源并加载音频？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()}}
+        .confirmationDialog("访问可信书源并加载音频？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}
         .task{
             guard !initialized else{return};initialized=true
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
@@ -191,7 +191,7 @@ import VideoCore
         guard chapters.indices.contains(target) else{return}
         player.tick();save();player.stop();position=target;lyrics=nil;restored=nil;digest=nil;lastSaved = -10;message=""
     }
-    private func load(){
+    private func load(allowPOST:Bool=false){
         guard task==nil,let chapter else{return}
         player.tick();save()
         let prior=player.duration>0 ? Int(player.time):restored?.offset ?? 0
@@ -201,8 +201,8 @@ import VideoCore
             defer{task=nil}
             do{
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-                let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                let plan=try AudioPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,authorization:lease))
                 let loaded=try await AudioLoader(transport:transport).loadWithTrack(plan)
                 let data=loaded.data
                 if let track=loaded.track{lyrics=try? TimedText(data:Data(track.utf8),format:.lrc)}
