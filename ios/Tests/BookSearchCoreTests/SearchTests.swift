@@ -38,6 +38,27 @@ final class SearchTests:XCTestCase {
     func permission(_ source:SourceDocument,post:Bool=false)throws->SearchPermission {
         SearchPermission(sourceID:source.id,origin:try XCTUnwrap(HTTPSOrigin(try XCTUnwrap(URL(string:source.url)))),allowPOST:post)
     }
+    func testAutomaticEditionFallbackRespectsScopeAndRevocation()throws{
+        let first=try source("first",host:"first.example.test")
+        let second=try source("second",host:"second.example.test")
+        let third=try source("third",host:"third.example.test")
+        let issuer=SourceAuthorizationStore()
+        func hit(_ source:SourceDocument,_ name:String="书") -> SearchHit{
+            SearchHit(sourceID:source.id,sourceName:source.name,name:name,author:"作者",bookURL:URL(string:source.url+"/book")!,coverURL:nil,intro:"",kind:"",lastChapter:"",wordCount:"")
+        }
+        func grant(_ source:SourceDocument)throws->SearchPermission{
+            let origin=try permission(source).origin
+            let lease=try issuer.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60))
+            return SearchPermission(sourceID:source.id,origin:origin,authorization:lease)
+        }
+        let group=SearchGroup(id:"test",editions:[hit(first),hit(second),hit(third)])
+        let permissions=[first.id:try grant(first),second.id:try grant(second)]
+        XCTAssertEqual(SearchGrouping.readableEditions(group,sources:[first,second,third],permissions:permissions,issuer:issuer).map(\.sourceID),[first.id,second.id])
+        try issuer.revoke(sourceKey:first.id)
+        XCTAssertEqual(SearchGrouping.readableEditions(group,sources:[first,second,third],permissions:permissions,issuer:issuer).map(\.sourceID),[second.id])
+        let mismatch=SearchGroup(id:"mismatch",editions:[hit(first),hit(second,"别的书")])
+        XCTAssertTrue(SearchGrouping.readableEditions(mismatch,sources:[first,second],permissions:permissions,issuer:issuer).isEmpty)
+    }
     func testReaderPermissionReuseIsSourceBoundAndRevocable()throws{
         let item=try source()
         let other=try source("other",host:"other.example.test")

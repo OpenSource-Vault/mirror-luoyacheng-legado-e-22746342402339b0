@@ -38,7 +38,7 @@ import NetworkCore
                     Text("支持书源 JSON 和 sourceUrls 集合；集合地址确认后获取，不执行脚本。单文件及集合累计上限 32 MiB。").font(.caption)
                 }
                 
-                if originalKind == nil,!preview.isEmpty{
+                if passphrase != nil,!preview.isEmpty{
                     Section("预览 · \(preview.count) 条"){
                         ForEach(Array(preview.prefix(50).enumerated()),id:\.offset){item in
                             VStack(alignment:.leading){Text(item.element.name);Text(item.element.url).font(.caption).lineLimit(1)}
@@ -48,7 +48,7 @@ import NetworkCore
                     Toggle("覆盖已有同地址来源",isOn:$replace)
                     Button("确认导入 \(preview.count) 条"){save()}.disabled(saving || work != nil)
                 }
-            }.navigationTitle("网络导入")
+            }.navigationTitle("网络导入").readerThemedNavigation()
                 .sheet(item:$originalPreview,onDismiss:{
                     if let result=completedPreview{completedPreview=nil;onSave(result);dismiss()}
                 }){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in completedPreview=result}}
@@ -93,9 +93,8 @@ import NetworkCore
                 try Task.checkCancellation()
                 let filtered=passphrase?.kind.sourceKind.map{kind in documents.filter{$0.kind==kind}} ?? documents
                 guard !filtered.isEmpty else{throw SourceEditError.invalid}
-                if let kind=originalKind{
-                    originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:filtered,current:try await repository.load(),kind:kind))
-                }else{preview=filtered}
+                if passphrase != nil{preview=filtered}
+                else{originalPreview=ImportPreviewTarget(preview:try await repository.previewSourceDocuments(filtered,kind:originalKind))}
             }catch is CancellationError{}catch{self.error="导入失败：\(error.localizedDescription)"}
         }
     }
@@ -134,8 +133,7 @@ import NetworkCore
                     documents.append(contentsOf:batch)
                 }
                 try Task.checkCancellation()
-                let kind=originalKind ?? .book
-                originalPreview=ImportPreviewTarget(preview:try OriginalSourceImport(incoming:documents,current:try await repository.load(),kind:kind))
+                originalPreview=ImportPreviewTarget(preview:try await repository.previewSourceDocuments(documents,kind:originalKind))
             }catch is CancellationError{}catch{self.error="集合导入失败：\(error.localizedDescription)"}
         }
     }

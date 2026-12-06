@@ -19,6 +19,9 @@ import UniformTypeIdentifiers
     var switchFrom:LibraryRecord?=nil
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
     var initialPermission:SearchPermission?=nil
+    var onInitialFailure:(()->Void)?=nil
+    @State private var detailMenu=false
+    @State private var showDetailLog=false
     @State private var activePermission:SearchPermission?
     @State private var switchIndex:Int?=nil
     @State private var switchConfirm=false
@@ -80,14 +83,11 @@ import UniformTypeIdentifiers
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
         .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            ShareLink(item:hit.bookURL)
-            Button("刷新"){pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}.disabled(work != nil)
-            Button("规则访问设置"){detailOptions.toggle()}
-            Button("复制书籍链接"){UIPasteboard.general.string=hit.bookURL.absoluteString}
-            if let url=detail?.book.tocURL{Button("复制目录链接"){UIPasteboard.general.string=url}}
-            NavigationLink("日志"){DiagnosticsView()}
-        }label:{Image(systemName:"ellipsis")}}}
+        .toolbar{ToolbarItem(placement:.topBarTrailing){
+            Button{detailMenu.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("更多")
+        }}
+        .overlay{if detailMenu{detailMenuPanel}}
+        .navigationDestination(isPresented:$showDetailLog){DiagnosticsView().readerThemedNavigation()}
         .safeAreaInset(edge:.bottom){
             if switchFrom==nil{
                 HStack(spacing:0){
@@ -105,7 +105,10 @@ import UniformTypeIdentifiers
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission)}}
         .task{
             guard !initialLoad else{return};initialLoad=true
-            if let permission=initialPermission,permission.isReusable(for:source,issuer:transport.authorizationStore){
+            if let permission=initialPermission{
+                guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{
+                    status="书源访问已失效，请返回搜索或重试。";onInitialFailure?();return
+                }
                 allowPOST=permission.allowPOST;allowLogin=permission.allowLogin
                 allowScriptNetwork=permission.allowScriptNetwork;persistVariables=permission.scriptStorage != nil
                 activePermission=permission
@@ -113,12 +116,22 @@ import UniformTypeIdentifiers
             load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
-        .onDisappear{work?.cancel();coverWork?.cancel()}
+        .onDisappear{work?.cancel();coverWork?.cancel();detailMenu=false}
+    }
+    private var detailMenuPanel:some View{
+        ReaderOriginalPopup(count:detail?.book.tocURL == nil ? 5:6,close:{detailMenu=false}){
+            ShareLink(item:hit.bookURL){ReaderPopupRow(title:"分享书籍链接",icon:"square.and.arrow.up")}.buttonStyle(.plain)
+            Button{detailMenu=false;pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}label:{ReaderPopupRow(title:"刷新",icon:"arrow.clockwise")}.buttonStyle(.plain).disabled(work != nil)
+            Button{detailMenu=false;detailOptions.toggle()}label:{ReaderPopupRow(title:"高级设置",icon:"gearshape")}.buttonStyle(.plain)
+            Button{detailMenu=false;UIPasteboard.general.string=hit.bookURL.absoluteString}label:{ReaderPopupRow(title:"复制书籍链接")}.buttonStyle(.plain)
+            if let url=detail?.book.tocURL{Button{detailMenu=false;UIPasteboard.general.string=url}label:{ReaderPopupRow(title:"复制目录链接")}.buttonStyle(.plain)}
+            Button{detailMenu=false;showDetailLog=true}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
+        }
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
         let network=allowScript && allowScriptNetwork
-        let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:network,allowLogin:allowLogin)
+        let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:network,allowLogin:allowLogin,approvedImageCDN:origin)
         return SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowLogin:allowLogin,allowScriptNetwork:network,scriptStorage:allowScript && persistVariables ? repository.scriptStorage:nil,authorization:lease)
     }
     private func load(allowScript:Bool=false,allowPOST:Bool=false,reuse:Bool=false){
@@ -150,7 +163,11 @@ import UniformTypeIdentifiers
                     if saved{if action==2{openReading=true}}
                     else{handedOff=true;work=nil;save(loaded,read:action==2)}
                 }
-            }catch is CancellationError{status="已取消"}catch{pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"}
+            }catch is CancellationError{status="已取消"}catch{
+                if Task.isCancelled{return}
+                pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"
+                if reuse,detail==nil{onInitialFailure?()}
+            }
         }
     }
     private func loadCover(){
@@ -160,7 +177,9 @@ import UniformTypeIdentifiers
         coverWork=Task{@MainActor in
             do{
                 guard try await repository.load().contains(source) else{return}
-                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport)
+                guard let lease=activePermission?.authorization,
+                      lease.isActive(capability:.anonymousImage) else{return}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,authorization:lease)
                 try Task.checkCancellation()
                 guard try await repository.load().contains(source) else{return}
                 cover=image
@@ -182,7 +201,11 @@ import UniformTypeIdentifiers
         work=Task { @MainActor in
             defer{work=nil}
             do{try await repository.addBook(detail.book,chapters:detail.chapters,expectedSource:source);saved=true;status="已保存书籍和目录";if read{openReading=true}}
-            catch{status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
+            catch{
+                if let existing=try? await repository.libraryBook(id:detail.book.id),existing.origin==source.url{
+                    saved=true;status="已在书架中";if read{openReading=true}
+                }else{status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
+            }
         }
     }
 }

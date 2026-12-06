@@ -36,6 +36,7 @@ import SigmaCore
     @State private var work:Task<Void,Never>?
     @State private var hits:[SearchHit]=[]
     @State private var searchPermissions:[String:SearchPermission]=[:]
+    @State private var pageActive=false
     @State private var editionGroup:SearchGroup?
     @State private var outcomes:[SearchOutcome]=[]
     @State private var total=0
@@ -68,8 +69,8 @@ import SigmaCore
                 }
                 ForEach(groups){group in
                     NavigationLink {
-                        if let primary=records.first(where:{$0.id==group.primary.sourceID && $0.enabled}),switchFrom==nil{
-                            BookDetailView(hit:group.primary,source:primary,transport:transport,repository:repository,initialPermission:searchPermissions[primary.id])
+                        if switchFrom==nil{
+                            ReaderSearchEditionDestination(group:group,records:records,permissions:searchPermissions,transport:transport,repository:repository)
                         }else{List(group.editions){hit in
                             if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
                                 NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])}label:{
@@ -172,7 +173,9 @@ import SigmaCore
         }
         .onChange(of:mediaType){_,_ in selected=Set(eligible.map(\.id));hits=[];outcomes=[];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible.map(\.id)){_,ids in selected.formIntersection(Set(ids));covers.reset()}
-        .onDisappear{work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}
+        .onAppear{pageActive=true;loadAvailableCovers()}
+        .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
+        .onDisappear{pageActive=false;work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}
     }
     private var searchMenu:some View{
         ReaderOriginalPopup(count:6,close:{searchPopup=false}){
@@ -191,6 +194,10 @@ import SigmaCore
             Button{sort = .title;searchSortPopup=false}label:{ReaderPopupRow(title:"书名",checked:sort == .title)}.buttonStyle(.plain)
         }
     }
+    private func loadAvailableCovers(){
+        guard pageActive,!executedQuery.isEmpty else{return}
+        covers.load(primaryHits,sources:records,repository:repository,transport:transport,permissions:searchPermissions)
+    }
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){
         guard canStart else{return}
@@ -198,7 +205,7 @@ import SigmaCore
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             let authenticated=login && ((try? LoginPolicy.session(for:source)) != nil)
-            guard let lease=try? transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:scriptNetwork,allowLogin:authenticated) else{return nil}
+            guard let lease=try? transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:scriptNetwork,allowLogin:authenticated,approvedImageCDN:origin) else{return nil}
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
         searchPermissions=permissions
@@ -217,13 +224,46 @@ import SigmaCore
                         outcomes.append(result)
                         hits.append(contentsOf:result.hits)
                         status="已完成 \(outcomes.count)/\(total) 个书源"
+                        loadAvailableCovers()
                     }
                 }
                 }
                 status="搜索结束 · \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败"
-                if !Task.isCancelled{covers.load(primaryHits,sources:sources,repository:repository,transport:transport)}
+                if !Task.isCancelled{loadAvailableCovers()}
             }catch is CancellationError{status="搜索已取消，保留已完成结果"}
             catch{status="搜索未完成"}
+        }
+    }
+}
+
+
+/// Only already searched, source-bound editions are eligible for an automatic
+/// fallback. Explicit user selection can still choose another edition later.
+@MainActor private struct ReaderSearchEditionDestination:View{
+    let group:SearchGroup
+    let records:[SourceDocument]
+    let permissions:[String:SearchPermission]
+    let transport:AnonymousSearchTransport
+    let repository:SourceRepository
+    @State private var candidates:[SearchHit]=[]
+    @State private var index=0
+    @State private var initialized=false
+    var body:some View{
+        Group{
+            if candidates.indices.contains(index),let source=records.first(where:{$0.id==candidates[index].sourceID}){
+                let hit=candidates[index]
+                BookDetailView(hit:hit,source:source,transport:transport,repository:repository,
+                    initialPermission:permissions[source.id],onInitialFailure:{
+                        if index+1<candidates.count{index+=1}
+                    }).id(hit.id)
+            }else if initialized{
+                ContentUnavailableView("书源暂不可用",systemImage:"book.closed",description:Text("请返回搜索结果重新搜索或手动选择其他来源。"))
+            }else{ProgressView()}
+        }.readerThemedNavigation()
+        .task{
+            guard !initialized else{return}
+            candidates=SearchGrouping.readableEditions(group,sources:records,permissions:permissions,issuer:transport.authorizationStore)
+            initialized=true
         }
     }
 }

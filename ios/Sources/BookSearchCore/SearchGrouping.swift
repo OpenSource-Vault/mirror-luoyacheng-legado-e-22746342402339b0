@@ -2,6 +2,7 @@
 import Foundation
 import SigmaCore
 import SourceCore
+import NetworkCore
 
 public enum SearchResultSort:String,CaseIterable,Sendable {case relevance,sourceCount,title}
 public struct SearchGroup:Identifiable,Sendable {
@@ -18,6 +19,20 @@ public enum SearchGrouping {
     public static func sameBook(title:String,author:String,otherTitle:String,otherAuthor:String)->Bool {
         let title=normalized(title),author=normalized(author)
         return !title.isEmpty && !author.isEmpty && title==normalized(otherTitle) && author==normalized(otherAuthor)
+    }
+    public static func readableEditions(_ group:SearchGroup,sources:[SourceDocument],
+        permissions:[String:SearchPermission],issuer:SourceAuthorizationStore,limit:Int=3)->[SearchHit]{
+        let byID=Dictionary(sources.map{($0.id,$0)},uniquingKeysWith:{first,_ in first})
+        guard let first=group.editions.first,let media=byID[first.sourceID]?.bookType else{return []}
+        var seen=Set<String>()
+        let candidates=group.editions.filter{hit in
+            guard hit.id==first.id || sameBook(title:first.name,author:first.author,otherTitle:hit.name,otherAuthor:hit.author),
+                  let source=byID[hit.sourceID],source.bookType==media,
+                  let permission=permissions[hit.sourceID],permission.isReusable(for:source,issuer:issuer),
+                  permission.origin.allows(hit.bookURL) else{return false}
+            return seen.insert(hit.sourceID).inserted
+        }
+        return Array(candidates.prefix(max(0,min(limit,3))))
     }
     public static func groups(_ hits:[SearchHit],keyword:String="",sort:SearchResultSort = .relevance,priorities:[String:Int]=[:])->[SearchGroup] {
         var bucket:[String:[SearchHit]]=[:],seen=Set<String>()

@@ -120,6 +120,7 @@ import WebLoginCore
         work=Task{@MainActor in
             defer{if categoryRequestID==requestID{work=nil}}
             do{
+                guard try await repository.load().contains(source) else{throw SearchFailure.permission}
                 let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network)
                 let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network,authorization:lease),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
@@ -223,8 +224,8 @@ import WebLoginCore
         work=Task{@MainActor in
             defer{work=nil}
             do{
-                guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login)
+                guard try await repository.load().contains(source),let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:login,approvedImageCDN:origin)
                 let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:login,allowScriptNetwork:network,scriptStorage:persistVariables ? repository.scriptStorage:nil,authorization:lease)
                 activePermission=permission
                 let result:[SearchHit]
@@ -236,7 +237,7 @@ import WebLoginCore
                 }
                 try Task.checkCancellation()
                 if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result}else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted})};loadedPage=current;message=result.isEmpty ? "该页暂无书籍":""
-                covers.load(hits,sources:[source],repository:repository,transport:transport)
+                covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:permission])
             }catch is CancellationError{message="已取消"}catch{message="分类加载失败或规则暂不支持"}
         }
     }

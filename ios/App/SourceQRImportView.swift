@@ -16,6 +16,7 @@ import NetworkCore
     @State private var codes:[String]=[]
     @State private var preview:[SourceDocument]=[]
     @State private var originalPreview:ImportPreviewTarget?
+    @State private var completedPreview:ManagedImportResult?
     @State private var pendingCameraCode:String?
     @State private var manifest:[String]=[]
     @State private var address:String?
@@ -45,9 +46,11 @@ import NetworkCore
                         Button("确认导入"){save()}.disabled(saving)
                     }
                 }
-            }.navigationTitle("二维码导入")
+            }.navigationTitle("二维码导入").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(saving)}}
-                .sheet(item:$originalPreview){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in onSave(result);dismiss()}}
+                .sheet(item:$originalPreview,onDismiss:{
+                    if let result=completedPreview{completedPreview=nil;onSave(result);dismiss()}
+                }){target in OriginalSourceImportView(preview:target.preview,repository:repository){completedPreview=$0}}
                 .sheet(isPresented:$camera,onDismiss:{if let value=pendingCameraCode{pendingCameraCode=nil;codes=[value];select(value)}}){LiveSourceScanner{value in pendingCameraCode=value;camera=false}}
                 .task(id:photo){await scan()}
                 .alert("二维码导入",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}

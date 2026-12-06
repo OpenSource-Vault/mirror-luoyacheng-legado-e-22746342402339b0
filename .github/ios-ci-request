@@ -1,2 +1,2 @@
 E
-P0-B source-bound search/detail/reader permission handoff and other editions access; regression + both architectures, no release.
+P1-P5 shared UI consolidation plus P0-A/B import and reading chain; run complete XCTest and unsigned simulator/device builds. No release.

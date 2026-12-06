@@ -221,6 +221,7 @@ struct ReaderResultBookCover:View{
     @Published private(set) var status=""
     @Published private var attempted=Set<Key>()
     private var work:Task<Void,Never>?
+    private var generation=UUID()
     private let capacity=48
     private let batchLimit=24
     private let attemptLimit=192
@@ -250,16 +251,20 @@ struct ReaderResultBookCover:View{
         !busy && !candidates(hits,sources:sources).isEmpty
     }
     func cancel(){work?.cancel()}
-    func reset(){cancel();entries.removeAll();attempted.removeAll();status=""}
-    func load(_ hits:[SearchHit],sources:[SourceDocument],repository:SourceRepository,transport:AnonymousSearchTransport){
+    func reset(){cancel();generation=UUID();work=nil;busy=false;entries.removeAll();attempted.removeAll();status=""}
+    func load(_ hits:[SearchHit],sources:[SourceDocument],repository:SourceRepository,transport:AnonymousSearchTransport,permissions:[String:SearchPermission]){
         guard !busy else{return}
         let selected=candidates(hits,sources:sources)
         guard !selected.isEmpty else{return}
+        let requestID=UUID();generation=requestID
+        attempted.formUnion(selected.map(\.key))
         busy=true;status="正在加载封面"
         work=Task{@MainActor in
             defer{
-                if Task.isCancelled,!status.isEmpty{status="封面加载已取消"}
-                busy=false;work=nil
+                if generation==requestID{
+                    if Task.isCancelled,!status.isEmpty{status="封面加载已取消"}
+                    busy=false;work=nil
+                }
             }
             // Verify persisted source snapshots before issuing any grants.
             // Issue all grants once for the confirmed batch, never mint a
@@ -268,7 +273,9 @@ struct ReaderResultBookCover:View{
             guard !Task.isCancelled else{return}
             let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
                 guard current.contains(item.source),
-                      let lease=try? transport.authorize(sourceID:item.source.id,origin:item.origin,purpose:.detail,approvedImageCDN:item.origin) else{return nil}
+                      let permission=permissions[item.source.id],permission.isReusable(for:item.source,issuer:transport.authorizationStore),
+                      let lease=permission.authorization,
+                      lease.allows(SourceRequest(url:item.key.url,redirectPolicy:.reject),capability:.anonymousImage) else{return nil}
                 return (item,lease)
             }
             guard !grants.isEmpty else{status="封面授权失败或书源已更新";return}
@@ -281,10 +288,11 @@ struct ReaderResultBookCover:View{
                     try Task.checkCancellation()
                     guard try await repository.load().contains(item.source),lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
                     try Task.checkCancellation()
+                    guard generation==requestID else{return}
                     entries[item.key]=Entry(source:item.source,image:image);loaded+=1
                 }catch is CancellationError{return}
                 catch{if Task.isCancelled{return};failed+=1}
-                attempted.insert(item.key)
+                guard generation==requestID else{return}
                 status="封面：已加载 \(loaded)，失败 \(failed)"
             }
         }

@@ -567,25 +567,33 @@ struct SourceJSONFile:FileDocument {
     let onSave:(ManagedImportResult)->Void
     @Environment(\.dismiss) private var dismiss
     @State private var text=""
-    @State private var replace=false
+    @State private var preview:ImportPreviewTarget?
+    @State private var completed:ManagedImportResult?
     @State private var busy=false
     @State private var error:String?
     var body:some View{
         NavigationStack{
             Form{
                 Section("粘贴单个对象或 JSON 数组"){TextEditor(text:$text).frame(minHeight:220).autocorrectionDisabled().textInputAutocapitalization(.never)}
-                Toggle("覆盖已有同地址来源",isOn:$replace)
-                Text("默认保留已有来源。支持同时导入书源和订阅源；不会自动执行脚本。").font(.caption)
-            }.navigationTitle("粘贴导入").toolbar{
+                Text("预览后选择新增、更新或已有来源。支持同时导入书源和订阅源；不会自动执行脚本。").font(.caption)
+            }.navigationTitle("粘贴导入").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
-                ToolbarItem(placement:.confirmationAction){Button("导入"){
+                ToolbarItem(placement:.confirmationAction){Button("预览"){
                     busy=true
                     Task { @MainActor in
                         defer{busy=false}
-                        do{onSave(try await repository.importText(text,mode:replace ? .replaceExisting:.keepExisting));dismiss()}catch{self.error=error.localizedDescription}
+                        do{
+                            let bytes=Data(text.utf8)
+                            let payload=try await Task.detached{try SourceImportPayload.decode(bytes)}.value
+                            guard case .documents(let docs)=payload else{throw SourceEditError.invalid}
+                            preview=ImportPreviewTarget(preview:try await repository.previewSourceDocuments(docs,kind:nil))
+                        }catch{self.error=error.localizedDescription}
                     }
                 }.disabled(busy || text.isEmpty)}
-            }.alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+            }.sheet(item:$preview,onDismiss:{
+                if let result=completed{completed=nil;onSave(result);dismiss()}
+            }){target in OriginalSourceImportView(preview:target.preview,repository:repository){completed=$0}}
+            .alert("导入失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         }.interactiveDismissDisabled(busy)
     }
 }
