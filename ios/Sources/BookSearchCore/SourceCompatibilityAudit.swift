@@ -74,7 +74,31 @@ public enum SourceCompatibilityAudit{
                 ("ruleContent",["content","title","subContent","nextContentUrl"],[])
             ]
             if let origin{
-                let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true)
+                let grant=SearchPermission(sourceID:source.id,origin:origin,allowPOST:true,allowScript:true)
+                if !MainSourceEngine.isMain(source){
+                    // Check the entire static entry, not just selector fields.
+                    // Never evaluate JS or mint a lease during offline scanning.
+                    if let raw=source.fields["searchUrl"]?.string,!raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                        if InlineRequestExpression.requiresScript(raw){findings.append("动态搜索请求：需要授权与运行差分")}
+                        else{
+                            do{
+                                let request=try StaticRequestRule.compile(raw,key:"audit",page:1,baseURL:URL(string:source.url))
+                                guard origin.allows(request.url) else{throw SearchFailure.permission}
+                                if request.method == .post{findings.append("搜索POST：需要明确授权")}
+                                if source.enabled{_=try StaticPageRequest.validate(request,source:source,permission:grant)}
+                            }catch{rejected.append("searchUrl")}
+                        }
+                    }else{findings.append("缺少搜索入口：需要按原版能力分类")}
+                    for (group,required) in [("ruleSearch",["bookList","name","bookUrl"]),("ruleToc",["chapterList","chapterName","chapterUrl"])]{
+                        if case .object(let values)=source.fields[group]{
+                            if required.contains(where:{(values[$0]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){findings.append(group+" 缺少完整链路字段")}
+                        }else{findings.append(group+" 缺少完整链路字段")}
+                    }
+                    if source.bookType == .text{
+                        if case .object(let values)=source.fields["ruleContent"],let rule=values["content"]?.string,!rule.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{}
+                        else{findings.append("缺少文本正文规则")}
+                    }
+                }
                 for (group,fields,lists) in groups{
                     guard case .object(let values)=source.fields[group] else{continue}
                     for key in fields.sorted(){

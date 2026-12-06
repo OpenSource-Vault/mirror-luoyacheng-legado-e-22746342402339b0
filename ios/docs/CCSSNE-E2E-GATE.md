@@ -49,3 +49,7 @@ C33–C35 提供 Jsoup 只读链和作用域内 DOM 句柄，另有 List/Map 读
 #107 通过；E3 扩展混合 URL / option.js / 发现模板 / GBK key，候选待验收。未执行双端请求差分、真实源 E2E 或真机 WebView。
 
 C45–C47 reference-guided candidate: local fixture tests for retained request options and compound classes; no real source E2E. Original Android remains sole parity target. Aminark/legado-ios only technical reference.
+
+## C67 E4/E5 集中验收入口
+
+五组全链路合成回归（JSON GET、POST、动态 JS、HTML DOM、目录与正文分页），使用生产 SearchPlan / BookDetailPlan / ChapterLoader、SQLite 重开和缓存；测试不替代真实 Android/iOS E2E。私有 E5 合集通过环境变量输入，不提交数据；仅静态审计输出脱敏 464 行。真实 E4 和 E5 仍需原始样本、Android 对照和实际 Apple 平台记录。详见 C67-E4-E5-CHAIN.md。E1–E3 未关闭，不进入 F 发行。

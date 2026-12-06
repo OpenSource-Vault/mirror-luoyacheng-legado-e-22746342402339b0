@@ -25,6 +25,31 @@ final class SourceCompatibilityAuditTests:XCTestCase{
         XCTAssertEqual(object["scope"] as? String,"offline-static-preflight-only")
         XCTAssertTrue(output.contains("ruleSearch.bookUrl"))
     }
+    func testStaticRequestPreflightAndRedacted464Rows()throws{
+        let sources=(0..<464).map{n in
+            SourceDocument(kind:.book,fields:["bookSourceUrl":.string("https://example.test/s"+String(n)),"bookSourceName":.string("fixture"),"searchUrl":.string(n%2==0 ? "/search?q={{key}}":"https://other.test/search")])
+        }
+        let reports=try SourceCompatibilityAudit.scan(sources)
+        XCTAssertEqual(reports.count,464)
+        XCTAssertEqual(reports.filter{$0.rejectedRules.contains("searchUrl")}.count,232)
+        let data=try SourceCompatibilityAudit.redactedReport(reports)
+        let object=try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+        XCTAssertEqual(object["total"] as? Int,464)
+        XCTAssertEqual((object["rows"] as? [[String:Any]])?.count,464)
+        XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("example.test"))
+    }
+    func testExternalCorpusOfflineAudit()throws{
+        let env=ProcessInfo.processInfo.environment
+        guard let path=env["LEGADO_E5_SOURCE_FILE"],let output=env["LEGADO_E5_REPORT"] else{throw XCTSkip("Private corpus not provided; E5 not run")}
+        let file=URL(fileURLWithPath:path)
+        let size=try FileManager.default.attributesOfItem(atPath:file.path)[.size] as? NSNumber
+        guard let size,size.intValue<=32*1024*1024 else{throw SearchFailure.limit}
+        let sources=try SourceCodec.decode(Data(contentsOf:file))
+        let reports=try SourceCompatibilityAudit.scan(sources)
+        XCTAssertEqual(reports.count,464,"Expected original corpus, not a synthetic substitute")
+        XCTAssertEqual(Set(reports.map(\.id)).count,464)
+        try SourceCompatibilityAudit.redactedReport(reports).write(to:URL(fileURLWithPath:output),options:.atomic)
+    }
     func testNonURLSourceRetained()throws{
         let source=SourceDocument(kind:.book,fields:["bookSourceUrl":.string("information only")])
         let result=try XCTUnwrap(SourceCompatibilityAudit.scan([source]).first)
