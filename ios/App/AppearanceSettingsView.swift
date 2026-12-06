@@ -74,8 +74,6 @@ struct AppearanceSettingsView:View{
                     color("底部操作栏颜色","白天，底栏色",$dayBottom)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:Binding(get:{dayImage},set:{dayImage=$0;dayPath=""}))
                     if !dayPath.isEmpty && dayImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
-                    blurRow($dayBlur)
-                    Toggle("透明底部导航栏",isOn:$dayTransparent)
                     Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色及本地背景以供调用和分享")}.buttonStyle(.plain)
                     Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data();dayPath="";dayBlur=0;dayTransparent=false}
                 }
@@ -87,10 +85,17 @@ struct AppearanceSettingsView:View{
                     color("底部操作栏颜色","夜间，底栏色",$nightBottom)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:Binding(get:{nightImage},set:{nightImage=$0;nightPath=""}))
                     if !nightPath.isEmpty && nightImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
-                    blurRow($nightBlur)
-                    Toggle("透明底部导航栏",isOn:$nightTransparent)
                     Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色及本地背景以供调用和分享")}.buttonStyle(.plain)
                     Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data();nightPath="";nightBlur=0;nightTransparent=false}
+                }
+                sectionTitle("更多主题选项")
+                settingsBlock{
+                    Toggle("使用原版日夜配色",isOn:$originalColors)
+                    blurRow($dayBlur)
+                    Toggle("白天透明底部导航栏",isOn:$dayTransparent)
+                    blurRow($nightBlur)
+                    Toggle("夜间透明底部导航栏",isOn:$nightTransparent)
+                    Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
                 }
                 sectionTitle("iOS 平台")
                 settingsBlock{

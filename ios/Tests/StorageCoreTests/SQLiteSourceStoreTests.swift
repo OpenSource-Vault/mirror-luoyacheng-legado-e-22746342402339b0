@@ -5,6 +5,28 @@ import SigmaCore
 import StorageCore
 
 final class SQLiteSourceStoreTests: XCTestCase {
+    /// Optional local private fixture. Never commit user-provided source code or tokens.
+    func testPrivate464SourceFixture()async throws{
+        guard let path=ProcessInfo.processInfo.environment["READER_PRIVATE_SOURCE_FIXTURE"],!path.isEmpty else{throw XCTSkip("Private fixture not supplied")}
+        let file=URL(fileURLWithPath:path)
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let db=folder.appendingPathComponent("db.sqlite")
+        let repository=SourceRepository(store:SQLiteSourceStore(file:db))
+        guard case .documents(let incoming)=try await repository.readSourcePayload(file) else{return XCTFail("Expected source documents")}
+        XCTAssertEqual(incoming.count,464)
+        XCTAssertEqual(Set(incoming.map(\.id)).count,464)
+        let preview=try OriginalSourceImport(incoming:incoming,current:[],kind:.book)
+        XCTAssertEqual(preview.initiallySelected.count,464)
+        let docs=try preview.selected(preview.initiallySelected,keepName:false,keepGroup:false,keepEnable:false)
+        let imported=try await repository.importPreview(docs,mode:.replaceExisting)
+        XCTAssertEqual(imported.inserted,464)
+        XCTAssertEqual(try SQLiteSourceStore(file:db).load(),incoming)
+        let again=try await repository.importPreview(docs,mode:.keepExisting)
+        XCTAssertEqual(again.skipped,464)
+        XCTAssertEqual(try SQLiteSourceStore(file:db).load(),incoming)
+    }
+
     func testLargeFilePreviewCommitAndReopen()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

@@ -64,6 +64,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var importing=false
     @State private var externalImport:ImportPreviewTarget?
+    @State private var externalImportResult:ManagedImportResult?
     @State private var status:String?
     @State private var busy=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
@@ -79,24 +80,36 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     var body:some View{
         navigation
             .id(generation)
+            .environment(\.readerChrome,chrome)
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
             .task{if !started{started=true;section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
             .task(id:scenePhase){await runForegroundTasks()}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText,.data]){result in
-                Task{@MainActor in await importSource(result)}
+                let url=try? result.get()
+                let scoped=url?.startAccessingSecurityScopedResource() ?? false
+                Task{@MainActor in defer{if scoped{url?.stopAccessingSecurityScopedResource()}};await importSource(result)}
             }
             .alert("阅读",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})){
                 Button("确定"){status=nil}
             }message:{Text(status ?? "")}
             .onOpenURL{url in
                 if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}
-                else if url.isFileURL,url.pathExtension.lowercased()=="json"{Task{@MainActor in
-                    do{externalImport=ImportPreviewTarget(preview:try await repository.previewSourceFile(url,kind:.book))}
-                    catch{status=error.localizedDescription}
-                }}
+                else if url.isFileURL,url.pathExtension.lowercased()=="json"{
+                    let scoped=url.startAccessingSecurityScopedResource()
+                    Task{@MainActor in
+                        defer{if scoped{url.stopAccessingSecurityScopedResource()}}
+                        do{externalImport=ImportPreviewTarget(preview:try await repository.previewSourceFile(url,kind:.book))}
+                        catch{status=error.localizedDescription}
+                    }
+                }
             }
-            .sheet(item:$externalImport){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in sources=result.records;status="新增 \(result.inserted) 条，更新 \(result.replaced) 条；未验证在线可用性。"}}
+            .sheet(item:$externalImport,onDismiss:{
+                if let result=externalImportResult{
+                    externalImportResult=nil
+                    status="新增 \(result.inserted) 条，更新 \(result.replaced) 条，当前共 \(result.records.filter{$0.kind == .book}.count) 条书源；未验证在线可用性。"
+                }
+            }){target in OriginalSourceImportView(preview:target.preview,repository:repository){result in sources=result.records;externalImportResult=result}}
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
             .onChange(of:scenePhase){_,value in
                 if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
@@ -126,17 +139,36 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
         return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark)
     }
+    private var bottomColor:Color{
+        guard immersiveNavigation,originalColors else{return Color(uiColor:.systemBackground)}
+        return Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1))
+    }
+    private var originalBottomBar:some View{
+        HStack(spacing:0){
+            ForEach(availableSections){item in
+                Button{section=item}label:{
+                    Image(item.icon+(item==section ? "_s":"_e")).renderingMode(.template).resizable().scaledToFit()
+                        .frame(width:25,height:25)
+                        .foregroundStyle(item==section ? chrome.accent:Color.secondary)
+                        .frame(maxWidth:.infinity).frame(height:50).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityAddTraits(item==section ? .isSelected:[])
+            }
+        }.background{
+            if originalColors && (darkTheme ? nightTransparent:dayTransparent){Color.clear}
+            else{bottomColor.ignoresSafeArea(edges:.bottom)}
+        }
+    }
     private var navigation:some View{
         TabView(selection:$section){
             ForEach(availableSections){item in
-                NavigationStack{destination(item)
-                    .toolbarBackground(chrome.header,for:.navigationBar)
-                    .toolbarBackground(.visible,for:.navigationBar)
-                    .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
-                    .toolbarBackground(immersiveNavigation ? (originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1)):Color(uiColor:.systemBackground)):Color(uiColor:.systemBackground),for:.tabBar)
-                    .toolbarBackground(originalColors && (darkTheme ? nightTransparent:dayTransparent) ? .hidden:.visible,for:.tabBar)
-                }
-                    .tabItem{Image(item.icon+(item==section ? "_s":"_e")).accessibilityLabel(item.title)}.tag(item)
+                NavigationStack{
+                    destination(item)
+                        .safeAreaInset(edge:.bottom,spacing:0){originalBottomBar}
+                        .toolbarBackground(chrome.header,for:.navigationBar)
+                        .toolbarBackground(.visible,for:.navigationBar)
+                        .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
+                }.toolbar(.hidden,for:.tabBar)
+                    .tabItem{Label(item.title,systemImage:"book")}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
     }

@@ -64,6 +64,10 @@ struct SourceJSONFile:FileDocument {
     @State private var collapsed=Set<String>()
     @State private var onlyScript=false
     @State private var advancedFilters=false
+    @State private var mainPopup=false
+    @State private var groupPopup=false
+    @State private var showHelp=false
+    private var sourceGroupNames:[String]{SourceQuery.groups(in:records,kind:kind)}
     @AppStorage(SourceCheckHistory.key) private var historyData=Data()
     @State private var checkFilter="全部"
     @State private var structuredEditor:EditorTarget?
@@ -245,6 +249,37 @@ struct SourceJSONFile:FileDocument {
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(kind == .book ? "书源":"订阅源")
         .onChange(of:records){_,updated in selection.formIntersection(Set(updated.map(\.id)))}
+        .navigationDestination(isPresented:$showHelp){CompatibilityView()}
+        .overlay{
+            if mainPopup{
+                ReaderOriginalPopup(count:kind == .book ? 6:10,close:{mainPopup=false}){
+                    Button{mainPopup=false;structuredEditor=EditorTarget(original:nil)}label:{ReaderPopupRow(title:kind == .book ? "新建书源":"新建订阅源",icon:"plus")}.buttonStyle(.plain)
+                    Button{mainPopup=false;importing=true}label:{ReaderPopupRow(title:"本地导入",icon:"square.and.arrow.down")}.buttonStyle(.plain)
+                    Button{mainPopup=false;networkImport=true}label:{ReaderPopupRow(title:"网络导入",icon:"square.and.arrow.down")}.buttonStyle(.plain)
+                    Button{mainPopup=false;qrImport=true}label:{ReaderPopupRow(title:"二维码导入",icon:"qrcode")}.buttonStyle(.plain)
+                    Button{domainGrouping.toggle();mainPopup=false}label:{ReaderPopupRow(title:"按域名分组显示",checked:domainGrouping)}.buttonStyle(.plain)
+                    Button{mainPopup=false;showHelp=true}label:{ReaderPopupRow(title:"帮助",icon:"questionmark.circle")}.buttonStyle(.plain)
+                    if kind == .rss{
+                        Button{mainPopup=false;textImport=true}label:{ReaderPopupRow(title:"粘贴导入")}.buttonStyle(.plain)
+                        Button{mainPopup=false;passphraseImport=true}label:{ReaderPopupRow(title:"分享口令")}.buttonStyle(.plain)
+                        Button{mainPopup=false;selecting.toggle();selection.removeAll()}label:{ReaderPopupRow(title:selecting ? "退出选择":"批量选择")}.buttonStyle(.plain)
+                        Button{mainPopup=false;exportConfirmation=true}label:{ReaderPopupRow(title:"导出")}.buttonStyle(.plain).disabled(targets.isEmpty)
+                    }
+                }
+            }else if groupPopup{
+                ReaderOriginalPopup(count:8+sourceGroupNames.count,close:{groupPopup=false}){
+                    Button{selectGroup();groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                    Button{groupPopup=false;manageGroups=true}label:{ReaderPopupRow(title:"分组管理")}.buttonStyle(.plain)
+                    Button{selectGroup(enabled:.enabled);groupPopup=false}label:{ReaderPopupRow(title:"已启用")}.buttonStyle(.plain)
+                    Button{selectGroup(enabled:.disabled);groupPopup=false}label:{ReaderPopupRow(title:"未启用")}.buttonStyle(.plain)
+                    Button{selectGroup(login:true);groupPopup=false}label:{ReaderPopupRow(title:"需要登录")}.buttonStyle(.plain)
+                    Button{selectGroup(.ungrouped);groupPopup=false}label:{ReaderPopupRow(title:"未分组")}.buttonStyle(.plain)
+                    Button{selectGroup(discovery:1);groupPopup=false}label:{ReaderPopupRow(title:"启用发现")}.buttonStyle(.plain)
+                    Button{selectGroup(discovery:2);groupPopup=false}label:{ReaderPopupRow(title:"未启用发现")}.buttonStyle(.plain)
+                    ForEach(sourceGroupNames,id:\.self){name in Button{selectGroup(.named(name));groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)}
+                }
+            }
+        }
         .toolbar {
             ToolbarItem(placement:.principal){
                 ReaderHeaderSearch(placeholder:kind == .book ? "搜索书源":"搜索订阅源",text:$keyword)
@@ -262,34 +297,10 @@ struct SourceJSONFile:FileDocument {
                 }label:{ReaderHeaderIcon(name:"arrow.up.arrow.down")}.tint(chrome.headerInk)
             }
             ToolbarItem(placement:.topBarTrailing){
-                Menu{
-                    Button("全部"){selectGroup()}
-                    Button("分组管理"){manageGroups=true}
-                    Button("已启用"){selectGroup(enabled:.enabled)}
-                    Button("未启用"){selectGroup(enabled:.disabled)}
-                    Button("需要登录"){selectGroup(login:true)}
-                    Button("未分组"){selectGroup(.ungrouped)}
-                    Button("启用发现"){selectGroup(discovery:1)}
-                    Button("未启用发现"){selectGroup(discovery:2)}
-                    ForEach(SourceQuery.groups(in:records,kind:kind),id:\.self){name in Button(name){selectGroup(.named(name))}}
-                }label:{ReaderHeaderIcon(name:"square.stack")}.tint(chrome.headerInk)
+                Button{mainPopup=false;groupPopup.toggle()}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.tint(chrome.headerInk).accessibilityLabel("分组")
             }
             ToolbarItem(placement:.topBarTrailing){
-                Menu{
-                    Button{structuredEditor=EditorTarget(original:nil)}label:{Label(kind == .book ? "新建书源":"新建订阅源",systemImage:"plus")}
-                    Button{importing=true}label:{Label("本地导入",systemImage:"square.and.arrow.down")}
-                    Button{networkImport=true}label:{Label("网络导入",systemImage:"square.and.arrow.down")}
-                    Button{qrImport=true}label:{Label("二维码导入",systemImage:"qrcode")}
-                    Toggle("按域名分组显示",isOn:$domainGrouping)
-                    NavigationLink("帮助"){CompatibilityView()}
-                    if kind == .rss{
-                        Divider()
-                        Button("粘贴导入"){textImport=true}
-                        Button("分享口令"){passphraseImport=true}
-                        Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
-                        Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
-                    }
-                }label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.tint(chrome.headerInk)
+                Button{groupPopup=false;mainPopup.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.tint(chrome.headerInk).accessibilityLabel("更多")
             }
         }.disabled(busy)
         .overlay{if busy{ProgressView("处理中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}

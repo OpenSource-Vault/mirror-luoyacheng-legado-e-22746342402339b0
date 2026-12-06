@@ -355,3 +355,40 @@ struct ReaderOriginalGroupCover:View{
         }.alert("无法读取封面",isPresented:$error){Button("确定"){}}
     }
 }
+
+
+/// Original-style dropdown: flat, right aligned, scrolls long source groups,
+/// dismisses outside, and does not recreate a system floating menu.
+struct ReaderOriginalPopup<Content:View>:View{
+    let count:Int
+    let close:()->Void
+    @ViewBuilder var content:()->Content
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        GeometryReader{geo in
+            ZStack(alignment:.topTrailing){
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform:close)
+                ScrollView{
+                    VStack(spacing:0,content:content)
+                }.frame(width:min(geo.size.width*0.52,320),height:min(CGFloat(max(1,count))*48,geo.size.height))
+                    .background(chrome.background)
+                    .shadow(color:.black.opacity(0.20),radius:14,x:-5,y:8)
+                    .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+}
+struct ReaderPopupRow:View{
+    let title:String
+    var icon:String?=nil
+    var checked:Bool?=nil
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        HStack(spacing:12){
+            if let icon{Image(systemName:icon).font(.system(size:19)).frame(width:24)}
+            Text(title).font(.system(size:16*chrome.fontScale)).lineLimit(2)
+            Spacer(minLength:0)
+            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? chrome.accent:.secondary)}
+        }.foregroundStyle(.primary).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
+    }
+}

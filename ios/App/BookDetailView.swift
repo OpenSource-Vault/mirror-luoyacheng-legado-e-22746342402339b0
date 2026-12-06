@@ -263,7 +263,7 @@ import UniformTypeIdentifiers
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局")}.presentationDetents([.medium])}
-            .fullScreenCover(isPresented:$groupSheet){
+            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil}){
                 GeometryReader{geo in
                     ZStack{
                         Color.black.opacity(0.60).ignoresSafeArea().onTapGesture{if !groupEditing && !groupMutation{groupSheet=false}}
@@ -386,7 +386,7 @@ import UniformTypeIdentifiers
             }.padding(.horizontal,2)
         }.frame(height:44).frame(maxWidth:280,alignment:.leading)
     }
-    private func nameHasBooks(_ name:String)->Bool{books.contains{$0.shelfGroups.contains(name)} || group==name}
+    private func nameHasBooks(_ name:String)->Bool{!books.isEmpty || group==name}
     private func groupTab(_ name:String,value:String?)->some View{
         Button{systemGroup=nil;group=value}label:{
             VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:systemGroup==nil && group==value ? .medium:.regular));Rectangle().fill(systemGroup==nil && group==value ? chrome.accent:.clear).frame(height:2)}
@@ -461,7 +461,7 @@ import UniformTypeIdentifiers
             ScrollView{
                 VStack(spacing:0){
                     groupManagerRow("全部",value:nil,builtin:true)
-                    ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
+                    ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || records.contains(where:{$0.bookType == .video}) || groupSettings[$0.key] != nil || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
                     ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
                 }
             }

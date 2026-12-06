@@ -15,6 +15,8 @@ import WebLoginCore
     @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
     @State private var group:String?
+    @State private var groupPopup=false
+    private var groupNames:[String]{SourceQuery.groups(in:sources.filter{$0.kind == .rss && $0.enabled},kind:.rss)}
     @State private var editing:SourceDocument?
     @State private var deleting:SourceDocument?
     @State private var error:String?
@@ -49,13 +51,20 @@ import WebLoginCore
                 }
             }.padding(.horizontal,8).padding(.top,8)
         }.background{ReaderPageBackground()}.navigationTitle("订阅").navigationBarTitleDisplayMode(.inline)
+        .overlay{
+            if groupPopup{
+                ReaderOriginalPopup(count:groupNames.count+1,close:{groupPopup=false}){
+                    Button{group=nil;keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
+                    ForEach(groupNames,id:\.self){name in
+                        Button{group=name;keyword="";groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
         .toolbar{
             ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"订阅",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
-            ToolbarItem(placement:.topBarTrailing){Menu{
-                Button("全部"){group=nil;keyword=""}
-                ForEach(Array(Set(sources.filter{$0.kind == .rss && $0.enabled}.flatMap(\.groups))).sorted(),id:\.self){name in Button(name){group=name;keyword=""}}
-            }label:{ReaderHeaderIcon(name:"square.stack")}.tint(chrome.headerInk)}
+            ToolbarItem(placement:.topBarTrailing){Button{groupPopup.toggle()}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.tint(chrome.headerInk).accessibilityLabel("订阅分组")}
             ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}}
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
