@@ -32,6 +32,27 @@ private actor RevokingOfflineFixture:BookPageTransport{
     func count()->Int{visits}
 }
 final class OfflineTests:XCTestCase{
+    func testSinglePOSTScriptDownloadAndRevokedDurableCommit()async throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db")),repo=SourceRepository(store:store)
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body@js:result+'完成'"}}"#.utf8))[0]
+        _=try store.merge([source])
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/one"),"index":.integer(0),"title":.string("one"),"readerChapterRequestRule":.string(#"https://example.test/one,{"method":"POST","body":"id=1"}"#)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        let job=OfflineJob(bookID:book.id,origin:source.url,urls:[chapter.url])
+        try store.setOfflineJob(job)
+        let grants=SourceAuthorizationStore(),origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let lease=try grants.grant(sourceKey:source.id,origin:origin,expiresAt:Date().addingTimeInterval(60),allowPOST:true)
+        let fixture=Fixture(),cache=ChapterCache(folder:folder.appendingPathComponent("cache"))
+        try await OfflineDownloader(repository:repo,transport:fixture,cache:cache).run(job:job,book:book,chapters:[chapter],source:source,allowScript:true,allowPOST:true,authorization:lease){_ in}
+        XCTAssertEqual(try store.offlineChapter(bookID:book.id,url:chapter.url)?.text,"正文完成")
+        try store.clearOffline(bookID:book.id,removeContent:true);try store.setOfflineJob(job)
+        try grants.revoke(sourceKey:source.id)
+        XCTAssertThrowsError(try store.saveAuthorizedOffline(OfflineChapter(title:"one",text:"stale"),chapter:chapter,job:job,source:source,lease:lease))
+        XCTAssertTrue(try store.offlineURLs(bookID:book.id).isEmpty)
+    }
     func testOfflineOperationRevocationStopsCommitAndFurtherRequests()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

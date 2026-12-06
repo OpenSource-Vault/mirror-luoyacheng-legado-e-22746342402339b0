@@ -112,6 +112,9 @@ public struct BookDetailPlan:Sendable {
         let tocAddress:RuleRequestAddress
         if let rule=info["tocUrl"],let raw=try engine.readStrings(rule,in:input,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
             tocAddress=try RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission)
+        }else if response.url==hit.bookURL,let rule=hit.requestRule{
+            // The detail response doubles as TOC; preserve its original options.
+            tocAddress=try RuleRequestAddress.resolve(rule,base:response.url,source:source,permission:permission)
         }else{tocAddress=try RuleRequestAddress.resolve(response.url.absoluteString,base:response.url,source:source,permission:permission)}
         let tocURL=tocAddress.url
         var fields:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"tocUrl":.string(tocURL.absoluteString),
@@ -152,6 +155,9 @@ public struct BookDetailPlan:Sendable {
         let tocAddress:RuleRequestAddress
         if let rule=info["tocUrl"],let raw=try await engine.strings(rule,in:input,baseURL:response.url,book:bookContext).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
             tocAddress=try RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission)
+        }else if response.url==hit.bookURL,let rule=hit.requestRule{
+            // The detail response doubles as TOC; preserve its original options.
+            tocAddress=try RuleRequestAddress.resolve(rule,base:response.url,source:source,permission:permission)
         }else{tocAddress=try RuleRequestAddress.resolve(response.url.absoluteString,base:response.url,source:source,permission:permission)}
         let tocURL=tocAddress.url
         var fields:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"tocUrl":.string(tocURL.absoluteString),
@@ -301,7 +307,9 @@ public struct BookDetailPlan:Sendable {
             let key=RuleRequestAddress.fingerprint(request)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
             let tocResponse:SourceResponse
-            if pages.isEmpty,request.url==response.url,book.fields["readerTOCRequestRule"]==nil {tocResponse=response}
+            if pages.isEmpty,
+               (RuleRequestAddress.fingerprint(request)==RuleRequestAddress.fingerprint(self.request,canonicalURL:response.url) ||
+                (request.url==response.url && book.fields["readerTOCRequestRule"]==nil && request.method == .get && self.request.method == .get)) {tocResponse=response}
             else {tocResponse=try await transport.fetchPage(request,source:source,permission:permission)}
             let actual=RuleRequestAddress.fingerprint(request,canonicalURL:tocResponse.url)
             if actual != key,!visited.insert(actual).inserted {throw SearchFailure.invalidResponse}

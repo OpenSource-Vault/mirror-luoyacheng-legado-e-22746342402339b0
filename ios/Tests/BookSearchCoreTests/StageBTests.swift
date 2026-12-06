@@ -481,6 +481,24 @@ final class StageBTests:XCTestCase{
         let book=try await detail.parseInfoOnline(SourceResponse(data:Data(#"{"toc":"/toc"}"#.utf8),url:hit.bookURL,status:200,contentType:"application/json",charset:nil))
         XCTAssertEqual(book.title,"https://books.example.test/book|value")
     }
+    func testSameResponsePOSTTOCReusesRequestAndPreservesOptions()async throws{
+        let initial=try source()
+        var fields=initial.fields
+        fields["ruleBookInfo"] = .object(["name":.string("$.name")])
+        let src=SourceDocument(kind:.book,fields:fields)
+        let base=try permission(src),grant=SearchPermission(sourceID:src.id,origin:base.origin,allowPOST:true)
+        let search=try SearchPlan(source:src,keyword:"书",permission:grant)
+        let raw=#"{"books":[{"name":"书","url":"/book,{\"method\":\"POST\",\"body\":\"id=1\"}"}]}"#
+        let hit=try XCTUnwrap(search.parse(SourceResponse(data:Data(raw.utf8),url:search.request.url,status:200,contentType:"application/json",charset:nil)).first)
+        let plan=try BookDetailPlan(source:src,hit:hit,permission:grant)
+        let fixture=OrderedLibraryFixture(pages:["/book":#"{"name":"书","chapters":[{"name":"一","url":"/1"}]}"#])
+        let result=try await plan.load(using:fixture)
+        let visits=await fixture.paths()
+        XCTAssertEqual(visits,["/book"])
+        XCTAssertEqual(result.chapters.count,1)
+        XCTAssertEqual(try plan.tocRequest(result.book).body,Data("id=1".utf8))
+        XCTAssertEqual(try plan.tocRequest(result.book).method,.post)
+    }
     func testMultiPageTOC()async throws{
         let plan=try detail(source())
         let fixture=TOCFixture(pages:["/book":#"{"name":"书","toc":"/toc"}"#,"/toc":#"{"chapters":[{"name":"一","url":"/1"},{"name":"二","url":"/2"}],"next":"/toc2"}"#,"/toc2":#"{"chapters":[{"name":"二","url":"/2"},{"name":"三","url":"/3"}]}"#])

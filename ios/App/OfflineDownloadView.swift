@@ -25,6 +25,8 @@ import OfflineCore
     @State private var newTask=false
     @State private var ready=false
     @State private var allowBatchScript=false
+    @State private var allowScript=false
+    @State private var allowPOST=false
     var body:some View{
         Form{
             Section("永久离线正文"){
@@ -34,11 +36,16 @@ import OfflineCore
                     ProgressView(value:Double(done),total:Double(job.urls.count))
                     Text("当前任务 \(done)/\(job.urls.count) 章")
                 }
-                Text("下载仅在此页面前台运行；暂停或退出后已完成章节保留。每次最多 1000 章，未标记付费的受支持静态正文。").font(.caption)
+                Text("下载仅在此页面前台运行；暂停或退出后已完成章节保留。每次最多 1000 章，未标记付费的受支持正文。").font(.caption)
             }
+            Section("正文规则授权"){
+                Toggle("允许 JS 正文规则",isOn:$allowScript)
+                Toggle("允许 POST 正文请求",isOn:$allowPOST)
+                Text("POST 使用单章请求，不运行批量脚本。").font(.caption)
+            }.disabled(work != nil)
             if let source,let size=BatchChapterLoader.size(for:source){
                 Section("批量正文"){
-                    Toggle("允许书源批量 JS（同源匿名 GET）",isOn:$allowBatchScript).disabled(work != nil)
+                    Toggle("允许书源批量 JS（同源匿名 GET）",isOn:$allowBatchScript).disabled(work != nil || allowPOST)
                     Text("每批最多 \(size) 章，最多6次脚本请求。脚本失败即停止；未返回章节使用单章规则（独立 JS 源沿用已授权脚本）。").font(.caption)
                 }
             }
@@ -75,7 +82,7 @@ import OfflineCore
     }
     private func run(){
         guard work==nil,let source else{return}
-        let replace=newTask,first=start,last=end,allowBatch=allowBatchScript
+        let replace=newTask,first=start,last=end,allowBatch=allowBatchScript && !allowPOST,script=allowScript,post=allowPOST
         if replace {guard first>=1,last>=first,last<=chapters.count,last-first<1000 else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}
@@ -94,9 +101,9 @@ import OfflineCore
                     self.job=current
                 }
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:allowBatch,purpose:.detail)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:allowBatch,purpose:.detail)
                 let runner=OfflineDownloader(repository:repository,transport:transport,cache:cache)
-                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch,authorization:lease){progress in
+                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch,allowScript:script,allowPOST:post,authorization:lease){progress in
                     await MainActor.run{message=progress.failed>0 ? "本次遇到失败，已停止；可重试":"已完成 \(progress.completed)/\(progress.total)"}
                     await reload()
                 }

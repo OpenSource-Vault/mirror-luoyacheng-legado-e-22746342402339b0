@@ -635,12 +635,16 @@ extension SQLiteSourceStore {
             return try readRecords(db,stmt,as:OfflineChapter.self).first
         }}
     }
-    public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob)throws{
+    public func saveOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob,expectedSource:SourceDocument?=nil)throws{
         guard chapter.bookURL==job.bookID,job.urls.contains(chapter.url),chapter.fields["isVolume"] != .bool(true),
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),!value.text.isEmpty,value.text.utf8.count<=512*1024,value.title.utf8.count<=8192 else{throw StorageError("Invalid offline content")}
         try withDatabase{db in try transaction(db){
             try Task.checkCancellation()
             guard try readOfflineJob(db,bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+            if let expectedSource{
+                guard expectedSource.url==job.origin else{throw ReadingStateError.conflict}
+                try validateScriptSource(db,sourceID:expectedSource.id,expected:expectedSource)
+            }
             let current=try statement(db,"SELECT payload FROM library_chapters WHERE book_id=? AND url=?"){stmt in
                 try bindText(db,stmt,1,job.bookID);try bindText(db,stmt,2,chapter.url)
                 return try readRecords(db,stmt,as:ChapterRecord.self).first
@@ -656,7 +660,15 @@ extension SQLiteSourceStore {
                 try bindText(db,stmt,1,job.bookID);try bindText(db,stmt,2,chapter.url);try bindRecord(db,stmt,3,value)
                 guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
             }
+            try Task.checkCancellation()
         }}
+    }
+    /// Serialize a durable offline commit against revocation and source edits.
+    public func saveAuthorizedOffline(_ value:OfflineChapter,chapter:ChapterRecord,job:OfflineJob,source:SourceDocument,lease:SourceAuthorizationLease,capability:SourceAuthorizationCapability = .page)throws{
+        guard source.kind == .book,source.enabled,source.url==job.origin,lease.sourceKey==source.id,capability == .page || capability == .script,let url=URL(string:source.url),lease.allows(SourceRequest(url:url),capability:capability) else{throw NetworkError.authorizationDenied}
+        try lease.withAuthorizedCommit(capability:capability){
+            try saveOffline(value,chapter:chapter,job:job,expectedSource:source)
+        }
     }
     public func clearOffline(bookID:String,removeContent:Bool)throws{
         try withDatabase{db in try transaction(db){
