@@ -20,6 +20,25 @@ final class ContentTests:XCTestCase{
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(chapterURL),"title":.string("旧标题"),"index":.integer(0),"isPay":.bool(paid)])
         return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url)))),allowScript:allowScript,allowLogin:allowLogin))
     }
+    func testStoredChapterRequestRuleRevalidatesPostAndIdentity()throws{
+        let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
+        let origin=try XCTUnwrap(HTTPSOrigin(URL(string:source.url)!))
+        let grant=SearchPermission(sourceID:source.id,origin:origin,allowPOST:true)
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/read"),"index":.integer(0),"readerChapterRequestRule":.string(#"https://example.test/read,{"method":"POST","body":"id=1"}"#)])
+        let restored=try JSONDecoder().decode(ChapterRecord.self,from:JSONEncoder().encode(chapter))
+        let plan=try ChapterContentPlan(source:source,book:book,chapter:restored,permission:grant)
+        XCTAssertEqual(plan.request.method,.post)
+        XCTAssertEqual(plan.request.body,Data("id=1".utf8))
+        XCTAssertThrowsError(try ChapterContentPlan(source:source,book:book,chapter:restored,permission:SearchPermission(sourceID:source.id,origin:origin)))
+    }
+    func testRequestFingerprintSeparatesSameURLPostPages()throws{
+        let url=URL(string:"https://example.test/read")!
+        let one=SourceRequest(url:url,method:.post,body:Data("p=1".utf8))
+        let two=SourceRequest(url:url,method:.post,body:Data("p=2".utf8))
+        XCTAssertNotEqual(RuleRequestAddress.fingerprint(one),RuleRequestAddress.fingerprint(two))
+        XCTAssertEqual(RuleRequestAddress.fingerprint(one),RuleRequestAddress.fingerprint(one,canonicalURL:URL(string:"https://example.test/read#top")!))
+    }
     func testJSON()throws{
         let plan=try plan()
         let response=SourceResponse(data:Data(#"{"body":"第一段\n第二段","title":"新标题"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)

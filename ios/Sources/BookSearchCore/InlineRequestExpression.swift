@@ -54,7 +54,9 @@ enum InlineRequestExpression {
         let lower=raw.lowercased()
         if lower.contains("<js>") || lower.hasPrefix("@js:"){return true}
         if let parts=try? split(raw),parts.contains(where:{$0.expression && $0.text != "key" && $0.text != "page"}){return true}
-        return raw.range(of:#""js"\s*:"#,options:.regularExpression) != nil
+        if let marker=raw.range(of:#",\s*\{"#,options:.regularExpression),
+           let fields=try? RequestOptions.decode("{"+raw[marker.upperBound...]){return fields["js"] != nil}
+        return false
     }
     /// Explicit URL script segments are not selector rules. Literal segments
     /// substitute @result as in AnalyzeUrl, then the inline stage runs.
@@ -92,7 +94,7 @@ enum InlineRequestExpression {
         guard let marker=expanded.range(of:#",\s*\{"#,options:.regularExpression) else{
             return try StaticPageRequest.validate(StaticRequestRule.compile(expanded,key:key,page:page,baseURL:base),source:source,permission:permission)
         }
-        var options=try JSONDecoder().decode([String:JSONValue].self,from:Data(("{" + expanded[marker.upperBound...]).utf8))
+        var options=try RequestOptions.decode("{" + expanded[marker.upperBound...])
         guard let script=options.removeValue(forKey:"js") else{
             return try StaticPageRequest.validate(StaticRequestRule.compile(expanded,key:key,page:page,baseURL:base),source:source,permission:permission)
         }

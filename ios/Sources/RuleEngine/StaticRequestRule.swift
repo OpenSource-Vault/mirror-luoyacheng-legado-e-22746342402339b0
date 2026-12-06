@@ -16,7 +16,7 @@ public enum StaticRequestRule {
         var fields: [String: JSONValue] = [:]
         if let match {
             let options = "{" + rule[match.upperBound...]
-            fields = try JSONDecoder().decode([String: JSONValue].self, from: Data(options.utf8))
+            fields = try RequestOptions.decode(options)
         }
         let supported: Set<String> = ["method","headers","body","charset","webView","retry"]
         for name in fields.keys where !supported.contains(name) { throw RuleError.unsupported("URL option \(name)") }
@@ -42,7 +42,8 @@ public enum StaticRequestRule {
             return String(format:"%%%02X",byte)
         }.joined()
         let selected = try selectPage(urlPart, page: page)
-        let url = try URLTemplate.resolve(selected, key: key, page: page, baseURL: baseURL,encodedKey:encodedKey)
+        let encodedURL=try encodeLegacyQuery(selected,charset:requestCharset)
+        let url = try URLTemplate.resolve(encodedURL, key: key, page: page, baseURL: baseURL,encodedKey:encodedKey)
         let methodName = fields["method"]?.string?.uppercased() ?? "GET"
         guard let method = RequestMethod(rawValue: methodName) else { throw RuleError.unsupported("HTTP \(methodName)") }
         guard retry==0 || method == .get else{throw RuleError.unsupported("retry method")}
@@ -51,7 +52,7 @@ public enum StaticRequestRule {
             let headerFields: [String:JSONValue]
             switch value {
             case .object(let object): headerFields = object
-            case .string(let json): headerFields = try JSONDecoder().decode([String:JSONValue].self, from: Data(json.utf8))
+            case .string(let json): headerFields = try RequestOptions.decode(json)
             default: throw RuleError.malformed("headers")
             }
             for (name,value) in headerFields {
@@ -80,7 +81,7 @@ public enum StaticRequestRule {
                     let prepared = try substitute(text, key: rawKey, page: page)
                     // Form templates must be literal fields or pre-escaped values.
                     guard !prepared.contains("\r"), !prepared.contains("\n") else { throw RuleError.malformed("form") }
-                    body = Data(prepared.utf8)
+                    body = Data(try encodeLegacyLiteral(prepared,charset:requestCharset,spaceAsPlus:true).utf8)
                     if contentType == nil { headers["Content-Type"] = "application/x-www-form-urlencoded" }
                 } else {
                     guard !text.contains("{{") else { throw RuleError.unsupported("字符串请求体动态变量，请使用 JSON 对象或表单") }
@@ -90,6 +91,27 @@ public enum StaticRequestRule {
             }
         }
         return SourceRequest(url: url, method: method, headers: headers, body: body, charset: nil,retry:retry)
+    }
+    private static func encodeLegacyQuery(_ raw:String,charset:String)throws->String{
+        guard !["utf-8","utf8"].contains(charset.lowercased()),let q=raw.firstIndex(of:"?") else{return raw}
+        let tail=raw[raw.index(after:q)...]
+        let end=tail.firstIndex(of:"#") ?? tail.endIndex
+        return String(raw[...q]) + (try encodeLegacyLiteral(String(tail[..<end]),charset:charset,spaceAsPlus:false)) + String(tail[end...])
+    }
+    // Keep existing ASCII separators and already escaped bytes. Encode
+    // non-ASCII literal query/form text with the selected legacy charset.
+    private static func encodeLegacyLiteral(_ raw:String,charset:String,spaceAsPlus:Bool)throws->String{
+        if ["utf-8","utf8"].contains(charset.lowercased()){return raw}
+        var result=""
+        for scalar in raw.unicodeScalars{
+            if scalar.isASCII{
+                result += scalar.value==32 ? (spaceAsPlus ? "+":"%20"):String(scalar)
+            }else{
+                result += try JavaUtilities.bytes(String(scalar),charset:charset).map{String(format:"%%%02X",$0)}.joined()
+            }
+            guard result.utf8.count<=64*1024 else{throw RuleError.limitExceeded}
+        }
+        return result
     }
     private static func formEncode(_ value: String) throws -> String {
         guard let result = value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) else { throw RuleError.malformed("form encoding") }

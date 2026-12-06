@@ -61,3 +61,11 @@ InlineRequestExpression adds pure expressions to search URL and request option t
 新增混合 URL 脚本、option.js、发现模板与有限传统字符编码；代码仍使用严格 JSON 和受限纯脚本，混合脚本网络/持久变量、复杂分词、完整 query/form 编码、retry、WebView、正文与目录 URL options 尚缺。原版 Android 请求差分未执行，不关闭 E3。新增测试待 CI。
 
 C44：有限 GET retry 已编写；每次重新计费，POST 不自动重试，最多两次，暂定工程策略。原版完整重试及传输适配器重新构造请求时的 retry 传递仍需核查。新增测试待 CI。
+
+### Reference-guided C45–C47
+
+Aminark/legado-ios 47175e1 is implementation reference only; CCSSNE original product scope unchanged. Added lease checks for rule result delivery, compound class semantics and static book/toc/chapter request-option metadata. The latter keeps current URL IDs stable and revalidates stored options, but same URL different search requests can still deduplicate; Android export/import of the iOS-specific metadata, pagination and UI POST authorization need more tests. No complete WebView, SwiftSoup migration or original Android runtime evidence; not closed. Candidate pending CI.
+
+### C48–C51
+
+Added bounded request option grammar (not arbitrary GSON or JS evaluation), literal legacy encoding, static TOC/content pagination options, request fingerprint and result delivery checks. Existing URL identity and offline cache semantics retained. Still need complete query/escape semantics, dynamic pagination with book/chapter variables, same-URL book identity, full scoped @put/@get and DOM parser parity, WebView/real-device evidence and full network exit audit. Tests pending CI; Android parity not claimed. Reference Aminark only, CCSSNE sole product baseline.

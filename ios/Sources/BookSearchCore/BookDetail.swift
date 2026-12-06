@@ -49,15 +49,16 @@ public struct BookDetailPlan:Sendable {
     private let reverseTOC:Bool
     public init(source:SourceDocument,book:LibraryRecord,permission:SearchPermission)throws{
         guard !book.isLocalBook,book.origin==source.url,let url=URL(string:book.id) else{throw SearchFailure.invalidResponse}
-        let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:book.title,author:book.author,bookURL:url,
+        var hit=SearchHit(sourceID:source.id,sourceName:source.name,name:book.title,author:book.author,bookURL:url,
                           coverURL:book.fields["coverUrl"]?.string.flatMap{URL(string:$0)},intro:book.fields["intro"]?.string ?? "",
                           kind:book.fields["kind"]?.string ?? "",lastChapter:book.fields["latestChapterTitle"]?.string ?? "",wordCount:book.fields["wordCount"]?.string ?? "")
+        hit.requestRule=book.fields["readerBookRequestRule"]?.string
         try self.init(source:source,hit:hit,permission:permission)
     }
     public init(source:SourceDocument,hit:SearchHit,permission:SearchPermission)throws {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
-        request=try StaticPageRequest.validate(SourceRequest(url:hit.bookURL),source:source,permission:permission)
+        request=try RuleRequestAddress.request(url:hit.bookURL,rule:hit.requestRule,source:source,permission:permission)
         if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;return}
         func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
             guard case .object(let fields)=source.fields[key] else { throw SearchFailure.unsupported }
@@ -76,7 +77,7 @@ public struct BookDetailPlan:Sendable {
         reverseTOC=list.hasPrefix("-")
     }
     private func text(_ response:SourceResponse)throws->String {
-        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
+        guard permission.allows(SourceRequest(url:response.url)),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let value=try response.text()
         guard value.utf8.count<=512*1024 else { throw SearchFailure.limit }
         return value
@@ -101,12 +102,18 @@ public struct BookDetailPlan:Sendable {
             guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
             return url
         }
-        let tocURL=try url("tocUrl",response.url)!
+        let tocAddress:RuleRequestAddress
+        if let rule=info["tocUrl"],let raw=try engine.readStrings(rule,in:input,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
+            tocAddress=try RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission)
+        }else{tocAddress=try RuleRequestAddress.resolve(response.url.absoluteString,base:response.url,source:source,permission:permission)}
+        let tocURL=tocAddress.url
         var fields:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"tocUrl":.string(tocURL.absoluteString),
             "origin":.string(source.url),"originName":.string(source.name),"name":.string(try field("name",hit.name)),
             "author":.string(try field("author",hit.author)),"intro":.string(try field("intro",hit.intro)),
             "kind":.string(try field("kind",hit.kind)),"latestChapterTitle":.string(try field("lastChapter",hit.lastChapter)),
             "wordCount":.string(try field("wordCount",hit.wordCount))]
+        if let rule=hit.requestRule{fields["readerBookRequestRule"] = .string(rule)}
+        if let rule=tocAddress.rule{fields["readerTOCRequestRule"] = .string(rule)}
         if source.bookType == .image{fields["readerMediaType"] = .integer(2)}
         if source.bookType == .audio{fields["readerMediaType"] = .integer(1)}
         if source.bookType == .video{fields["readerMediaType"] = .integer(4)}
@@ -132,12 +139,18 @@ public struct BookDetailPlan:Sendable {
             guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
             return url
         }
-        let tocURL=try await url("tocUrl",response.url)!
+        let tocAddress:RuleRequestAddress
+        if let rule=info["tocUrl"],let raw=try await engine.strings(rule,in:input,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
+            tocAddress=try RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission)
+        }else{tocAddress=try RuleRequestAddress.resolve(response.url.absoluteString,base:response.url,source:source,permission:permission)}
+        let tocURL=tocAddress.url
         var fields:[String:JSONValue]=["bookUrl":.string(hit.bookURL.absoluteString),"tocUrl":.string(tocURL.absoluteString),
             "origin":.string(source.url),"originName":.string(source.name),"name":.string(try await field("name",hit.name)),
             "author":.string(try await field("author",hit.author)),"intro":.string(try await field("intro",hit.intro)),
             "kind":.string(try await field("kind",hit.kind)),"latestChapterTitle":.string(try await field("lastChapter",hit.lastChapter)),
             "wordCount":.string(try await field("wordCount",hit.wordCount))]
+        if let rule=hit.requestRule{fields["readerBookRequestRule"] = .string(rule)}
+        if let rule=tocAddress.rule{fields["readerTOCRequestRule"] = .string(rule)}
         if source.bookType == .image{fields["readerMediaType"] = .integer(2)}
         if source.bookType == .audio{fields["readerMediaType"] = .integer(1)}
         if source.bookType == .video{fields["readerMediaType"] = .integer(4)}
@@ -146,7 +159,7 @@ public struct BookDetailPlan:Sendable {
     }
     public func tocRequest(_ book:LibraryRecord)throws->SourceRequest {
         guard book.id==hit.bookURL.absoluteString,let raw=book.tocURL,let url=URL(string:raw) else{throw SearchFailure.invalidResponse}
-        return try StaticPageRequest.validate(SourceRequest(url:url),source:source,permission:permission)
+        return try RuleRequestAddress.request(url:url,rule:book.fields["readerTOCRequestRule"]?.string,source:source,permission:permission)
     }
     public func parseTOC(_ response:SourceResponse,book:LibraryRecord)throws->[ChapterRecord] {
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
@@ -165,11 +178,13 @@ public struct BookDetailPlan:Sendable {
                 return try engine.readStrings(rule,in:item,baseURL:response.url).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             }
             let title=try field("chapterName")
-            guard !title.isEmpty,let address=try engine.readStrings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true).first,
-                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url) else {continue}
+            guard !title.isEmpty,let raw=try engine.readStrings(toc["chapterUrl"]!,in:item,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
+                  let address=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
             func flag(_ key:String)throws->JSONValue { .bool(["true","1"].contains(try field(key).lowercased())) }
-            output.append(ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(address),"title":.string(String(title.prefix(1024))),
-                "index":.integer(Int64(output.count)),"isVolume":try flag("isVolume"),"isVip":try flag("isVip"),"isPay":try flag("isPay")]))
+            var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
+                "index":.integer(Int64(output.count)),"isVolume":try flag("isVolume"),"isVip":try flag("isVip"),"isPay":try flag("isPay")]
+            if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            output.append(ChapterRecord(fields:fields))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
         return try ChapterIdentity.normalize(output)
@@ -191,11 +206,13 @@ public struct BookDetailPlan:Sendable {
                 return try await engine.strings(rule,in:item,baseURL:response.url,book:book.fields).joined(separator:" ").trimmingCharacters(in:.whitespacesAndNewlines)
             }
             let title=try await field("chapterName")
-            guard !title.isEmpty,let address=try await engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,resolveURLs:true,book:book.fields).first,
-                  address.utf8.count<=8192,let url=URL(string:address),permission.origin.allows(url) else {continue}
+            guard !title.isEmpty,let raw=try await engine.strings(toc["chapterUrl"]!,in:item,baseURL:response.url,book:book.fields).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
+                  let address=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
             func flag(_ key:String)async throws->JSONValue { .bool(["true","1"].contains(try await field(key).lowercased())) }
-            output.append(ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(address),"title":.string(String(title.prefix(1024))),
-                "index":.integer(Int64(output.count)),"isVolume":try await flag("isVolume"),"isVip":try await flag("isVip"),"isPay":try await flag("isPay")]))
+            var fields:[String:JSONValue]=["bookUrl":.string(book.id),"url":.string(address.url.absoluteString),"title":.string(String(title.prefix(1024))),
+                "index":.integer(Int64(output.count)),"isVolume":try await flag("isVolume"),"isVip":try await flag("isVip"),"isPay":try await flag("isPay")]
+            if let rule=address.rule{fields["readerChapterRequestRule"] = .string(rule)}
+            output.append(ChapterRecord(fields:fields))
         }
         guard !output.isEmpty else {throw SearchFailure.invalidResponse}
         return try ChapterIdentity.normalize(output)
@@ -205,29 +222,29 @@ public struct BookDetailPlan:Sendable {
         if parts?.port==443{parts?.port=nil}
         return parts?.url ?? url
     }
-    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,transport:(any BookPageTransport)?=nil)async throws->URL?{
+    private func nextTOC(_ response:SourceResponse,book:LibraryRecord,transport:(any BookPageTransport)?=nil)async throws->SourceRequest?{
         guard let rule=toc["nextTocUrl"] else{return nil}
         let raw=try text(response)
         let links=try await OnlineRuleSession(source:source,permission:permission,transport:transport).strings(rule,in:raw,baseURL:response.url,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
         guard links.count<=1 else{throw SearchFailure.unsupported}
         guard let link=links.first else{return nil}
-        guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
-        return Self.canonical(url)
+        let address=try RuleRequestAddress.resolve(link,base:response.url,source:source,permission:permission)
+        return try RuleRequestAddress.request(url:address.url,rule:address.rule,source:source,permission:permission)
     }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
         let response=try await transport.fetchPage(request,source:source,permission:permission)
         let book=try await parseInfoOnline(response,transport:transport)
         let tocRequest=try tocRequest(book)
-        var request=tocRequest,visited=Set<URL>(),pages:[[ChapterRecord]]=[],total=0
+        var request=tocRequest,visited=Set<String>(),pages:[[ChapterRecord]]=[],total=0
         for _ in 0..<8 {
             try Task.checkCancellation()
-            let key=Self.canonical(request.url)
+            let key=RuleRequestAddress.fingerprint(request)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
             let tocResponse:SourceResponse
-            if pages.isEmpty,request.url==response.url {tocResponse=response}
+            if pages.isEmpty,request.url==response.url,book.fields["readerTOCRequestRule"]==nil {tocResponse=response}
             else {tocResponse=try await transport.fetchPage(request,source:source,permission:permission)}
-            let actual=Self.canonical(tocResponse.url)
+            let actual=RuleRequestAddress.fingerprint(request,canonicalURL:tocResponse.url)
             if actual != key,!visited.insert(actual).inserted {throw SearchFailure.invalidResponse}
             let parsed=try await parseTOCOnline(tocResponse,book:book,transport:transport)
             total+=parsed.count
@@ -237,9 +254,10 @@ public struct BookDetailPlan:Sendable {
                 if reverseTOC{pages.reverse()}
                 let chapters=try ChapterIdentity.normalize(pages.flatMap{$0})
                 var fields=book.fields;fields["totalChapterNum"] = .integer(Int64(chapters.count))
+                guard permission.allows(request) else{throw SearchFailure.permission}
                 return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
             }
-            request=try StaticPageRequest.validate(SourceRequest(url:next),source:source,permission:permission)
+            request=next
         }
         throw SearchFailure.limit
     }

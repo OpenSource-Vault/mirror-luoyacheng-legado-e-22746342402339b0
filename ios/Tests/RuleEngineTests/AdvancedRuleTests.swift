@@ -100,6 +100,11 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.regexGroups(#":(\w+):(\d+)"#, in: "a:12 b:34"), [["a:12","a","12"],["b:34","b","34"]])
         XCTAssertEqual(try engine.regexGroups(#":<b>.*?</b>&&<b>(.*?)</b>"#, in: "<b>x</b> noise <b>y</b>"), [["<b>x</b>","x"],["<b>y</b>","y"]])
     }
+    func testOriginalCompoundClassMatchesSameElement()throws{
+        let html="<div class='book'><span class='active'>wrong</span></div><div class='book active'>right</div>"
+        XCTAssertEqual(try engine.strings("class.book active@text",in:html),["right"])
+        XCTAssertNoThrow(try BoundedOnlineSelector.validate("class.book active@text",list:false))
+    }
     func testOriginalLegacyIndexGrammar()throws{
         let html="<ul><li>A</li><li>B</li><li>C</li><li>D</li></ul>"
         XCTAssertEqual(try engine.strings("tag.li.-1@text",in:html),["D"])

@@ -1,2 +1,2 @@
 E
-E3 consolidated candidate: mixed URL, option JS, discovery, legacy key encoding and bounded authorized GET retries. No real E2E or release.
+Reference-guided E1–E3 consolidated candidate: request metadata, bounded lenient options, legacy literal encoding, pagination fingerprint and lease delivery checks. No E2E/release.

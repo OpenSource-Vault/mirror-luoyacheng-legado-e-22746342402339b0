@@ -42,7 +42,13 @@ struct OriginalLegacySelector{
         let children=base.isEmpty || base=="children"
         let selector:String
         if children{selector="*"}
-        else if base.hasPrefix("class."){selector="."+base.dropFirst(6)}
+        else if base.hasPrefix("class."){
+            // Android getElementsByClass matches all whitespace-separated
+            // classes on the SAME element, not a descendant selector.
+            let names=base.dropFirst(6).split(whereSeparator:\.isWhitespace)
+            guard !names.isEmpty,names.count<=16,names.allSatisfy({$0.range(of:#"^[A-Za-z0-9_-]+$"#,options:.regularExpression) != nil}) else{throw RuleError.unsupported("class selector")}
+            selector=names.map{"."+String($0)}.joined()
+        }
         else if base.hasPrefix("id."){selector="#"+base.dropFirst(3)}
         else if base.hasPrefix("tag."){selector=String(base.dropFirst(4))}
         else{selector=base}
@@ -70,6 +76,7 @@ struct OriginalLegacySelector{
     }
     static func needsLegacy(_ rule:String)->Bool{
         rule.split(separator:"@").contains{part in
+            part.hasPrefix("class.") && part.contains(where:\.isWhitespace) ||
             part=="children" || part.hasPrefix("children[") || part.hasPrefix("children.") || part.hasPrefix("children!") ||
             part.range(of:#"[.!]-?[0-9]+(?::-?[0-9]+)*$"#,options:.regularExpression) != nil ||
             part.range(of:#"\[[!0-9, :\-]+\]$"#,options:.regularExpression) != nil

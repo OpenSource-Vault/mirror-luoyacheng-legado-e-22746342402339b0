@@ -33,6 +33,20 @@ final class StaticRequestTests: XCTestCase {
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"retry":3}"#,key:"",page:1))
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"method":"POST","retry":1}"#,key:"",page:1))
     }
+    func testLenientRequestOptionsAndDuplicateRejection()throws{
+        let request=try StaticRequestRule.compile(#"https://example.test/search?q={{key}}, {method:POST, body:'key={{key}}', charset=>'gbk', /* comment */ retry:0,}"#,key:"中文",page:1)
+        XCTAssertEqual(request.method,.post)
+        XCTAssertEqual(request.url.absoluteString,"https://example.test/search?q=%D6%D0%CE%C4")
+        XCTAssertEqual(request.body,Data("key=%D6%D0%CE%C4".utf8))
+        for raw in [#"{method:'GET',method:'POST'}"#,#"{headers:{Accept:'a',Accept:'b'}}"#,#"{method:GET} trailing"#,#"{body:'unterminated}"#,#"{method:GET, /* unclosed}"#]{
+            XCTAssertThrowsError(try RequestOptions.decode(raw))
+        }
+    }
+    func testLegacyLiteralQueryAndBodyPreserveEscapes()throws{
+        let request=try StaticRequestRule.compile(#"https://example.test/?q=中文&escaped=%D6%D0, {method:'POST',charset:gbk,body:'q=中文&old=%CE%C4'}"#,key:"",page:1)
+        XCTAssertEqual(request.url.absoluteString,"https://example.test/?q=%D6%D0%CE%C4&escaped=%D6%D0")
+        XCTAssertEqual(request.body,Data("q=%D6%D0%CE%C4&old=%CE%C4".utf8))
+    }
     func testUnsupportedOptions() throws {
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"webView":true}"#,key:"x",page:1))
         XCTAssertThrowsError(try StaticRequestRule.compile(#"https://example.test,{"js":"x"}"#,key:"x",page:1))

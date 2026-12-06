@@ -59,6 +59,7 @@ public struct SearchHit:Identifiable,Equatable,Sendable {
     public let kind:String
     public let lastChapter:String
     public let wordCount:String
+    public var requestRule:String?=nil
     public var id:String { "\(sourceID.utf8.count):\(sourceID)\(bookURL.absoluteString)" }
 }
 /// Online rule grammar: bounded selectors, JSONPath predicates and restricted regex.
@@ -148,7 +149,7 @@ public struct SearchPlan:Sendable {
         self.source=source;self.request=request;self.permission=permission;self.rules=rules;self.keyword=keyword;self.page=page
     }
     public func parse(_ response:SourceResponse)throws->[SearchHit] {
-        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
+        guard permission.allows(SourceRequest(url:response.url)),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let html=try response.text()
         guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
         let engine=ScriptDOMArena()
@@ -170,17 +171,21 @@ public struct SearchPlan:Sendable {
                 return url
             }
             let name=try field("name",limit:512)
-            guard !name.isEmpty,let book=try address("bookUrl") else{continue}
-            let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:name,author:try field("author",limit:512),
-                              bookURL:book,coverURL:try address("coverUrl"),intro:try field("intro",limit:4096),
+            guard !name.isEmpty,let rule=rules["bookUrl"],
+                  let raw=try engine.readStrings(rule,in:item,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
+                  let book=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
+            var hit=SearchHit(sourceID:source.id,sourceName:source.name,name:name,author:try field("author",limit:512),
+                              bookURL:book.url,coverURL:try address("coverUrl"),intro:try field("intro",limit:4096),
                               kind:try field("kind"),lastChapter:try field("lastChapter"),wordCount:try field("wordCount"))
+            hit.requestRule=book.rule
             if seen.insert(hit.id).inserted { results.append(hit) }
         }
+        guard permission.allows(SourceRequest(url:response.url)) else{throw SearchFailure.permission}
         if reverse{results.reverse()}
         return results
     }
     public func parseOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil)async throws->[SearchHit] {
-        guard permission.origin.allows(response.url),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
+        guard permission.allows(SourceRequest(url:response.url)),(200..<300).contains(response.status),response.data.count<=512*1024 else { throw SearchFailure.invalidResponse }
         let html=try response.text()
         guard html.utf8.count<=512*1024 else { throw SearchFailure.limit }
         let engine=OnlineRuleSession(source:source,permission:permission,transport:transport)
@@ -202,12 +207,16 @@ public struct SearchPlan:Sendable {
                 return url
             }
             let name=try await field("name",limit:512)
-            guard !name.isEmpty,let book=try await address("bookUrl") else{continue}
-            let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:name,author:try await field("author",limit:512),
-                              bookURL:book,coverURL:try await address("coverUrl"),intro:try await field("intro",limit:4096),
+            guard !name.isEmpty,let rule=rules["bookUrl"],
+                  let raw=try await engine.strings(rule,in:item,baseURL:response.url,key:keyword,page:page).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}),
+                  let book=try? RuleRequestAddress.resolve(raw,base:response.url,source:source,permission:permission) else{continue}
+            var hit=SearchHit(sourceID:source.id,sourceName:source.name,name:name,author:try await field("author",limit:512),
+                              bookURL:book.url,coverURL:try await address("coverUrl"),intro:try await field("intro",limit:4096),
                               kind:try await field("kind"),lastChapter:try await field("lastChapter"),wordCount:try await field("wordCount"))
+            hit.requestRule=book.rule
             if seen.insert(hit.id).inserted { results.append(hit) }
         }
+        guard permission.allows(SourceRequest(url:response.url)) else{throw SearchFailure.permission}
         if reverse{results.reverse()}
         return results
     }

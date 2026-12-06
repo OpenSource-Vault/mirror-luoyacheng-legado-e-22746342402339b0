@@ -26,8 +26,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     private var entries:[String:Entry]=[:]
     private let loginRegistry:LoginRegistry?
     public nonisolated let authorizationStore:SourceAuthorizationStore
-    public init(loginRegistry:LoginRegistry?=nil,authorizationStore:SourceAuthorizationStore=SourceAuthorizationStore()){
-        self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore
+    public init(loginRegistry:LoginRegistry?=nil,authorizationStore:SourceAuthorizationStore?=nil){
+        self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore ?? loginRegistry?.authorizationStore ?? SourceAuthorizationStore()
     }
     /// Only call at an explicit host/user confirmation boundary.
     public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil)throws->SourceAuthorizationLease{

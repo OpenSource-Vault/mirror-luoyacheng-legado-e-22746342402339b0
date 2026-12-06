@@ -83,17 +83,24 @@ public actor OnlineRuleSession {
         active=true;defer{active=false}
         guard source.enabled,source.id==permission.sourceID,let sourceURL=URL(string:source.url),HTTPSOrigin(sourceURL)==permission.origin,
               baseURL.map({permission.origin.allows($0)}) ?? true else{throw SearchFailure.permission}
+        func checkLease()throws{
+            try Task.checkCancellation()
+            guard permission.allows(SourceRequest(url:baseURL ?? sourceURL)) else{throw SearchFailure.permission}
+        }
+        try checkLease()
         try dom.validateValue(input,maxBytes:512*1024)
         guard remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         let stages=try Self.stages(rule,list:list,permission:permission)
         if stages.count==1,case .selector(let selector)=stages[0]{
             remaining-=1
-            if list,let values=try dom.selectRule(selector,in:input,baseURL:baseURL){return values}
+            if list,let values=try dom.selectRule(selector,in:input,baseURL:baseURL){try checkLease();return values}
             if !list,let values=try dom.strings(selector,in:input,baseURL:baseURL,resolveURLs:resolveURLs){
+                try checkLease()
                 return values.map{.string($0)}
             }
             let raw=try dom.materialize(input)
             let values=list ? try RuleEngine().elements(selector,in:raw):try RuleEngine().strings(selector,in:raw,baseURL:baseURL,resolveURLs:resolveURLs)
+            try checkLease()
             return values.map{.string($0)}
         }
         guard !MainSourceEngine.isMain(source) else{throw SearchFailure.unsupported}
@@ -111,7 +118,7 @@ public actor OnlineRuleSession {
         }
         var value:JSONValue = input
         for stage in stages{
-            try Task.checkCancellation()
+            try checkLease()
             guard remaining>0,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
             remaining-=1
             switch stage{
@@ -142,6 +149,7 @@ public actor OnlineRuleSession {
                 let context=SourceScriptContext(result:value,key:key,page:page,book:book,chapter:chapter,source:source.fields,baseURL:baseURL ?? sourceURL,src:input,nextChapterURL:nextChapterURL,preserveDOM:true)
                 value=try await session.evaluate(script,context:context,library:library ?? "",limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network,domArena:dom)
             }
+            try checkLease()
             guard try encoder.encode(value).count<=512*1024,DispatchTime.now().uptimeNanoseconds-started<20_000_000_000 else{throw SearchFailure.limit}
         }
         let items:[JSONValue]
@@ -163,6 +171,7 @@ public actor OnlineRuleSession {
                 output.append(.string(url.absoluteString))
             }else{output.append(.string(text))}
         }
+        try checkLease()
         return output
     }
 }
