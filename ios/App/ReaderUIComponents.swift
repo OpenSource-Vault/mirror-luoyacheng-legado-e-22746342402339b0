@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import BookSearchCore
+import SigmaCore
 
 struct ReaderPill:View{
     let title:String
@@ -55,5 +56,32 @@ struct DiscoveryBookTile:View{
             if !hit.kind.isEmpty{Text(hit.kind).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
             if !grid,!hit.intro.isEmpty{Text(hit.intro).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)}
         }
+    }
+}
+
+
+/// Original text TOC row semantics: item_chapter_list.xml and
+/// ChapterListAdapter.kt. Keep network access policy separate from the icon.
+struct OriginalTOCLabel:View{
+    let chapter:ChapterRecord
+    var offline=false
+    var selected=false
+    var body:some View{
+        HStack(spacing:8){
+            if chapter.fields["isVip"] == .bool(true) && chapter.fields["isPay"] != .bool(true){
+                Image(systemName:"lock").font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityLabel("VIP")
+            }
+            VStack(alignment:.leading,spacing:3){
+                Text(chapter.title+(offline ? " · 离线":""))
+                    .font(chapter.fields["isVolume"] == .bool(true) ? .headline:.body)
+                    .lineLimit(1)
+                if let tag=chapter.fields["tag"]?.string,!tag.isEmpty{
+                    Text(tag).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength:0)
+            if selected{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}
+        }.accessibilityElement(children:.combine)
     }
 }

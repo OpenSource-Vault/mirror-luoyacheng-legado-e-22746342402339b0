@@ -320,7 +320,7 @@ import LocalBookCore
                         Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
                     }
             }}}else{
-                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{HStack{Text(item.title);Spacer();if item.url==chapter?.url{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}}}.disabled(work != nil)}}
+                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url)}.disabled(work != nil)}}
             }
             }.listStyle(.plain).searchable(text:$directoryQuery,prompt:"搜索目录")
         }.navigationTitle("目录").toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}

@@ -4,3 +4,5 @@
 - HLS：授权丢失回调存于会话，同一停止路径至多一次通知，正常关闭不通知；连接、响应、分片及 watcher 共同调用。未真机验证 AVPlayer 缓存分片。
 - TOC：updateTime 原样映射 tag、保存解析页 baseUrl，重复分页不因 baseUrl 差异重复；正文读取使用原已解析请求，不扩大网络权限。Android 可选字数提取、空链接分卷、formatJs/preUpdateJs 尚待。全链路 fixture 验证字段保留。
 - C67 真正 5/464 样本和 Android 对照尚不可用，E1–E5 不标关闭。本轮只发 Stage E Builder，不发 F/Release。回归待同提交 CI。
+
+补充：按镜像内 item_chapter_list.xml / ChapterListAdapter.kt 增加共享 OriginalTOCLabel，连接详情目录、书架文本目录和阅读器目录的 tag/锁定图标及既有选中标识；不改变原有导航、授权判断。尚未映射 tocCountWords 开关、完整行布局/缓存标记及分卷读取，待真机对照。新增 baseUrl/tag 可能使旧正文缓存键及章节快照不再匹配（保守失效，未删除用户原始书架）；同一版本刷新仍按现有规则。RSS 新归档表不会恢复此前已级联删除的收藏，备份兼容限制见上。

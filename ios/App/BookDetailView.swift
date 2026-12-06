@@ -95,7 +95,7 @@ import UniformTypeIdentifiers
                 }.frame(height:50).background(.regularMaterial)
             }
         }
-        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in Text(chapter.title)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
+        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
         .confirmationDialog("访问可信书源详情与目录？",isPresented:$confirming,titleVisibility:.visible){Button("加载静态规则"){load()};Button("允许 JS 并加载"){load(allowScript:true)}}
         .confirmationDialog("加载该书源的封面？",isPresented:$coverConfirm,titleVisibility:.visible){Button("加载"){loadCover()}}
@@ -575,7 +575,7 @@ import UniformTypeIdentifiers
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
         if chapter.fields["isVolume"] == .bool(true){
-            Label(chapter.title,systemImage:"folder").font(.headline).foregroundStyle(.secondary)
+            OriginalTOCLabel(chapter:chapter).foregroundStyle(.secondary)
         }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isAudio{
@@ -587,11 +587,11 @@ import UniformTypeIdentifiers
                 NavigationLink(chapter.title){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isLocalBook{
-            NavigationLink(chapter.title){textDestination(nil,index:chapter.index)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
         }else if let source=activeSource,source.bookType == .text{
-            NavigationLink(chapter.title){textDestination(source,index:chapter.index)}
+            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
         }else if offline.contains(chapter.url){
-            NavigationLink(chapter.title+" · 离线"){textDestination(nil,index:chapter.index)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true)}
         }else{Text(chapter.title).foregroundStyle(.secondary)}
     }
     private func videoDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{
