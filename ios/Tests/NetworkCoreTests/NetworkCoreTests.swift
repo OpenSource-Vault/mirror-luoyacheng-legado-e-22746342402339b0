@@ -29,6 +29,13 @@ final class NetworkCoreTests: XCTestCase {
         XCTAssertEqual(try ResponseTextDecoder.decode(Data([0xD6,0xD0,0xCE,0xC4]), explicit: "GBK"), "中文")
         #endif
     }
+    func testXMLDeclarationAndUTF32BOM()throws{
+        let prefix = Data("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><title>".utf8)
+        let suffix = Data("</title>".utf8)
+        XCTAssertEqual(try ResponseTextDecoder.decode(prefix+Data([0xE9])+suffix),"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><title>é</title>")
+        XCTAssertEqual(try ResponseTextDecoder.decode(Data([0xFF,0xFE,0,0,0x41,0,0,0])),"A")
+        XCTAssertEqual(try ResponseTextDecoder.decode(Data([0,0,0xFE,0xFF,0,0,0,0x41])),"A")
+    }
     func testInvalidScheme() async throws {
         let client = SourceHTTPClient()
         do { _ = try await client.perform(SourceRequest(url: URL(fileURLWithPath: "/tmp/test"))); XCTFail("Unexpected success") }

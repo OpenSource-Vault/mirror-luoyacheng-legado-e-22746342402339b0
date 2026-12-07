@@ -17,6 +17,12 @@ final class RenderedHTMLTests:XCTestCase {
         XCTAssertTrue(result.contains(">inline-rule</div>"))
         XCTAssertFalse(result.contains(">before</div>"))
     }
+    @MainActor func testOfflineDOMWaitsForReturnedPromise()async throws{
+        let html="<html><body><p id='content'>before</p></body></html>"
+        let script="new Promise(resolve => setTimeout(() => { document.getElementById('content').textContent='after'; resolve(); }, 150))"
+        let rendered=try await OfflineDOMRenderer.render(html:html,script:script)
+        XCTAssertTrue(rendered.contains(">after</p>"))
+    }
     @MainActor func testOfflineDOMRejectsInvalidInput() async throws {
         for (html,script) in [("",""),("<p>text</p>","\0"),(String(repeating:"a",count:512*1024+1),""),("<p>text</p>",String(repeating:"a",count:32*1024+1))] {
             do {

@@ -84,6 +84,29 @@ enum BoundedCSSAttributePath {
                         guard let n=Int(raw),n>0 else{throw RuleError.unsupported("CSS nth-child")}
                         node+="[count(preceding-sibling::*)="+String(n-1)+"]"
                     }
+                }else if advanced,let token=consume(#"^:(?:lt|gt)\([0-9]{1,4}\)"#){
+                    hasPredicate=true;predicates+=1
+                    let raw=String(token.dropLast().split(separator:"(").last ?? "")
+                    guard let n=Int(raw) else{throw RuleError.unsupported("CSS sibling index")}
+                    node+="[count(preceding-sibling::*)"+(token.hasPrefix(":lt(") ? "<":">")+String(n)+"]"
+                }else if advanced,let token=consume(#"^:(?:first-of-type|last-of-type|only-of-type|empty)(?![A-Za-z0-9_-])"#){
+                    hasPredicate=true;predicates+=1
+                    if token==":empty"{node+="[not(*) and not(text())]"}
+                    else{
+                        guard let tag,tag != "*" else{throw RuleError.unsupported("CSS type selector requires a tag")}
+                        if token==":first-of-type" || token==":only-of-type"{node+="[not(preceding-sibling::"+tag+")]"}
+                        if token==":last-of-type" || token==":only-of-type"{node+="[not(following-sibling::"+tag+")]"}
+                    }
+                }else if advanced,let token=consume(#"^:(?:nth-of-type|nth-last-of-type|nth-last-child)\((?:[0-9]{1,4}|odd|even)\)"#){
+                    hasPredicate=true;predicates+=1
+                    let raw=String(token.dropLast().split(separator:"(").last ?? "")
+                    let axis=token.hasPrefix(":nth-of-type(") ? "preceding-sibling::":"following-sibling::"
+                    let kind:String
+                    if token.hasPrefix(":nth-last-child("){kind="*"}
+                    else{guard let tag,tag != "*" else{throw RuleError.unsupported("CSS type selector requires a tag")};kind=tag}
+                    let count="count("+axis+kind+")"
+                    if raw=="odd" || raw=="even"{node+="[("+count+"+1) mod 2="+(raw=="odd" ? "1":"0")+"]"}
+                    else{guard let n=Int(raw),n>0 else{throw RuleError.unsupported("CSS type index")};node+="["+count+"="+String(n-1)+"]"}
                 }else if advanced,let token=consume(#"^:not\((?:[.#][A-Za-z0-9_-]+|[A-Za-z_][A-Za-z0-9_-]*)\)"#){
                     hasPredicate=true;predicates+=1
                     let value=String(token.dropFirst(5).dropLast())
@@ -95,7 +118,7 @@ enum BoundedCSSAttributePath {
                     let raw=String(token.dropFirst(5).dropLast())
                     let path=try compile(raw,relative:true,requireAttribute:false)
                     node+="["+path+"]"
-                }else if advanced,let token=consume(#"^:contains\((?:'[^'\x00-\x1f]{1,64}'|"[^"\x00-\x1f]{1,64}"|[A-Za-z0-9_ .-]{1,64})\)"#){
+                }else if advanced,let token=consume(#"^:contains\((?:'[^'\x00-\x1f]{1,64}'|"[^"\x00-\x1f]{1,64}"|[\p{L}\p{N}_ .-]{1,64})\)"#){
                     hasPredicate=true;predicates+=1
                     var value=String(token.dropFirst(10).dropLast())
                     if value.hasPrefix("'") || value.hasPrefix("\""){value=String(value.dropFirst().dropLast())}

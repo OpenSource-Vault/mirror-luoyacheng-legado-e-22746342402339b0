@@ -93,13 +93,13 @@ import WebKit
                 if !self.script.isEmpty{
                     // Separate client world: no app/native bridges or credentials.
                     // The result is ignored; extract the resulting DOM only.
-                    _=try await self.view.callAsyncJavaScript("eval(code); return null;",arguments:["code":self.script],in:nil,contentWorld:.defaultClient)
+                    _=try await self.view.callAsyncJavaScript("await Promise.resolve(eval(code)); return null;",arguments:["code":self.script],in:nil,contentWorld:.defaultClient)
                 }
                 let html=try await RenderedHTMLExtractor.extract(from:self.view)
                 try Task.checkCancellation()
                 guard !html.isEmpty else{throw WebLoginError.notReady}
                 self.finish(.success(html))
-            }catch{self.finish(.failure(WebLoginError.notReady))}
+            }catch is CancellationError{self.finish(.failure(CancellationError()))}catch{self.finish(.failure(WebLoginError.notReady))}
         }
     }
     public func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){if navigation===self.navigation{finish(.failure(WebLoginError.notReady))}}

@@ -79,6 +79,16 @@ final class StageBTests:XCTestCase{
         do{try await LoginResponseCheck.verify(failed,source:source,permission:grant);XCTFail("expired session")}catch{}
         try await LoginResponseCheck.verify(failed,source:source,permission:SearchPermission(sourceID:source.id,origin:origin))
     }
+    func testLoginCheckPureJavaUtilitiesWithoutNetwork()async throws{
+        let original=try source()
+        var fields=original.fields
+        fields["loginCheckJs"] = .string("java.md5Encode(result.body())==='900150983cd24fb0d6963f7d28e17f72' && typeof java.ajax==='undefined' && typeof Packages.java.net==='undefined'")
+        let source=SourceDocument(kind:.book,fields:fields)
+        let base=try XCTUnwrap(URL(string:source.url)),origin=try XCTUnwrap(HTTPSOrigin(base))
+        let response=SourceResponse(data:Data("abc".utf8),url:base,status:200,contentType:"text/plain",charset:nil)
+        let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowLogin:true)
+        try await LoginResponseCheck.verify(response,source:source,permission:grant)
+    }
     func testMainSourceInspectionAndDispatch()async throws{
         let script="""
         const config={bookSourceUrl:'https://books.example.test',bookSourceName:'JS fixture'};

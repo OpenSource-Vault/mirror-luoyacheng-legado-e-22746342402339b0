@@ -23,6 +23,25 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertEqual(try engine.strings("@CSS:li:not(.skip)@text",in:html),["Beta","gamma"])
         XCTAssertEqual(try engine.strings("@CSS:li:nth-child(3)@text",in:html),["gamma"])
     }
+    func testExtendedStructuralSelectorsAcrossStaticAndDOM()throws{
+        let html="<main><div>A</div><p>甲</p><div>B</div><p>乙</p><p>丙</p><span></span></main>"
+        let fixtures:[(String,[String])]=[
+            ("p:first-of-type@text",["甲"]),("p:last-of-type@text",["丙"]),
+            ("p:nth-of-type(2)@text",["乙"]),("p:nth-last-of-type(2)@text",["乙"]),
+            ("p:nth-last-child(2)@text",["丙"]),("p:lt(3)@text",["甲"]),
+            ("p:gt(3)@text",["丙"]),("p:contains(乙)@text",["乙"])
+        ]
+        let arena=ScriptDOMArena()
+        let root=try XCTUnwrap(arena.selectRule("@CSS:main",in:.string(html))?.first)
+        for (selector,expected) in fixtures{
+            let rule="@CSS:"+selector
+            XCTAssertNoThrow(try BoundedOnlineSelector.validate(rule,list:false))
+            XCTAssertEqual(try engine.strings(rule,in:html),expected)
+            XCTAssertEqual(try arena.readStrings(rule,in:root),expected)
+        }
+        XCTAssertEqual(try engine.elements("@CSS:span:empty",in:html).count,1)
+        XCTAssertThrowsError(try BoundedOnlineSelector.validate("@CSS:*:nth-of-type(2)",list:true))
+    }
     func testBoundedCSSAttributePredicates()throws{
         let html="<div data-kind='book'><a data-id='42' href='/42'>甲</a><a href='/43'>乙</a></div><div data-kind='other'><a href='/44'>丙</a></div>"
         let rule="@CSS:div[data-kind='book'] a[data-id]@href"

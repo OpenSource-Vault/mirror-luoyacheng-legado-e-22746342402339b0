@@ -4,6 +4,7 @@ import SourceCore
 import SigmaCore
 import NetworkCore
 import JavaScriptRuntime
+import JavaScriptBridge
 
 /// Conservative StrResponse compatibility. Only explicitly authorized login
 /// checks see the response. No host networking, cookies, credentials, retries,
@@ -37,14 +38,15 @@ public enum LoginResponseCheck{
                     body:()=>payload.body,code:()=>payload.code,
                     url:()=>payload.url,statusCode:()=>payload.code,
                     header:key=>Object.entries(payload.headers).find(([name])=>name.toLowerCase()===String(key).toLowerCase())?.[1] ?? null,
+                    headers:()=>Object.freeze(Object.assign(Object.create(null),payload.headers)),
                     isSuccessful:()=>payload.code>=200&&payload.code<300
                 });
                 const checked=eval(code);
                 return checked===result || checked===true;
             })()
-            """,bindings:["result":payload,"src":.string(code),"baseUrl":.string(response.url.absoluteString)],library:library)
+            """,utilities:JavaUtilityBridge(),bindings:["result":payload,"src":.string(code),"baseUrl":.string(response.url.absoluteString)],library:library)
             try Task.checkCancellation()
-            guard checked == .bool(true) else{throw SearchFailure.permission}
+            guard checked == .bool(true),permission.allows(SourceRequest(url:response.url)) else{throw SearchFailure.permission}
         }catch is CancellationError{throw CancellationError()}
         catch{
             try Task.checkCancellation()
