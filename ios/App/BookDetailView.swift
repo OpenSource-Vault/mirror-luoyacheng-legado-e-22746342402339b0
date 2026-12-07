@@ -109,7 +109,7 @@ import UniformTypeIdentifiers
                 ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
             }
         }.onAppear{tocQuery=""}}}
-        .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission)}}
+        .fullScreenCover(isPresented:$openReading){if let detail{NavigationStack{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission,presentedAsCover:true)}}}
         .task{
             guard !initialLoad else{return};initialLoad=true
             if let permission=initialPermission{
@@ -331,7 +331,9 @@ import UniformTypeIdentifiers
                 else if shelfMenuDestination=="history"{historyList.readerThemedNavigation()}
                 else{DiagnosticsView().readerThemedNavigation()}
             }
-            .navigationDestination(isPresented:Binding(get:{openingBook != nil},set:{if !$0{openingBook=nil}})){if let openingBook{destination(openingBook)}}
+            .fullScreenCover(item:$openingBook,onDismiss:{Task{await reload()}}){book in
+                NavigationStack{destination(book,presentedAsCover:true)}
+            }
             .toolbar{
                 if selecting{
                     ToolbarItem(placement:.cancellationAction){Button("完成"){selecting=false;selection.removeAll()}}
@@ -474,7 +476,7 @@ import UniformTypeIdentifiers
                 ScrollView{
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:12),count:min(6,max(3,columns))),spacing:16){
                         ForEach(visible){book in
-                            NavigationLink{destination(book)}label:{
+                            Button{openingBook=book}label:{
                                 VStack(alignment:.leading,spacing:5){
                                     shelfCover(book).aspectRatio(66.0/90.0,contentMode:.fit)
                                     Text(book.title).font(.subheadline).lineLimit(2).foregroundStyle(.primary)
@@ -774,13 +776,16 @@ import UniformTypeIdentifiers
                 if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}
             }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
         }else{
-            NavigationLink{destination(book)}label:{shelfLabel(book)}
+            Button{openingBook=book}label:{
+                HStack{ shelfLabel(book);Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)}
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
                 .contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book}}
                 .swipeActions{Button("编辑",systemImage:"square.and.pencil"){editing=book}.tint(.blue)}
         }
     }
-    private func destination(_ book:LibraryRecord)->some View{
-        OriginalShelfReader(book:book,repository:repository,records:records,transport:transport,cache:cache)
+    private func destination(_ book:LibraryRecord,presentedAsCover:Bool=false)->some View{
+        OriginalShelfReader(book:book,repository:repository,records:records,transport:transport,cache:cache,presentedAsCover:presentedAsCover)
     }
     private func shelfLabel(_ book:LibraryRecord)->some View{
         HStack(alignment:.center,spacing:12){
@@ -1066,6 +1071,8 @@ import UniformTypeIdentifiers
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     var initialPermission:SearchPermission?=nil
+    var presentedAsCover=false
+    @Environment(\.dismiss) private var dismiss
     @State private var current:LibraryRecord?
     @State private var chapters:[ChapterRecord]=[]
     @State private var ready=false
@@ -1082,7 +1089,13 @@ import UniformTypeIdentifiers
             }else if ready{SavedTOCView(book:current ?? book,repository:repository,records:records,transport:transport,cache:cache)}
             else if !error.isEmpty{Text(error)}
             else{ProgressView()}
-        }.task{
+        }.toolbar(.hidden,for:.tabBar)
+        .toolbar{
+            if presentedAsCover && (!ready || chapters.isEmpty || current?.isTextBook != true){
+                ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}
+            }
+        }
+        .task{
             guard !ready else{return}
             do{current=try await repository.libraryBook(id:book.id);chapters=try await repository.libraryChapters(bookID:book.id);ready=true}
             catch{self.error=error.localizedDescription}

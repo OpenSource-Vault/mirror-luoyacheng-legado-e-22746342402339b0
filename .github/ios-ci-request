@@ -1,2 +1,2 @@
 F
-RC.11 build 35. Run full tests, simulator and device builds, verified unsigned IPA, publish distinct prerelease. Preserve RC.10 and older releases.
+RC.12 build 36 final maintenance snapshot. Restore native tab-root headers and floating reader toolbar; full release gates. Preserve previous releases; pause feature development after release.

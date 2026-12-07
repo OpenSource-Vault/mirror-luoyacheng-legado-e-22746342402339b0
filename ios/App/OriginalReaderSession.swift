@@ -25,5 +25,7 @@ import ContentCore
         ChapterReaderView(book:book,chapters:chapters,initialIndex:index,source:source,transport:transport,cache:cache,repository:repository,resume:resume,initialPermission:activePermission,onSwitched:{new,items,newSource,permission in
             book=new;chapters=items;source=newSource;activePermission=permission;index=new.chapterIndex;resume=true;generation=UUID()
         },onRechapter:{new,items in book=new;chapters=items;index=new.chapterIndex;resume=true;generation=UUID()}).id(generation)
+            .toolbar(.hidden,for:.tabBar)
+            .toolbar(.hidden,for:.navigationBar)
     }
 }

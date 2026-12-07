@@ -133,12 +133,14 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         return ReaderChrome(background:bg,header:header,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:true)
     }
     private var navigation:some View{
-        NavigationStack{
-            TabView(selection:$section){
-                ForEach(availableSections){item in
+        // Each tab owns its native navigation bar and navigation history.
+        // A NavigationStack outside TabView loses child toolbar/search preferences.
+        TabView(selection:$section){
+            ForEach(availableSections){item in
+                NavigationStack{
                     destination(item)
-                        .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
                 }
+                .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
     }

@@ -573,7 +573,9 @@ private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var root=false
     func body(content:Content)->some View{
-        content.navigationBarTitleDisplayMode(.inline).toolbar(root ? .automatic:.hidden,for:.tabBar)
+        content.navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible,for:.navigationBar)
+            .toolbar(root ? .automatic:.hidden,for:.tabBar)
     }
 }
 extension View{

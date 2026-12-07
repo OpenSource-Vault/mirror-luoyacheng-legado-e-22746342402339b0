@@ -161,7 +161,7 @@ import LocalBookCore
                 Button("下一章"){changeChapter(1)}.disabled(position+1>=chapters.count || work != nil)
             }}
             if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
-        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background{GeometryReader{geo in ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped().opacity(preferences.backgroundOpacity)}}}.ignoresSafeArea()}.navigationTitle(chapter?.title ?? "阅读").readerThemedNavigation()
+        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background{GeometryReader{geo in ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped().opacity(preferences.backgroundOpacity)}}}.ignoresSafeArea()}.navigationTitle(chapter?.title ?? "阅读")
         .toolbar(.hidden,for:.navigationBar)
         .toolbar(.hidden,for:.tabBar)
         .statusBarHidden(layout.hideStatusBar)
@@ -277,16 +277,17 @@ import LocalBookCore
     private func readerToolbar<V:View>(_ view:V)->some View{
         view.overlay(alignment:.top){
             if (readerMenuVisible || content==nil) && !interfaceSheet{
-                VStack(alignment:.leading,spacing:6){
-                    HStack(spacing:14){
-                        Button{dismiss()}label:{Image(systemName:"chevron.left")}
-                            .accessibilityLabel("返回")
-                        Text(book.title).font(.headline).lineLimit(1)
-                        Spacer(minLength:0)
+                VStack(alignment:.leading,spacing:8){
+                    HStack(spacing:8){
+                        Button{dismiss()}label:{Image(systemName:"chevron.left").font(.title3.weight(.semibold)).frame(width:44,height:44)}
+                            .buttonStyle(.plain).foregroundStyle(Color.primary).readerGlass(radius:22).accessibilityLabel("返回")
+                        Text(book.title).font(.headline).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+                            .accessibilityLabel(book.title)
+                        HStack(spacing:0){
                         if source != nil{
-                            Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)
-                            Button{refresh=true;authorizeReading(allowScript:true,allowPOST:true)}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)
-                            Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)
+                            Button{prepareSwitch()}label:{readerHeaderAction("arrow.left.arrow.right")}.accessibilityLabel("换源").disabled(work != nil || onSwitched==nil)
+                            Button{refresh=true;authorizeReading(allowScript:true,allowPOST:true)}label:{readerHeaderAction("arrow.clockwise")}.accessibilityLabel("刷新正文").disabled(work != nil)
+                            Button{cacheSheet=true}label:{readerHeaderAction("arrow.down.to.line")}.accessibilityLabel("离线下载").disabled(work != nil || !book.isTextBook)
                         }
                         Menu{
                             if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
@@ -298,19 +299,27 @@ import LocalBookCore
                             ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage,.reviews].contains($0)},id:\.self){item in
                                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
                             }
-                        }label:{Image(systemName:"ellipsis.circle")}
-                    }.font(.title3).buttonStyle(.borderless)
-                    HStack(alignment:.top){
+                        }label:{readerHeaderAction("ellipsis.circle")}.accessibilityLabel("更多")
+                        }.buttonStyle(.borderless).fixedSize(horizontal:true,vertical:false)
+                         .foregroundStyle(Color.accentColor).readerGlass(radius:24)
+                    }
+                    HStack(alignment:.center){
                         VStack(alignment:.leading,spacing:2){
                             Text(chapter?.title ?? "阅读").font(.subheadline).lineLimit(1)
                             if source != nil,let chapter{Text(chapter.requestURL).font(.caption2).lineLimit(1).foregroundStyle(.secondary)}
                         }
                         Spacer(minLength:4)
-                        if let source{Button(source.name){prepareSwitch()}.font(.caption).lineLimit(1).disabled(onSwitched==nil)}
-                    }
-                }.padding(12).readerGlass(radius:24).padding(.horizontal,8)
+                        if let source{
+                            Button{prepareSwitch()}label:{Text(source.name).font(.caption).lineLimit(1).frame(maxWidth:112).padding(.horizontal,10).padding(.vertical,7)}
+                                .buttonStyle(.plain).foregroundStyle(Color.accentColor).readerGlass(radius:14).accessibilityLabel("书源："+source.name).disabled(onSwitched==nil)
+                        }
+                    }.padding(.horizontal,12).padding(.vertical,8).readerGlass(radius:18)
+                }.padding(.horizontal,12).padding(.top,4)
             }
         }
+    }
+    private func readerHeaderAction(_ symbol:String)->some View{
+        Image(systemName:symbol).font(.system(size:20,weight:.medium)).frame(width:44,height:44)
     }
     private func navigationSheets<V:View>(_ view:V)->some View{
         view

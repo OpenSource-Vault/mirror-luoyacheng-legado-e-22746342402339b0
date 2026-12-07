@@ -25,6 +25,17 @@ for name in ("ReaderApp.swift", "ExploreView.swift", "OriginalRSSHomeView.swift"
     assert "readerThemedNavigation(root:true)" in sources[name], name
 assert "readerThemedNavigation(root:!selecting)" in sources["BookDetailView.swift"]
 assert ".toolbar(root ? .automatic:.hidden,for:.tabBar)" in sources["ReaderUIComponents.swift"]
+assert ".toolbar(.visible,for:.navigationBar)" in sources["ReaderUIComponents.swift"]
+# RC.11 regression: a stack outside TabView compiles, but root titles,
+# search fields and toolbar controls disappear at runtime.
+assert re.search(r"TabView\(selection:\$section\)\s*\{\s*ForEach\(availableSections\)\s*\{item in\s*NavigationStack\s*\{\s*destination\(item\)", root_view)
+assert not re.search(r"NavigationStack\s*\{\s*TabView\(selection:\$section\)", root_view)
+shelf = sources["BookDetailView.swift"]
+for required in ("shelfGroupMenu", "书架排序", "搜索书源", "shelfMenu", "筛选书架", ".fullScreenCover(item:$openingBook"):
+    assert required in shelf, required
+reader = sources["ChapterReaderView.swift"]
+for required in (".overlay(alignment:.top)", ".toolbar(.hidden,for:.tabBar)", ".toolbar(.hidden,for:.navigationBar)", 'readerHeaderAction("arrow.left.arrow.right")', 'readerHeaderAction("arrow.clockwise")', 'readerHeaderAction("arrow.down.to.line")', 'readerHeaderAction("ellipsis.circle")'):
+    assert required in reader, required
 for name in ("OriginalDictionaryView.swift","OriginalTXTTOCRuleView.swift","CleanupSettingsView.swift"):
     assert ".readerBatchBar()" in sources[name], name
 assert "ReaderCacheExportView" in sources["BookDetailView.swift"]

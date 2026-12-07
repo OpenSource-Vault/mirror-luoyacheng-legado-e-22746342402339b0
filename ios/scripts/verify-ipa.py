@@ -8,7 +8,7 @@ import zipfile
 path = pathlib.Path(sys.argv[1])
 channel = sys.argv[2] if len(sys.argv) > 2 else "rc.1"
 build = sys.argv[3] if len(sys.argv) > 3 else "25"
-assert channel in {"rc.1", "rc.2", "rc.3", "rc.4", "rc.5", "rc.6", "rc.7", "rc.8", "rc.9", "rc.10", "rc.11"}, "Unsupported candidate channel"
+assert channel in {"rc.1", "rc.2", "rc.3", "rc.4", "rc.5", "rc.6", "rc.7", "rc.8", "rc.9", "rc.10", "rc.11", "rc.12"}, "Unsupported candidate channel"
 prefix = "Payload/Reader.app/"
 with zipfile.ZipFile(path) as archive:
     infos = archive.infolist()
@@ -34,7 +34,7 @@ with zipfile.ZipFile(path) as archive:
     assert set(info.get("UIDeviceFamily", [])) == {1, 2}
     assert info.get("MinimumOSVersion") == "17.0"
     assert prefix + "Reader" in names
-    if channel in {"rc.2", "rc.3", "rc.4", "rc.5", "rc.6", "rc.7", "rc.8", "rc.9", "rc.10", "rc.11"}:
+    if channel in {"rc.2", "rc.3", "rc.4", "rc.5", "rc.6", "rc.7", "rc.8", "rc.9", "rc.10", "rc.11", "rc.12"}:
         assert "org.opensourcevault.legado.reader.rule-refresh" in info.get("BGTaskSchedulerPermittedIdentifiers", [])
         assert {"audio", "fetch"}.issubset(info.get("UIBackgroundModes", []))
         assert not info.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads", False)

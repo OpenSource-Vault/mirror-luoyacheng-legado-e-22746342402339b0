@@ -17,3 +17,6 @@
 
 ## RC.11 最后一轮
 参考 Lereader main（树 72a0556dfb0a7d01a887d530ef9b573f2f0d9b60）的 TOCSheet、BookSourceImageLoader、RemoteBookSourceSwitcher、ChapterMatcher、DiscoverSourceCatalog。独立实现目录定位、封面请求与规则能力选择；段评只接受来源提供的唯一完整段落匹配。普通分页有空余才绘制气泡，不挤压正文。未验证真机及私有书源，不宣称全量对等。
+
+## RC.12 暂停点（2026-12-07）
+各主标签必须拥有独立 NavigationStack，禁止为隐藏底栏把 NavigationStack 放在 TabView 外层导致顶部工具丢失。直接阅读采用独立全屏层；阅读工具组浮在正文上层。RC.11 已发行，但用户截图证明编译成功不等于导航正确；RC.12 待真实设备验证。暂停主动开发，恢复时以 README 中优先级和验收清单为准。
