@@ -92,6 +92,7 @@ private struct OperationScope:Sendable{
     let allowScriptNetwork:Bool
     let allowLogin:Bool
     let approvedImageCDN:HTTPSOrigin?
+    let imageOriginReferer:Bool
 }
 public final class SourceAuthorizationStore:@unchecked Sendable{
     private let lock=NSLock()
@@ -134,7 +135,7 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         guard value<UInt64.max else{throw SourceAuthorizationError.invalid}
         return value+1
     }
-    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil)throws->SourceAuthorizationLease{
+    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false)throws->SourceAuthorizationLease{
         var invalidations:[AsyncStream<UInt64>.Continuation]=[]
         var invalidatedGeneration:UInt64=0
         lock.lock()
@@ -160,7 +161,7 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         if ledgers[sourceKey]?.generation != generation{
             ledgers[sourceKey]=(generation,SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent,maxReceivedBytes:maxReceivedBytes))
         }
-        let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN)
+        let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer && approvedImageCDN==origin)
         latest[sourceKey]=scope
         return SourceAuthorizationLease(store:self,sourceKey:sourceKey,scope:scope)
     }
@@ -242,8 +243,13 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
             // A separate explicit grant, not a general cross-origin exception.
             guard let cdn=scope.approvedImageCDN else{return false}
             guard let request else{return true}
-            return cdn.allows(request.url) && request.method == .get &&
-                request.body==nil && request.headers.isEmpty
+            guard cdn.allows(request.url),request.method == .get,request.body==nil else{return false}
+            if request.headers.isEmpty{return true}
+            // Explicit opt-in only, exact source host, fixed public origin,
+            // never a path/query, custom header, cookie or cross-site referrer.
+            return scope.imageOriginReferer && cdn.host==value.originHost &&
+                request.headers.count==1 && request.headers["Referer"]==cdn.display+"/" &&
+                {if case .reject=request.redirectPolicy{return true};return false}()
         }
         guard let request else{return true}
         guard HTTPSOrigin(request.url)?.host==value.originHost else{return false}

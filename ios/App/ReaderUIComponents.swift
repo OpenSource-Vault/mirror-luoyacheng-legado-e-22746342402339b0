@@ -310,13 +310,28 @@ private struct ReaderSheetChrome:ViewModifier{
         guard let (origin,url)=target(raw,source:source,allowCrossOrigin:allowCrossOrigin),let imageOrigin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         let lease:SourceAuthorizationLease
         if let authorization{lease=authorization}
-        else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:imageOrigin)}
-        let response=try await transport.fetchAnonymousImage(url,source:source,authorization:lease)
-        try Task.checkCancellation()
-        // Some image CDNs send application/octet-stream or omit MIME; trust bounded
-        // raster decoding, never HTML or SVG. Do not relax authorization or redirects.
-        let mime=response.contentType?.lowercased() ?? ""
-        guard !mime.contains("html"),!mime.contains("svg"),let result=thumbnail(response.data) else{throw SearchFailure.invalidResponse}
+        else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:imageOrigin,imageOriginReferer:allowCrossOrigin && imageOrigin==origin)}
+        func fetch(referer:Bool)async throws->UIImage{
+            let response=try await transport.fetchAnonymousImage(url,source:source,authorization:lease,originReferer:referer)
+            try Task.checkCancellation()
+            let mime=response.contentType?.lowercased() ?? ""
+            guard !mime.contains("html"),!mime.contains("svg"),let result=thumbnail(response.data) else{throw SearchFailure.invalidResponse}
+            return result
+        }
+        let result:UIImage
+        do{result=try await fetch(referer:false)}
+        catch{
+            try Task.checkCancellation()
+            // Retry once only for explicit same-origin image loads and a
+            // refused/non-image response. No credential or CAPTCHA bypass.
+            let mayRetry:Bool
+            if case NetworkError.httpStatus(403)=error{mayRetry=true}
+            else if case SearchFailure.invalidResponse=error{mayRetry=true}
+            else{mayRetry=false}
+            guard mayRetry,allowCrossOrigin,imageOrigin==origin,
+                lease.allows(SourceRequest(url:url,headers:["Referer":origin.display+"/"],redirectPolicy:.reject),capability:.anonymousImage) else{throw error}
+            result=try await fetch(referer:true)
+        }
         try lease.withAuthorizedCommit(capability:.anonymousImage){
             remember(result,key:key(url,source:source),source:source)
             if let disk=diskKey(url,source:source){try? persist(result,key:disk)}

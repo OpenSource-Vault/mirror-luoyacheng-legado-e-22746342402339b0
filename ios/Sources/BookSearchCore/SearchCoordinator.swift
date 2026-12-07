@@ -41,8 +41,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore ?? loginRegistry?.authorizationStore ?? SourceAuthorizationStore()
     }
     /// Only call at an explicit host/user confirmation boundary.
-    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil)throws->SourceAuthorizationLease{
-        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN)
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer)
     }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
@@ -60,10 +60,12 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     }
     /// Image requests have their own explicitly approved origin and no source
     /// headers, scripts, cookies or cross-origin redirect permission.
-    public func fetchAnonymousImage(_ url:URL,source:SourceDocument,authorization:SourceAuthorizationLease)async throws->SourceResponse{
+    public func fetchAnonymousImage(_ url:URL,source:SourceDocument,authorization:SourceAuthorizationLease,originReferer:Bool=false)async throws->SourceResponse{
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let imageOrigin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:authorization)
-        return try await bounded(SourceRequest(url:url,redirectPolicy:.reject),source:source,permission:permission,limit:2*1024*1024,imageOrigin:imageOrigin)
+        guard !originReferer || imageOrigin==origin else{throw SearchFailure.permission}
+        let headers=originReferer ? ["Referer":origin.display+"/"]:[:]
+        return try await bounded(SourceRequest(url:url,headers:headers,redirectPolicy:.reject),source:source,permission:permission,limit:2*1024*1024,imageOrigin:imageOrigin)
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int,imageOrigin:HTTPSOrigin?=nil)async throws->SourceResponse {
         // Offline parse plans may carry no lease; actual transport cannot.

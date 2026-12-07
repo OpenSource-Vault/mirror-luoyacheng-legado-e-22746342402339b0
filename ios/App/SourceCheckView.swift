@@ -51,7 +51,7 @@ import StorageCore
             Section{
                 if work != nil{Button("取消",role:.cancel){work?.cancel()}}
                 else{Button("开始检测"){confirm=true}.disabled(selected.isEmpty || keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || keyword.utf8.count>512)}
-                Text(message)
+                if !message.isEmpty{Text(message)}
                 ForEach(Array(reports.enumerated()),id:\.offset){item in Text(item.element).font(.caption)}
                 Text("按顺序检测最多 12 个明确选择的书源；JS 字段需要授权，不自动修改启用状态。空结果不证明失效。正文检测完整加载第一个未标记付费/卷名的章节及其分页，不写缓存，不验证自动登录。检测通过不等于与 Android 原版等效。").font(.caption)
             }
@@ -92,7 +92,7 @@ import StorageCore
                     history.record(source,stage:result.stage,detail:detail)
                     historyData=history.encoded()
                     let label=history.result(source).map{SourceCheckHistory.label($0)} ?? result.stage.rawValue
-                    reports.append(source.name+"："+label)
+                    reports.append(source.name+"："+label+" · 搜索 \(result.count) 本 / 目录 \(result.chapters) 章"+(result.failure.map{" · "+$0} ?? ""))
                 }catch is CancellationError{message="已取消，保留已完成结果";return}
                 catch{
                     if Task.isCancelled{message="已取消，保留已完成结果";return}

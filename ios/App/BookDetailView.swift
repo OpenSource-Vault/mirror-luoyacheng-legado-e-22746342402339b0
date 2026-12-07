@@ -194,7 +194,7 @@ import UniformTypeIdentifiers
     }
     private var coverConsent:String{
         guard let raw=rawCover,let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let origin=HTTPSOrigin(url) else{return "封面地址不受支持。"}
-        return "仅匿名访问 "+origin.display+" 的该图片，不发送登录信息。"
+        return "仅匿名访问 "+origin.display+" 的该图片，不发送登录信息。同源图片失败时可重试一次，附带公开站点根地址。"
     }
     private func loadCover(explicit:Bool=false){
         coverWork?.cancel()
@@ -833,7 +833,7 @@ import UniformTypeIdentifiers
         guard let book=coverTarget,let raw=book.fields["coverUrl"]?.string,
               let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
               let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let host=HTTPSOrigin(url) else{return "没有可授权的 HTTPS 封面地址。"}
-        return "仅访问 "+host.display+" 的这一张图片。匿名 HTTPS，不携带书源请求头、Cookie 或脚本，不跟随重定向。"
+        return "仅访问 "+host.display+" 的这一张图片。匿名 HTTPS，不携带书源请求头、Cookie 或脚本，不跟随重定向。同源失败时可重试一次，附带公开站点根地址。"
     }
     private func loadShelfCover(_ book:LibraryRecord){
         guard shelfImageTask==nil,let raw=book.fields["coverUrl"]?.string,let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return}

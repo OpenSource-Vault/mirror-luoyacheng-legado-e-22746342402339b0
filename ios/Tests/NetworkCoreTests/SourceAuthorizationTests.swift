@@ -125,6 +125,24 @@ final class SourceAuthorizationTests:XCTestCase{
         XCTAssertNil(revoked.follow(from:url,request:URLRequest(url:url)))
         guard case .authorizationDenied?=revoked.failure() else{return XCTFail("revoked redirect")}
     }
+    func testExplicitSameOriginImageReferrerIsNarrow()throws{
+        let store=SourceAuthorizationStore(),url=URL(string:"https://books.example.test/cover.jpg")!
+        let origin=try XCTUnwrap(HTTPSOrigin(url))
+        let expiry=Date().addingTimeInterval(60)
+        let plain=try store.grant(sourceKey:"a",origin:origin,expiresAt:expiry,approvedImageCDN:origin)
+        let request=SourceRequest(url:url,headers:["Referer":origin.display+"/"],redirectPolicy:.reject)
+        XCTAssertFalse(plain.allows(request,capability:.anonymousImage))
+        let explicit=try store.grant(sourceKey:"a",origin:origin,expiresAt:expiry,approvedImageCDN:origin,imageOriginReferer:true)
+        XCTAssertTrue(explicit.allows(request,capability:.anonymousImage))
+        XCTAssertFalse(explicit.allows(SourceRequest(url:url,headers:["Referer":origin.display+"/book?token=private"],redirectPolicy:.reject),capability:.anonymousImage))
+        XCTAssertFalse(explicit.allows(SourceRequest(url:url,headers:["Referer":origin.display+"/","Cookie":"a=b"],redirectPolicy:.reject),capability:.anonymousImage))
+        XCTAssertFalse(explicit.allows(SourceRequest(url:url,headers:["Referer":origin.display+"/"]),capability:.anonymousImage))
+        let otherURL=URL(string:"https://cdn.example.test/cover.jpg")!,cdn=try XCTUnwrap(HTTPSOrigin(otherURL))
+        let external=try store.grant(sourceKey:"a",origin:origin,expiresAt:expiry,approvedImageCDN:cdn,imageOriginReferer:true)
+        XCTAssertFalse(external.allows(SourceRequest(url:otherURL,headers:["Referer":origin.display+"/"],redirectPolicy:.reject),capability:.anonymousImage))
+        try store.revoke(sourceKey:"a")
+        XCTAssertFalse(explicit.allows(request,capability:.anonymousImage))
+    }
     func testExplicitImageCDNIsNotGeneralCrossOriginGrant()throws{
         let store=SourceAuthorizationStore()
         let source=try XCTUnwrap(HTTPSOrigin(URL(string:"https://example.test")!))

@@ -92,6 +92,24 @@ final class DetailExploreTests:XCTestCase {
         let plan=try SearchPlan(source:source,keyword:"book",permission:permission(source))
         return try XCTUnwrap(plan.parse(response(plan.request.url,#"{"books":[{"name":"旧书名","url":"/book"}]}"#)).first)
     }
+    func testCoverMetadataDoesNotGrantCrossOriginPageAccess()async throws{
+        let src=try source(["ruleSearch":["bookList":"$.books[*]","name":"$.name","bookUrl":"$.url","coverUrl":"$.cover"]])
+        let grant=try permission(src)
+        let search=try SearchPlan(source:src,keyword:"书",permission:grant)
+        let fixture=response(search.request.url,#"{"books":[{"name":"书","url":"/book","cover":"https://cdn.example.test/a.jpg"}]}"#)
+        let hit=try XCTUnwrap(try search.parse(fixture).first)
+        let online=try await search.parseOnline(fixture)
+        XCTAssertEqual(hit.coverURL?.absoluteString,"https://cdn.example.test/a.jpg")
+        XCTAssertEqual(online.first?.coverURL,hit.coverURL)
+        let plan=try BookDetailPlan(source:src,hit:hit,permission:grant)
+        let bookResponse=response(plan.request.url,#"{"name":"书","toc":"/toc","cover":"https://cdn.example.test/b.jpg"}"#)
+        let book=try plan.parseInfo(bookResponse)
+        let onlineBook=try await plan.parseInfoOnline(bookResponse)
+        XCTAssertEqual(book.fields["coverUrl"]?.string,"https://cdn.example.test/b.jpg")
+        XCTAssertEqual(onlineBook.fields["coverUrl"],book.fields["coverUrl"])
+        XCTAssertFalse(grant.allows(SourceRequest(url:try XCTUnwrap(hit.coverURL))))
+        XCTAssertThrowsError(try plan.parseInfo(response(plan.request.url,#"{"toc":"https://cdn.example.test/toc"}"#)))
+    }
     func testInfoAndTOC()throws{
         let source=try source(),hit=try hit(source)
         let plan=try BookDetailPlan(source:source,hit:hit,permission:permission(source))

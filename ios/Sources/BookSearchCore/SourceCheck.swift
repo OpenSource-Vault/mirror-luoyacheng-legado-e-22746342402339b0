@@ -8,6 +8,7 @@ public struct SourceCheckResult:Sendable {
     public let stage:SourceCheckStage
     public let count:Int
     public let chapters:Int
+    public var failure:String?=nil
 }
 public struct SourceChecker:Sendable {
     let transport:any BookSearchTransport & BookPageTransport
@@ -16,7 +17,7 @@ public struct SourceChecker:Sendable {
         let hits:[SearchHit]
         do{if MainSourceEngine.isMain(source){hits=try await MainSourceEngine.search(source:source,keyword:keyword,permission:permission.grantingScript(allowScript),transport:transport)}else{let plan=try await SearchPlan.prepare(source:source,keyword:keyword,permission:permission,allowScript:allowScript,transport:transport);hits=try await plan.parseOnline(await transport.fetch(plan),transport:transport)}}
         catch is CancellationError{throw CancellationError()}
-        catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchFailed,count:0,chapters:0)}
+        catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchFailed,count:0,chapters:0,failure:SearchDiagnostic.message(error))}
         try Task.checkCancellation()
         guard let hit=hits.first else{return SourceCheckResult(stage:.empty,count:0,chapters:0)}
         guard includeDetail else{return SourceCheckResult(stage:.searchOnly,count:hits.count,chapters:0)}
@@ -24,16 +25,17 @@ public struct SourceChecker:Sendable {
             let detail=try await BookDetailPlan(source:source,hit:hit,permission:permission.grantingScript(allowScript)).load(using:transport)
             if let probe{
                 let stage:SourceCheckStage
+                var failure:String?
                 do{
                     let result=try await probe(detail,permission.grantingScript(allowScript))
                     try Task.checkCancellation()
                     stage=result.map{$0 ? .contentPassed:.contentFailed} ?? .contentUnavailable
                 }catch is CancellationError{throw CancellationError()}
-                catch{try Task.checkCancellation();stage = .contentFailed}
-                return SourceCheckResult(stage:stage,count:hits.count,chapters:detail.chapters.count)
+                catch{try Task.checkCancellation();stage = .contentFailed;failure=SearchDiagnostic.message(error)}
+                return SourceCheckResult(stage:stage,count:hits.count,chapters:detail.chapters.count,failure:failure)
             }
             return SourceCheckResult(stage:.detailAndTOC,count:hits.count,chapters:detail.chapters.count)
         }catch is CancellationError{throw CancellationError()}
-        catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchOnly,count:hits.count,chapters:0)}
+        catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchOnly,count:hits.count,chapters:0,failure:SearchDiagnostic.message(error))}
     }
 }
