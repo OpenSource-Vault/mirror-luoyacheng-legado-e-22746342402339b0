@@ -157,7 +157,7 @@ public struct SearchCoordinator:Sendable {
                     }catch is CancellationError{throw CancellationError()}
                     catch{
                         try Task.checkCancellation()
-                        let message=(error as? SearchFailure)?.errorDescription ?? "请求或解析失败；请核对书源规则"
+                        let message=SearchDiagnostic.message(error)
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:[],error:message)
                     }
                 }
@@ -170,5 +170,37 @@ public struct SearchCoordinator:Sendable {
                 if index<sources.count{add(sources[index]);index+=1}
             }
         }
+    }
+}
+
+public enum SearchDiagnostic{
+    public static func message(_ error:Error)->String{
+        if let error=error as? SearchFailure{return error.errorDescription ?? "规则执行失败"}
+        if let error=error as? NetworkError{
+            switch error{
+            case .httpStatus(let code):
+                if code==401 || code==407{return "需要登录（HTTP \(code)）"}
+                if code==403 || code==429{return "站点拒绝或限流（HTTP \(code)）"}
+                return "服务器返回 HTTP \(code)"
+            case .authorizationDenied:return "书源授权不足、失效或请求越界"
+            case .authorizationQuota:return "书源请求额度已用完"
+            case .bodyTooLarge:return "响应超过容量限制"
+            case .invalidURL:return "请求地址无效"
+            default:return "网络响应异常"
+            }
+        }
+        if error is TextDecodingError{return "响应字符编码无法解码"}
+        if let error=error as? URLError{
+            switch error.code{
+            case .timedOut:return "连接或请求超时"
+            case .cannotFindHost,.dnsLookupFailed:return "域名解析失败"
+            case .cannotConnectToHost:return "无法连接服务器"
+            case .notConnectedToInternet,.networkConnectionLost:return "网络不可用或连接中断"
+            case .secureConnectionFailed,.serverCertificateUntrusted,.serverCertificateHasBadDate,.serverCertificateHasUnknownRoot,.serverCertificateNotYetValid:return "TLS 或证书校验失败"
+            case .cancelled:return "请求已取消"
+            default:return "网络请求失败"
+            }
+        }
+        return "请求或规则解析失败；请核对书源规则"
     }
 }

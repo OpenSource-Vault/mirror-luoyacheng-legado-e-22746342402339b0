@@ -68,18 +68,61 @@ public enum SearchGrouping {
     }
 }
 public enum SourceSwitch {
-    /// A unique normalized chapter title is a suggestion only, not proof of equivalent content.
+    // Match identity conservatively: ignore typographic decoration, not substantive title suffixes.
+    private static func identity(_ raw:String)->String{
+        raw.folding(options:[.caseInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX"))
+            .unicodeScalars.filter{CharacterSet.alphanumerics.contains($0)}.map(String.init).joined()
+    }
+    private static func authorIdentity(_ raw:String)->String{
+        var value=identity(raw)
+        for prefix in ["作者","author"] where value.hasPrefix(prefix) && value.count>prefix.count{value=String(value.dropFirst(prefix.count));break}
+        for suffix in ["编著","著"] where value.hasSuffix(suffix) && value.count>suffix.count{value=String(value.dropLast(suffix.count));break}
+        return value
+    }
+    public static func matchesBook(title:String,author:String,otherTitle:String,otherAuthor:String)->Bool{
+        let name=identity(title),writer=authorIdentity(author)
+        let unknown:Set<String>=["","未知","未知作者","佚名","不详","unknown","anonymous"]
+        let candidate=authorIdentity(otherAuthor)
+        return !name.isEmpty && name==identity(otherTitle) && !unknown.contains(writer) && writer==candidate
+    }
+    public static func isReadable(_ chapter:ChapterRecord)->Bool{
+        chapter.fields["isVolume"] != .bool(true) && chapter.fields["isVip"] != .bool(true) && chapter.fields["isPay"] != .bool(true)
+    }
+    public static func catalogCoverage(old:[ChapterRecord],new:[ChapterRecord])->Bool{
+        let oldCount=old.filter{$0.fields["isVolume"] != .bool(true)}.count
+        let newCount=new.filter{$0.fields["isVolume"] != .bool(true)}.count
+        return newCount>0 && (oldCount==0 || newCount*5>=oldCount*4)
+    }
+    private static func chapterIdentity(_ raw:String)->String{
+        let value=raw.folding(options:[.caseInsensitive,.widthInsensitive],locale:Locale(identifier:"en_US_POSIX"))
+        let pattern = #"^\s*(?:第\s*([0-9]{1,6}|[零〇一二两三四五六七八九十百千]{1,8})\s*[章回节話话]|chapter\s*([0-9]{1,6}))[\s:：、.．\-—]*"#
+        guard let regex=try? NSRegularExpression(pattern:pattern),let match=regex.firstMatch(in:value,range:NSRange(value.startIndex...,in:value)),let span=Range(match.range,in:value) else{return identity(value)}
+        let token=(1...2).compactMap{Range(match.range(at:$0),in:value).map{String(value[$0])}}.first ?? ""
+        let digits:[Character:Int]=["零":0,"〇":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9]
+        let units:[Character:Int]=["十":10,"百":100,"千":1000]
+        var sum=0,part=0,valid=true
+        if token.allSatisfy({digits[$0] != nil}){
+            for c in token{part=part*10+(digits[c] ?? 0)}
+        }else{
+            for c in token{
+                if let d=digits[c]{part=d}else if let u=units[c]{sum+=max(1,part)*u;part=0}else{valid=false}
+            }
+        }
+        guard let number=Int(token) ?? (valid && !token.isEmpty ? sum+part:nil) else{return identity(value)}
+        return "chapter:\(number):"+identity(String(value[span.upperBound...]))
+    }
+    /// Do not guess by relative chapter index. Duplicate matches require user selection.
     public static func suggestedChapter(previous:LibraryRecord,oldChapters:[ChapterRecord],newChapters:[ChapterRecord])->Int? {
-        let title=previous.fields["durChapterTitle"]?.string ?? oldChapters.first(where:{$0.index==previous.chapterIndex})?.title ?? ""
-        let normalized=SearchGrouping.normalized(title)
+        let title=previous.readingPosition?.chapterTitle ?? previous.fields["durChapterTitle"]?.string ?? oldChapters.first(where:{$0.index==previous.chapterIndex})?.title ?? ""
+        let normalized=chapterIdentity(title)
         guard !normalized.isEmpty else{return nil}
-        let matches=newChapters.filter{SearchGrouping.normalized($0.title)==normalized}
+        let matches=newChapters.filter{isReadable($0) && chapterIdentity($0.title)==normalized}
         return matches.count==1 ? matches[0].index:nil
     }
     public static func replacement(previous:LibraryRecord,detail:BookDetail,selectedIndex:Int)throws->LibraryRecord {
         guard previous.isTextBook,detail.book.isTextBook,previous.id != detail.book.id,previous.origin != detail.book.origin,
-              SearchGrouping.sameBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
-              let chapter=detail.chapters.first(where:{$0.index==selectedIndex}) else {throw SearchFailure.invalidResponse}
+              matchesBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
+              let chapter=detail.chapters.first(where:{$0.index==selectedIndex && isReadable($0)}) else {throw SearchFailure.invalidResponse}
         var fields=detail.book.fields
         for key in ["group","readerShelfGroup","readerShelfGroups","customTag","customCoverUrl","customIntro","order","readConfig","canUpdate"] {
             if let value=previous.fields[key]{fields[key]=value}

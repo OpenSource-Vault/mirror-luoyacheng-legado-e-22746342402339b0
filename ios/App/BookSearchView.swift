@@ -51,14 +51,14 @@ import SigmaCore
     private var groups:[SearchGroup] {
         let candidates=hits.filter{hit in
             guard let old=switchFrom else{return true}
-            return hit.bookURL.absoluteString != old.id && records.first(where:{$0.id==hit.sourceID})?.url != old.origin && SearchGrouping.sameBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
+            return hit.bookURL.absoluteString != old.id && records.first(where:{$0.id==hit.sourceID})?.url != old.origin && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
         }
         let filtered=exact ? candidates.filter{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame || $0.author.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame} : candidates
         return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
     }
     private var activeMediaType:BookSourceType{initialSourceID.flatMap{id in records.first(where:{$0.id==id})?.bookType} ?? mediaType}
     private var eligible:[SourceDocument] {
-        records.filter{ $0.kind == .book && $0.enabled && $0.bookType == activeMediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
+        records.filter{ source in source.kind == .book && source.enabled && source.bookType == activeMediaType && URL(string:source.url).flatMap{HTTPSOrigin($0)} != nil && (switchFrom == nil || source.url != switchFrom?.origin) }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     private var failedEligibleIDs:Set<String>{Set(outcomes.filter{$0.error != nil}.map(\.sourceID)).intersection(Set(eligible.map(\.id)))}
@@ -89,6 +89,8 @@ import SigmaCore
                     NavigationLink {
                         if switchFrom==nil{
                             ReaderSearchEditionDestination(group:group,records:records,permissions:searchPermissions,transport:transport,repository:repository)
+                        }else if group.editions.count==1,let hit=group.editions.first,let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}){
+                            BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])
                         }else{List(group.editions){hit in
                             if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
                                 NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])}label:{
@@ -147,11 +149,11 @@ import SigmaCore
             if work==nil,!failedEligibleIDs.isEmpty{Button("选择失败书源以便重试"){selected=failedEligibleIDs;query=executedQuery;showLog=false}}
             Section("失败详情"){if !outcomes.contains(where:{$0.error != nil}){Text("暂无失败记录").foregroundStyle(.secondary)};ForEach(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}}
         }.navigationTitle("搜索日志").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showLog=false}}}}}
-        .task {if let old=switchFrom,query.isEmpty{query=old.title}}
         .task{
             guard !initialized else{return};initialized=true
             if let id=initialSourceID{if eligible.contains(where:{$0.id==id}){selected.insert(id)}}
             else{selected=Set(eligible.map(\.id))}
+            if let old=switchFrom{query=old.title;if canStart{start()}}
         }
         .sheet(isPresented:$scopeSheet){scopePicker}
         .sheet(isPresented:$advancedSheet){advancedSettings}

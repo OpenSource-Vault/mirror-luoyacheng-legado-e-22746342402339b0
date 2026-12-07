@@ -186,7 +186,7 @@ public struct SearchPlan:Sendable {
             func address(_ name:String)throws->URL? {
                 guard let rule=rules[name],
                       let value=try engine.readStrings(rule,in:item,baseURL:response.url,resolveURLs:true).first,
-                      value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else { return nil }
+                      value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else { return nil }
                 return url
             }
             let name=try field("name",limit:512)
@@ -222,7 +222,7 @@ public struct SearchPlan:Sendable {
             func address(_ name:String)async throws->URL? {
                 guard let rule=rules[name],
                       let value=try await engine.strings(rule,in:item,baseURL:response.url,resolveURLs:true,key:keyword,page:page).first,
-                      value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else { return nil }
+                      value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else { return nil }
                 return url
             }
             let name=try await field("name",limit:512)

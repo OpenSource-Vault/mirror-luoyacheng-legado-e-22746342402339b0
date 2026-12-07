@@ -39,6 +39,23 @@ final class GroupingSwitchTests:XCTestCase {
         let grouped=SearchGrouping.groups(first+second+first,sort:.sourceCount)
         XCTAssertEqual(grouped.count,4);XCTAssertEqual(grouped.first?.editions.count,2)
     }
+    func testSwitchIdentityCoverageAndChapterNumber()throws{
+        XCTAssertTrue(SourceSwitch.matchesBook(title:"《小说》",author:"作者：张三",otherTitle:"小说",otherAuthor:"张三 著"))
+        XCTAssertFalse(SourceSwitch.matchesBook(title:"小说",author:"张三",otherTitle:"小说续集",otherAuthor:"张三"))
+        XCTAssertFalse(SourceSwitch.matchesBook(title:"小说",author:"佚名",otherTitle:"小说",otherAuthor:"佚名"))
+        let old=LibraryRecord(fields:["bookUrl":.string("old"),"durChapterTitle":.string("第一十二章：归来")])
+        func ch(_ i:Int,_ title:String)->ChapterRecord{ChapterRecord(fields:["bookUrl":.string("new"),"url":.string("c\(i)"),"title":.string(title),"index":.integer(Int64(i))])}
+        let same=ch(11,"第12章 归来")
+        // Standard numeral spelling, not substring similarity.
+        let normal=LibraryRecord(fields:["bookUrl":.string("old"),"durChapterTitle":.string("第十二章：归来")])
+        XCTAssertEqual(SourceSwitch.suggestedChapter(previous:normal,oldChapters:[],newChapters:[same]),11)
+        XCTAssertNil(SourceSwitch.suggestedChapter(previous:normal,oldChapters:[],newChapters:[ch(12,"第13章 归来")]))
+        XCTAssertNil(SourceSwitch.suggestedChapter(previous:old,oldChapters:[],newChapters:[same,same]))
+        let catalog=(0..<10).map{ch($0,"章 \($0)")}
+        XCTAssertFalse(SourceSwitch.catalogCoverage(old:catalog,new:Array(catalog.prefix(7))))
+        XCTAssertTrue(SourceSwitch.catalogCoverage(old:catalog,new:Array(catalog.prefix(8))))
+        XCTAssertEqual(SearchDiagnostic.message(NetworkError.httpStatus(429)),"站点拒绝或限流（HTTP 429）")
+    }
     func testSwitchPosition()throws{
         let old=LibraryRecord(fields:["bookUrl":.string("old"),"origin":.string("a"),"name":.string("小说"),"author":.string("作者"),"durChapterTitle":.string("一"),"durChapterIndex":.integer(5),"durChapterPos":.integer(123),"customTag":.string("favorite")])
         let new=LibraryRecord(fields:["bookUrl":.string("new"),"origin":.string("b"),"name":.string("小说"),"author":.string("作者")])

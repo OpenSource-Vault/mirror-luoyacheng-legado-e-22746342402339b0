@@ -76,6 +76,10 @@ public enum MainSourceEngine {
         guard let raw,!raw.isEmpty,raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:base)?.absoluteURL,permission.origin.allows(url) else{return nil}
         return url
     }
+    private static func imageAddress(_ raw:String?,base:URL)->URL?{
+        guard let raw,!raw.isEmpty,raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:base)?.absoluteURL,HTTPSOrigin(url) != nil else{return nil}
+        return url
+    }
     public static func search(source:SourceDocument,keyword:String,page:Int=1,permission:SearchPermission,category:ExploreCategory?=nil,transport:(any BookPageTransport)?=nil)async throws->[SearchHit]{
         guard let base=URL(string:source.url),(1...100).contains(page),keyword.utf8.count<=512 else{throw SearchFailure.limit}
         if let category{
@@ -88,7 +92,7 @@ public enum MainSourceEngine {
         for row in rows{
             guard case .object(let fields)=row,let name=fields["name"]?.string,!name.isEmpty,let url=address(fields["bookUrl"]?.string,base:base,permission:permission) else{continue}
             func field(_ key:String)->String{String((fields[key]?.string ?? "").prefix(4096))}
-            let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:String(name.prefix(512)),author:field("author"),bookURL:url,coverURL:address(fields["coverUrl"]?.string,base:base,permission:permission),intro:field("intro"),kind:field("kind"),lastChapter:field("latestChapterTitle"),wordCount:field("wordCount"))
+            let hit=SearchHit(sourceID:source.id,sourceName:source.name,name:String(name.prefix(512)),author:field("author"),bookURL:url,coverURL:imageAddress(fields["coverUrl"]?.string,base:base),intro:field("intro"),kind:field("kind"),lastChapter:field("latestChapterTitle"),wordCount:field("wordCount"))
             if seen.insert(hit.id).inserted{result.append(hit)}
         }
         return result
@@ -105,8 +109,8 @@ public enum MainSourceEngine {
             }
             for key in ["tocUrl","coverUrl"]{
                 if let raw=values[key]?.string,!raw.isEmpty{
-                    guard let url=address(raw,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission}
-                    fields[key] = .string(url.absoluteString)
+                    if key=="coverUrl"{if let url=imageAddress(raw,base:hit.bookURL){fields[key] = .string(url.absoluteString)}}
+                    else{guard let url=address(raw,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission};fields[key] = .string(url.absoluteString)}
                 }
             }
         }

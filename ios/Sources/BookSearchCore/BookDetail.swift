@@ -109,7 +109,7 @@ public struct BookDetailPlan:Sendable {
         func url(_ key:String,_ fallback:URL?)throws->URL? {
             guard let rule=info[key] else{return fallback}
             guard let value=try engine.readStrings(rule,in:input,baseURL:response.url,resolveURLs:true).first else {return fallback}
-            guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
+            guard value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else {return fallback}
             return url
         }
         let tocAddress:RuleRequestAddress
@@ -152,7 +152,7 @@ public struct BookDetailPlan:Sendable {
         func url(_ key:String,_ fallback:URL?)async throws->URL? {
             guard let rule=info[key] else{return fallback}
             guard let value=try await engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true,book:bookContext).first else {return fallback}
-            guard value.utf8.count<=8192,let url=URL(string:value),permission.origin.allows(url) else {throw SearchFailure.permission}
+            guard value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else {return fallback}
             return url
         }
         let tocAddress:RuleRequestAddress

@@ -24,6 +24,8 @@ import UniformTypeIdentifiers
     @State private var activePermission:SearchPermission?
     @State private var switchIndex:Int?=nil
     @State private var switchConfirm=false
+    @State private var switchWarning=""
+    @State private var switchAllowed=false
     @State private var detail:BookDetail?
     @State private var work:Task<Void,Never>?
     @State private var cover:UIImage?
@@ -32,7 +34,7 @@ import UniformTypeIdentifiers
     @State private var allowPOST=false
     @State private var coverWork:Task<Void,Never>?
     @State private var approveCover=false
-    private var rawCover:String?{detail?.book.fields["coverUrl"]?.string ?? hit.coverURL?.absoluteString}
+    private var rawCover:String?{let raw=detail?.book.fields["coverUrl"]?.string;return raw?.isEmpty==false ? raw:hit.coverURL?.absoluteString}
     @State private var saved=false
     @State private var openReading=false
     @State private var showTOC=false
@@ -77,8 +79,9 @@ import UniformTypeIdentifiers
                 else if detail==nil{Button("重新加载"){load(allowScript:true,allowPOST:allowPOST)}}
                 if let detail {
                     if switchFrom != nil {
-                        Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters,id:\.url){Text($0.title).tag(Optional($0.index))}}
-                        Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil)
+                        Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters.filter{SourceSwitch.isReadable($0)},id:\.url){Text($0.title).tag(Optional($0.index))}}
+                        Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil || !switchAllowed)
+                        if !switchWarning.isEmpty{Text(switchWarning).font(.caption).foregroundStyle(.secondary)}
                         Text("换源后从选定章节开头开始；旧章节位置会保留为记录，正文字符偏移不能直接对应。").font(.caption)
                     }
                 }
@@ -167,7 +170,9 @@ import UniformTypeIdentifiers
                 if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{alreadySaved=true}
                 if let old=switchFrom {
                     let oldChapters=try await repository.libraryChapters(bookID:old.id)
+                    switchAllowed=SourceSwitch.catalogCoverage(old:oldChapters,new:loaded.chapters) && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:loaded.book.title,otherAuthor:loaded.book.author)
                     suggested=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
+                    switchWarning = !switchAllowed ? "目录明显缩短或书名作者不一致，不能换源；原书保留。" : (suggested==nil ? "没有唯一匹配章节，请手动选择。" : "已匹配原章节；提交前将验证正文。")
                 }
                 guard try await repository.load().contains(source),granted.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try Task.checkCancellation()
@@ -207,14 +212,22 @@ import UniformTypeIdentifiers
         }
     }
     private func performSwitch(_ detail:BookDetail,index:Int){
-        guard let old=switchFrom else{return}
+        guard let old=switchFrom,switchAllowed,work==nil else{return}
         work=Task{@MainActor in
             defer{work=nil}
-            do{let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
+            do{
+                guard let permission=activePermission,permission.isReusable(for:source,issuer:transport.authorizationStore),try await repository.load().contains(source),let chapter=detail.chapters.first(where:{$0.index==index}) else{throw SearchFailure.permission}
+                let oldChapters=try await repository.libraryChapters(bookID:old.id)
+                guard SourceSwitch.catalogCoverage(old:oldChapters,new:detail.chapters) else{throw SearchFailure.invalidResponse}
+                let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
+                status="正在验证目标章节正文"
+                let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:permission,knownChapters:detail.chapters)
+                _=try await ChapterLoader(transport:transport).load(plan,refresh:true)
                 try Task.checkCancellation()
+                guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source)
                 saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source)
-            }catch{status="换源失败：书名作者不一致、目标已存在或原记录已修改；原记录未被替换"}
+            }catch is CancellationError{status="换源已取消，原书保留"}catch{status="换源失败：目标正文、目录、授权或书架记录校验未通过；原书保留。"}
         }
     }
     private func save(_ detail:BookDetail,read:Bool=false){
