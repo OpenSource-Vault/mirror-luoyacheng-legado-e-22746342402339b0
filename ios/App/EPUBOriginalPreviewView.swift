@@ -19,7 +19,7 @@ import StorageCore
                     OriginalEPUBWebView(preview:preview,url:url)
                 }else if !error.isEmpty{ContentUnavailableView(error,systemImage:"book.closed")}
                 else{ProgressView("读取原 EPUB")}
-            }.navigationTitle("原版排版预览").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
+            }.navigationTitle("原版排版预览").readerThemedNavigation().toolbar(.hidden,for:.tabBar).toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
         }.task{
             do{
                 guard let data=try await repository.originalEPUB(bookID:bookID) else{throw EPUBError.invalid}

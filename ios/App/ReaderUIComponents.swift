@@ -209,7 +209,7 @@ private struct ReaderGlassSurface:ViewModifier{
         }
     }
     private func fallback(_ content:Content,shape:RoundedRectangle)->some View{
-        content.background{shape.fill(preview ? .ultraThinMaterial:.regularMaterial)}
+        content.background{shape.fill(preview ? Material.ultraThin:Material.regular)}
     }
 }
 extension View{
@@ -553,7 +553,7 @@ private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ViewBuilder func body(content:Content)->some View{
-        if ReaderNativeUI.available && chrome.liquidGlass && !reduceTransparency{
+        if ReaderNativeUI.available && chrome.liquidGlass{
             content.toolbarBackground(.automatic,for:.navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
         }else{

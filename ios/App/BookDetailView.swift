@@ -238,7 +238,6 @@ import UniformTypeIdentifiers
     let cache:ChapterCache
     @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
-    @State private var shelfPopup=false
     @State private var shelfMenuDestination:String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var importing=false
@@ -327,7 +326,6 @@ import UniformTypeIdentifiers
     private var shelfNavigation:some View{
         shelfList
             .navigationTitle("").readerThemedNavigation()
-            .overlay{if shelfPopup{shelfMenuPanel}}
             .navigationDestination(isPresented:Binding(get:{shelfMenuDestination != nil},set:{if !$0{shelfMenuDestination=nil}})){
                 if shelfMenuDestination=="jobs"{jobList.readerThemedNavigation()}
                 else if shelfMenuDestination=="history"{historyList.readerThemedNavigation()}
@@ -397,7 +395,7 @@ import UniformTypeIdentifiers
     private var shelfLifecycle:some View{
         shelfActionPresentation
             .onAppear{Task{await reload();startAutoRefresh()}}
-            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel();shelfPopup=false}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel()}
             .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
             .onChange(of:scenePhase){_,phase in
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
@@ -765,23 +763,20 @@ import UniformTypeIdentifiers
         }.navigationTitle("下载任务").readerThemedNavigation()
     }
     private var shelfMenu:some View{
-        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){shelfPopup.toggle()}}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90)).accessibilityLabel("更多")}.tint(chrome.headerInk)
-    }
-    private var shelfMenuPanel:some View{
-        ReaderOriginalPopup(count:12,close:{shelfPopup=false}){
-            Button{shelfPopup=false;batchRefresh=true}label:{ReaderPopupRow(title:"更新目录")}.buttonStyle(.plain).disabled(refreshSelection.isEmpty)
-            Button{shelfPopup=false;localChoice=true}label:{ReaderPopupRow(title:"本地书籍")}.buttonStyle(.plain)
-            Button{shelfPopup=false;selecting.toggle();selection.removeAll()}label:{ReaderPopupRow(title:selecting ? "退出管理":"书架管理")}.buttonStyle(.plain)
-            Button{shelfPopup=false;shelfMenuDestination="jobs"}label:{ReaderPopupRow(title:"缓存/导出")}.buttonStyle(.plain)
-            Button{shelfPopup=false;groupSheet=true}label:{ReaderPopupRow(title:"分组管理")}.buttonStyle(.plain)
-            Button{shelfPopup=false;androidGroupImport=true}label:{ReaderPopupRow(title:"导入原版分组")}.buttonStyle(.plain)
-            Button{shelfPopup=false;layoutSheet=true}label:{ReaderPopupRow(title:"书架布局")}.buttonStyle(.plain)
-            Button{shelfPopup=false;openManualOrder()}label:{ReaderPopupRow(title:"手动调整书籍顺序")}.buttonStyle(.plain).disabled(books.count<2 || books.count>4096)
-            Button{shelfPopup=false;shelfExchange=true}label:{ReaderPopupRow(title:"书架 / 书单导入导出",icon:"arrow.up.arrow.down.square")}.buttonStyle(.plain)
-            Button{shelfPopup=false;shelfMenuDestination="history"}label:{ReaderPopupRow(title:"阅读历史")}.buttonStyle(.plain)
-            Button{shelfPopup=false;autoRefreshSettings=true}label:{ReaderPopupRow(title:"自动更新设置")}.buttonStyle(.plain)
-            Button{shelfPopup=false;shelfMenuDestination="log"}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
-        }
+        Menu{
+            Button("更新目录"){batchRefresh=true}.disabled(refreshSelection.isEmpty)
+            Button("本地书籍"){localChoice=true}
+            Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
+            Button("缓存/导出"){shelfMenuDestination="jobs"}
+            Button("分组管理"){groupSheet=true}
+            Button("导入原版分组"){androidGroupImport=true}
+            Button("书架布局"){layoutSheet=true}
+            Button("手动调整书籍顺序"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
+            Button("书架 / 书单导入导出",systemImage:"arrow.up.arrow.down.square"){shelfExchange=true}
+            Button("阅读历史"){shelfMenuDestination="history"}
+            Button("自动更新设置"){autoRefreshSettings=true}
+            Button("日志"){shelfMenuDestination="log"}
+        }label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
     }
     private func openManualOrder(){
         guard books.count>=2,books.count<=4096 else{return}

@@ -78,8 +78,8 @@ import WebLoginCore
                 }
             }.padding(.horizontal,16).padding(.vertical,12)
         }.background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
+        .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
         .toolbar{
-            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"筛选发现源",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
                     Button("全部"){keyword=""}

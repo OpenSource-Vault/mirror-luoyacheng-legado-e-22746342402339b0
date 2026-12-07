@@ -53,7 +53,7 @@ import StorageCore
                 Spacer()
                 Button("下一章"){change(1)}.disabled(position+1>=chapters.count || work != nil)
             }.padding()
-        }.navigationTitle(chapter?.title ?? "漫画").readerThemedNavigation()
+        }.navigationTitle(chapter?.title ?? "漫画").readerThemedNavigation().toolbar(.hidden,for:.tabBar)
         .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
         .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}message:{Text("读取同源 HTTPS 图片及手动指定的匿名 CDN，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
         .sheet(isPresented:$cdnSheet){NavigationStack{Form{TextField("https://cdn.example.com",text:$cdnAddress).textInputAutocapitalization(.never).autocorrectionDisabled();Text("仅允许明确指定的 HTTPS 图片主机，不转发书源 Cookie、授权头或其他凭据；留空关闭。").font(.caption);Button("完成"){cdnSheet=false}}.navigationTitle("图片 CDN").readerThemedNavigation()}}

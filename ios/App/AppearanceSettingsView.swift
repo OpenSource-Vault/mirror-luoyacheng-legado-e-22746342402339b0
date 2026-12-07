@@ -64,7 +64,7 @@ struct AppearanceSettingsView:View{
                     }.buttonStyle(.plain)
                     Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
                     Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
-                    HStack{ReaderSettingsLabel(title:"沉浸式导航栏",subtitle:"导航栏使用主题色");ReaderOriginalSwitch(label:"沉浸式导航栏",isOn:$themedBottom)}
+                    HStack{ReaderSettingsLabel(title:"沉浸式导航栏",subtitle:"兼容底栏使用主题色；原生悬浮栏由系统适配");ReaderOriginalSwitch(label:"沉浸式导航栏",isOn:$themedBottom)}
                     HStack{ReaderSettingsLabel(title:"液态玻璃",subtitle:"优先原生系统玻璃；旧系统使用 Material");ReaderOriginalSwitch(label:"液态玻璃",isOn:$liquidGlass)}
                     HStack{ReaderSettingsLabel(title:"悬浮底部导航栏",subtitle:"支持时使用系统悬浮 TabView；关闭后使用兼容固定栏");ReaderOriginalSwitch(label:"悬浮底部导航栏",isOn:$floatingTabBar)}
                     Button{shadowEditor=true}label:{ReaderSettingsLabel(title:"导航栏阴影",subtitle:"兼容模式阴影：\(Int(navShadow))；原生玻璃使用系统边缘效果")}.buttonStyle(.plain)
