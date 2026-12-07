@@ -296,6 +296,7 @@ import UniformTypeIdentifiers
     @State private var targetGroup=""
     @State private var batchRefresh=false
     @State private var autoRefreshSettings=false
+    @State private var autoRefreshConsent=false
     @AppStorage("reader.shelf.autoRefresh.enabled") private var autoRefreshEnabled=false
     @AppStorage("reader.shelf.autoRefresh.hours") private var autoRefreshHours=12
     @Environment(\.scenePhase) private var scenePhase
@@ -324,7 +325,7 @@ import UniformTypeIdentifiers
 
     private var shelfNavigation:some View{
         shelfList
-            .navigationTitle(selecting ? "书架管理":"书架").readerThemedNavigation(root:!selecting)
+            .navigationTitle(LocalizedStringKey(selecting ? "书架管理":"书架")).readerThemedNavigation(root:!selecting)
             .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选书架")
             .navigationDestination(isPresented:Binding(get:{shelfMenuDestination != nil},set:{if !$0{shelfMenuDestination=nil}})){
                 if shelfMenuDestination=="jobs"{jobList.readerThemedNavigation()}
@@ -427,11 +428,12 @@ import UniformTypeIdentifiers
     }
     private var shelfAutoRefreshDialog:some View{
         NavigationStack{Form{
-                    Toggle("书架前台自动更新",isOn:$autoRefreshEnabled)
+                    Toggle("书架前台自动更新",isOn:Binding(get:{autoRefreshEnabled},set:{enabled in if enabled{autoRefreshConsent=true}else{autoRefreshEnabled=false}}))
                     Picker("检查间隔",selection:$autoRefreshHours){
                         Text("6小时").tag(6);Text("12小时").tag(12);Text("24小时").tag(24)
                     }
-                }.navigationTitle("自动更新").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){autoRefreshSettings=false}}}}
+                }.navigationTitle("自动更新").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){autoRefreshSettings=false}}}
+                    .confirmationDialog("开启书架前台自动更新？",isPresented:$autoRefreshConsent,titleVisibility:.visible){Button("确认开启"){autoRefreshEnabled=true}}message:{Text("仅授权当前启用书源的匿名静态访问，30分钟后需重新确认，不运行 JS 或使用登录会话。")}}
     }
     private func updateAutoRefresh(_ enabled:Bool){
         if enabled{

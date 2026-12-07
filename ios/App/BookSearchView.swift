@@ -201,7 +201,7 @@ import SigmaCore
                 if scopeMode==0{
                     Section{
                         ForEach(availableGroups,id:\.self){name in
-                            Toggle(isOn:Binding(get:{draftGroups.contains(name)},set:{value in if value{draftGroups.insert(name)}else{draftGroups.remove(name)}})){Text(name)}
+                            Button{if draftGroups.contains(name){draftGroups.remove(name)}else{draftGroups.insert(name)}}label:{HStack{Text(name).foregroundStyle(.primary);Spacer();Image(systemName:draftGroups.contains(name) ? "checkmark.square.fill":"square")}}.buttonStyle(.plain).accessibilityAddTraits(draftGroups.contains(name) ? .isSelected:[])
                         }
                         if availableGroups.isEmpty{Text("暂无分组").foregroundStyle(.secondary)}
                     }

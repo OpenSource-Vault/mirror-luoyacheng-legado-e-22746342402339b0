@@ -259,7 +259,7 @@ struct SourceJSONFile:FileDocument {
     private var navigationContent:some View {
         sourceList
         .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(kind == .book ? "书源":"订阅源")
+        .navigationTitle(LocalizedStringKey(kind == .book ? "书源":"订阅源"))
         .readerThemedNavigation()
         // Batch operations must never silently affect hidden filter results.
         .onChange(of:visible.map(\.id)){_,ids in selection.formIntersection(Set(ids))}

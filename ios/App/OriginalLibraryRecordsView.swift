@@ -53,7 +53,7 @@ import UniformTypeIdentifiers
                 }
             }
             if failed{Text("操作失败").foregroundStyle(.red)}
-        }.listStyle(.insetGrouped).navigationTitle(bookmarks ? "书签":"阅读记录").readerThemedNavigation()
+        }.listStyle(.insetGrouped).navigationTitle(LocalizedStringKey(bookmarks ? "书签":"阅读记录")).readerThemedNavigation()
         .modifier(ReaderRecordSearch(enabled:!bookmarks,keyword:$keyword,presented:$searchVisible))
         .toolbar{
             if bookmarks{
