@@ -1,2 +1,2 @@
 E
-Compatibility follow-up consolidated: maintain privileged namespace negative tests with allowlisted Java classes, switch authorization handoff and prefetch. No release.
+Bounded Java BigInteger, SecureRandom and javax.crypto AES compatibility with independent known-vector tests. No release.

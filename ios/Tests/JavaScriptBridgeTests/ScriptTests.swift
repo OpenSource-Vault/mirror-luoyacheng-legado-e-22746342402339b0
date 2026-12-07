@@ -31,6 +31,28 @@ final class ScriptTests:XCTestCase {
         let value=try await ScriptRuntime().evaluate("[typeof std,typeof os,typeof fetch,typeof require,typeof setTimeout,typeof Worker]",utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array(Array(repeating:.string("undefined"),count:6)))
     }
+    func testJavaBigIntegerAndAESCompatibility()async throws{
+        let code = """
+        const B=Packages.java.math.BigInteger;
+        const x=new B('ff',16), y=new B([-1]), negative=new B(-1,[1,0]);
+        const C=Packages.javax.crypto.Cipher, K=Packages.javax.crypto.spec.SecretKeySpec, I=Packages.javax.crypto.spec.IvParameterSpec;
+        const key=new K(java.hexDecodeToByteArray('000102030405060708090a0b0c0d0e0f'),'AES');
+        const enc=C.getInstance('AES/ECB/NoPadding');enc.init(C.ENCRYPT_MODE,key);
+        const raw=enc.doFinal(java.hexDecodeToByteArray('00112233445566778899aabbccddeeff'));
+        const dec=C.getInstance('AES/ECB/NoPadding');dec.init(C.DECRYPT_MODE,key);
+        const hex=b=>b.map(x=>(x&255).toString(16).padStart(2,'0')).join('');
+        const iv=new I(new Array(16).fill(0)),cbc=C.getInstance('AES/CBC/PKCS5Padding');
+        cbc.init(C.ENCRYPT_MODE,key,iv);const encrypted=cbc.doFinal(java.strToBytes('阅读'));
+        cbc.init(C.DECRYPT_MODE,key,iv);
+        [x.toString(),x.toByteArray(),y.toString(),negative.toByteArray(),new B('4').modPow(new B('13'),new B('497')).toString(),
+         new B('-7').remainder(new B('3')).toString(),new B('-7').mod(new B('3')).toString(),hex(raw),hex(dec.doFinal(raw)),java.bytesToStr(cbc.doFinal(encrypted))]
+        """
+        let result=try await ScriptRuntime().evaluate(code,utilities:JavaUtilityBridge())
+        XCTAssertEqual(result,.array([.string("255"),.array([.integer(0),.integer(-1)]),.string("-1"),.array([.integer(-1),.integer(0)]),.string("445"),.string("-1"),.string("2"),.string("69c4e0d86a7b0430d8cdb78070b4c55a"),.string("00112233445566778899aabbccddeeff"),.string("阅读")]))
+        for code in ["new Packages.java.math.BigInteger('1').shiftLeft(5000)","Packages.javax.crypto.Cipher.getInstance('RSA')","new Packages.javax.crypto.spec.SecretKeySpec([1,2,3],'AES')"]{
+            do{_ = try await ScriptRuntime().evaluate(code,utilities:JavaUtilityBridge());XCTFail("unsupported or oversized crypto")}catch{}
+        }
+    }
     func testAllowlistedJavaClasses()async throws{
         let code = #"const J=Packages.java;const s=new J.lang.String([-28,-72,-83]);const a=new J.util.ArrayList();a.add('a');a.add('b');a.set(1,'c');const m=new J.util.HashMap();m.put('x',a.get(1));const d=J.security.MessageDigest.getInstance('SHA-256');d.update([97]);const b=d.digest([98,99]);[s.toString(),s.getBytes(),a.size(),m.get('x'),J.util.Base64.getEncoder().encodeToString([-1,0]),J.util.Base64.getDecoder().decode('/wA='),b.map(x=>(x&255).toString(16).padStart(2,'0')).join(''),typeof J.io,typeof J.net,typeof J.lang.Class]"#
         let result=try await ScriptRuntime().evaluate(code,utilities:JavaUtilityBridge())

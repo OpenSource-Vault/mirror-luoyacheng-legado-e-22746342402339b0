@@ -459,12 +459,159 @@ public actor ScriptRuntime {
         digest(bytes){if(bytes!==undefined)this.update(bytes);const result=call('digestBytes',[boundedBytes(this.buffer),this.algorithm]);this.reset();return listView(result);}
         reset(){this.buffer=[];}
     }
+    // Pure arithmetic compatibility, bounded to 4096 bits per public value.
+    const bigStorage=new WeakMap(), maxBits=4096;
+    const checkBig=v=>{if(typeof v!=='bigint'||v.toString(2).replace('-','').length>maxBits)throw new RangeError('JAVA_BIGINT_LIMIT');return v;};
+    const getBig=v=>{if(!bigStorage.has(v))throw new TypeError('JAVA_BIGINT');return bigStorage.get(v);};
+    const parseBig=(value,radix)=>{
+        if(!Number.isInteger(radix)||radix<2||radix>36)throw new RangeError('JAVA_RADIX');
+        let t=String(value).toLowerCase(),negative=t.startsWith('-');
+        if(negative||t.startsWith('+'))t=t.slice(1);
+        if(!t.length||t.length>maxBits)throw new RangeError('JAVA_BIGINT_INPUT');
+        let v=0n;
+        for(const c of t){const d='0123456789abcdefghijklmnopqrstuvwxyz'.indexOf(c);if(d<0||d>=radix)throw new RangeError('JAVA_BIGINT_DIGIT');v=checkBig(v*BigInt(radix)+BigInt(d));}
+        return negative?-v:v;
+    };
+    const fromBytes=(bytes,signed)=>{
+        const input=boundedBytes(bytes);
+        if(!input.length||input.length>513)throw new RangeError('JAVA_BIGINT_BYTES');
+        let v=0n;for(const b of input)v=(v<<8n)|BigInt(b&255);
+        if(signed&&(input[0]&128))v-=1n<<BigInt(input.length*8);
+        return checkBig(v);
+    };
+    const randomBytes=n=>{
+        if(!Number.isSafeInteger(n)||n<0||n>maxBytes)throw new RangeError('JAVA_RANDOM');
+        const words=CryptoJS.lib.WordArray.random(n).words;
+        const out=[];for(let i=0;i<n;i++)out.push((words[i>>>2]<<(8*(i%4)))>>24);
+        return out;
+    };
+    class SecureRandom{
+        generateSeed(n){return listView(randomBytes(n));}
+        nextBytes(bytes){const input=boundedBytes(bytes),output=randomBytes(input.length);for(let i=0;i<output.length;i++)bytes[i]=output[i];}
+    }
+    class BigInteger{
+        constructor(a,b=undefined){
+            let v;
+            if(bigStorage.has(a))v=getBig(a);
+            else if(typeof a==='bigint'&&b===undefined)v=a;
+            else if(Array.isArray(a)&&b===undefined)v=fromBytes(a,true);
+            else if(Array.isArray(b)&&[-1,0,1].includes(a)){
+                v=b.length?fromBytes(b,false):0n;
+                if(a===0&&v!==0n)throw new RangeError('JAVA_SIGN');
+                if(a<0)v=-v;
+            }else if(b instanceof SecureRandom){
+                if(!Number.isSafeInteger(a)||a<0||a>maxBits)throw new RangeError('JAVA_RANDOM_BITS');
+                if(a===0)v=0n;
+                else{const data=randomBytes(Math.ceil(a/8));data[0]&=255>>((8-a%8)%8);v=fromBytes(data,false);}
+            }else if(typeof a==='number'&&b===undefined){
+                if(!Number.isSafeInteger(a))throw new RangeError('JAVA_BIGINT_NUMBER');v=BigInt(a);
+            }else v=parseBig(a,b===undefined?10:b);
+            bigStorage.set(this,checkBig(v));
+        }
+        toString(radix=10){if(!Number.isInteger(radix)||radix<2||radix>36)throw new RangeError('JAVA_RADIX');return getBig(this).toString(radix);}
+        toJSON(){return this.toString();}
+        static valueOf(v){return new BigInteger(v);}
+        signum(){const a=getBig(this);return a<0n?-1:a>0n?1:0;}
+        bitLength(){const a=getBig(this),v=a<0n?~a:a;return v===0n?0:v.toString(2).length;}
+        intValue(){return Number(BigInt.asIntN(32,getBig(this)));}
+        add(v){return new BigInteger(getBig(this)+getBig(v));}
+        subtract(v){return new BigInteger(getBig(this)-getBig(v));}
+        multiply(v){return new BigInteger(getBig(this)*getBig(v));}
+        divide(v){return new BigInteger(getBig(this)/getBig(v));}
+        remainder(v){return new BigInteger(getBig(this)%getBig(v));}
+        negate(){return new BigInteger(-getBig(this));}
+        abs(){return this.signum()<0?this.negate():this;}
+        compareTo(v){const a=getBig(this),b=getBig(v);return a<b?-1:a>b?1:0;}
+        equals(v){return bigStorage.has(v)&&getBig(this)===getBig(v);}
+        min(v){return this.compareTo(v)<=0?this:v;}
+        max(v){return this.compareTo(v)>=0?this:v;}
+        mod(v){const m=getBig(v);if(m<=0n)throw new RangeError('JAVA_MODULUS');const r=getBig(this)%m;return new BigInteger(r<0n?r+m:r);}
+        modPow(exponent,modulus){
+            let e=getBig(exponent),m=getBig(modulus);
+            if(e<0n||m<=0n)throw new RangeError('JAVA_MODPOW');
+            let a=getBig(this)%m;if(a<0n)a+=m;let result=1n%m;
+            while(e>0n){if(e&1n)result=(result*a)%m;e>>=1n;if(e>0n)a=(a*a)%m;}
+            return new BigInteger(result);
+        }
+        and(v){return new BigInteger(getBig(this)&getBig(v));}
+        or(v){return new BigInteger(getBig(this)|getBig(v));}
+        xor(v){return new BigInteger(getBig(this)^getBig(v));}
+        not(){return new BigInteger(~getBig(this));}
+        shiftLeft(n){if(!Number.isSafeInteger(n)||Math.abs(n)>maxBits)throw new RangeError('JAVA_SHIFT');return new BigInteger(getBig(this)<<BigInt(n));}
+        shiftRight(n){if(!Number.isSafeInteger(n)||Math.abs(n)>maxBits)throw new RangeError('JAVA_SHIFT');return new BigInteger(getBig(this)>>BigInt(n));}
+        testBit(n){if(!Number.isSafeInteger(n)||n<0||n>maxBits)throw new RangeError('JAVA_BIT');return ((getBig(this)>>BigInt(n))&1n)===1n;}
+        toByteArray(){
+            let a=getBig(this);const out=[];
+            do{const byte=Number(a&255n);out.push(byte>=128?byte-256:byte);a>>=8n;}
+            while(!((a===0n&&out[out.length-1]>=0)||(a===-1n&&out[out.length-1]<0)));
+            return listView(out.reverse());
+        }
+    }
+    Object.defineProperties(BigInteger,{ZERO:{value:new BigInteger(0n)},ONE:{value:new BigInteger(1n)},TEN:{value:new BigInteger(10n)}});
+    // AES uses the existing bundled CryptoJS, not a new native crypto bridge.
+    // Explicit transformation/key/IV only; no RSA, providers, file or network I/O.
+    const keyStorage=new WeakMap(),ivStorage=new WeakMap(),cipherStorage=new WeakMap();
+    class SecretKeySpec{
+        constructor(bytes,algorithm){if(String(algorithm).toUpperCase()!=='AES')throw new RangeError('JAVA_KEY_ALGORITHM');const key=boundedBytes(bytes);if(![16,24,32].includes(key.length))throw new RangeError('JAVA_KEY_SIZE');keyStorage.set(this,key);}
+        getEncoded(){return listView(keyStorage.get(this).slice());}
+        getAlgorithm(){return 'AES';}
+    }
+    class IvParameterSpec{
+        constructor(bytes){const iv=boundedBytes(bytes);if(iv.length!==16)throw new RangeError('JAVA_IV_SIZE');ivStorage.set(this,iv);}
+        getIV(){return listView(ivStorage.get(this).slice());}
+    }
+    const toWordArray=bytes=>{
+        const words=[];for(let i=0;i<bytes.length;i++)words[i>>>2]=(words[i>>>2]||0)|((bytes[i]&255)<<(24-8*(i%4)));
+        return CryptoJS.lib.WordArray.create(words,bytes.length);
+    };
+    const fromWordArray=value=>{
+        if(!Number.isInteger(value.sigBytes)||value.sigBytes<0||value.sigBytes>maxBytes+16)throw new RangeError('JAVA_AES_RESULT');
+        const bytes=[];for(let i=0;i<value.sigBytes;i++)bytes.push((value.words[i>>>2]<<(8*(i%4)))>>24);
+        return bytes;
+    };
+    class Cipher{
+        constructor(transform){
+            const t=String(transform).toUpperCase()==='AES'?'AES/ECB/PKCS5PADDING':String(transform).toUpperCase();
+            const p=t.split('/');
+            if(p.length!==3||p[0]!=='AES'||!['CBC','ECB'].includes(p[1])||!['PKCS5PADDING','PKCS7PADDING','NOPADDING'].includes(p[2]))throw new RangeError('JAVA_CIPHER_TRANSFORM');
+            cipherStorage.set(this,{mode:p[1],padding:p[2]!=='NOPADDING',key:null,iv:null,encrypt:null});
+        }
+        static getInstance(transform){return new Cipher(transform);}
+        init(mode,key,iv=undefined){
+            const state=cipherStorage.get(this);
+            if(![1,2].includes(mode)||!keyStorage.has(key)||(state.mode==='CBC'?!ivStorage.has(iv):iv!==undefined&&iv!==null))throw new RangeError('JAVA_CIPHER_INIT');
+            state.key=keyStorage.get(key).slice();state.iv=state.mode==='CBC'?ivStorage.get(iv).slice():null;state.encrypt=mode===1;
+        }
+        doFinal(input){
+            const state=cipherStorage.get(this);
+            if(state.key===null||state.encrypt===null)throw new RangeError('JAVA_CIPHER_INIT');
+            let bytes=boundedBytes(input);
+            if(state.encrypt&&state.padding){const count=16-bytes.length%16;for(let i=0;i<count;i++)bytes.push(count);}
+            if(bytes.length%16||(!state.encrypt&&state.padding&&!bytes.length))throw new RangeError('JAVA_CIPHER_BLOCK');
+            const options={mode:state.mode==='CBC'?CryptoJS.mode.CBC:CryptoJS.mode.ECB,padding:CryptoJS.pad.NoPadding};
+            if(state.iv)options.iv=toWordArray(state.iv);
+            const key=toWordArray(state.key);
+            if(state.encrypt)return listView(fromWordArray(CryptoJS.AES.encrypt(toWordArray(bytes),key,options).ciphertext));
+            const params=CryptoJS.lib.CipherParams.create({ciphertext:toWordArray(bytes)});
+            const result=fromWordArray(CryptoJS.AES.decrypt(params,key,options));
+            if(state.padding){
+                const count=result[result.length-1]&255;
+                if(count<1||count>16||count>result.length||result.slice(-count).some(x=>(x&255)!==count))throw new RangeError('JAVA_CIPHER_PADDING');
+                result.length-=count;
+            }
+            return listView(result);
+        }
+    }
+    Object.defineProperties(Cipher,{ENCRYPT_MODE:{value:1},DECRYPT_MODE:{value:2}});
+    const crypto=Object.freeze({Cipher,spec:Object.freeze({SecretKeySpec,IvParameterSpec})});
+    const javax=Object.freeze({crypto});
     const lang=Object.freeze({String:JavaString,System:Object.freeze({currentTimeMillis:()=>Date.now()})});
     const util=Object.freeze({ArrayList:JavaList,HashMap:JavaMap,LinkedHashMap:JavaMap,Arrays:Object.freeze({asList:(...v)=>new JavaList(v.length===1&&Array.isArray(v[0])?v[0]:v)}),Base64});
-    const security=Object.freeze({MessageDigest});
-    const javaClasses=Object.freeze({lang,util,security});
+    const security=Object.freeze({MessageDigest,SecureRandom});
+    const javaClasses=Object.freeze({lang,util,security,math:Object.freeze({BigInteger})});
     for(const [name,value] of Object.entries(javaClasses))Object.defineProperty(tools,name,{value});
-    const packages=Object.freeze({java:javaClasses,...(hasDOM?{org:globalThis.org}:{})});
+    const packages=Object.freeze({java:javaClasses,javax,...(hasDOM?{org:globalThis.org}:{})});
+    Object.defineProperty(globalThis,'javax',{value:javax,writable:false,configurable:false});
     Object.defineProperty(globalThis,'Packages',{value:packages,writable:false,configurable:false});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});
     """
