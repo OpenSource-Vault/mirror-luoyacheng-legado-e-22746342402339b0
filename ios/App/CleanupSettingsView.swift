@@ -53,7 +53,7 @@ import UniformTypeIdentifiers
                             Button("置顶",systemImage:"arrow.up.to.line"){move([rule.id],top:true)}
                             Button("置底",systemImage:"arrow.down.to.line"){move([rule.id],top:false)}
                             Button("删除",systemImage:"trash",role:.destructive){selection=[rule.id];deleting=true}
-                        }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)}
+                        }label:{Image(systemName:"ellipsis").frame(width:30,height:36)}
                     }.padding(.vertical,4)
                 }
             }.listStyle(.insetGrouped).navigationTitle("替换净化").readerThemedNavigation().searchable(text:$keyword,prompt:"搜索替换规则")
@@ -63,7 +63,7 @@ import UniformTypeIdentifiers
                     Button("分组管理",systemImage:"folder"){manageGroups=true}
                     Button("全部",systemImage:"square.stack"){setGroup(nil)}
                     Button("未分组",systemImage:"folder.badge.questionmark"){setGroup("")}
-                    ForEach(groups,id:\.self){name in Button(name){setGroup(name)}}
+                    ForEach(groups,id:\.self){name in Button{setGroup(name)}label:{Label(name,systemImage:"folder")}}
                 }label:{Image(systemName:"folder")}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("添加替换规则",systemImage:"plus"){var rule=LiteralReplacement(name:"",pattern:"");rule.usesRegex=true;rule.androidScope=true;rule.group=group;rule.timeoutMillisecond=3000;editor=rule}

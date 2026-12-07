@@ -15,8 +15,6 @@ struct AppearanceSettingsView:View{
     @State private var preferences=ReadingPreferences()
     @State private var reading=false
     @State private var themeList=false
-    @State private var dayExpanded=false
-    @State private var nightExpanded=false
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
     @State private var cleanup=CleanupPreferences()
     @AppStorage("reader.ccssne.day.primary") private var dayPrimary="795548"
@@ -105,9 +103,9 @@ struct AppearanceSettingsView:View{
                 }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("主题设置").readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("跟随系统"){appearance = .system}
-            Button("白天"){appearance = .light}
-            Button("夜间"){appearance = .dark}
+            Button("跟随系统",systemImage:"gearshape"){appearance = .system}
+            Button("白天",systemImage:"sun.max"){appearance = .light}
+            Button("夜间",systemImage:"moon"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
         .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}.buttonStyle(.borderedProminent)}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(210),.medium])}
         .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}.buttonStyle(.borderedProminent)}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.medium,.large])}

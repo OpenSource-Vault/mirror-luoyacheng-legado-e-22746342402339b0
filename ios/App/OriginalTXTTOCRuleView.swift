@@ -32,7 +32,7 @@ import NetworkCore
                         Button("置顶",systemImage:"arrow.up.to.line"){move([rule.id],top:true)}
                         Button("置底",systemImage:"arrow.down.to.line"){move([rule.id],top:false)}
                         Button("删除",systemImage:"trash",role:.destructive){selection=[rule.id];delete=true}
-                    }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90))}
+                    }label:{Image(systemName:"ellipsis")}
                 }
                 if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
             }.padding(.vertical,8)

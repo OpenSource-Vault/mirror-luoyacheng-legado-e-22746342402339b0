@@ -29,8 +29,8 @@ import NetworkCore
                         HStack{Image(systemName:selection.contains(rule.id) ? "checkmark.square.fill":"square");Text(rule.name).lineLimit(1);Spacer(minLength:0)}
                     }.buttonStyle(.borderless)
                     Toggle("",isOn:Binding(get:{rule.enabled},set:{value in var next=rule;next.enabled=value;save(next)})).labelsHidden().fixedSize()
-                    Button{editor=rule}label:{Image("ic_edit").renderingMode(.template).frame(width:36,height:36)}.buttonStyle(.borderless)
-                    Button{selection=[rule.id];deleting=true}label:{Image("ic_outline_delete").renderingMode(.template).frame(width:36,height:36)}.buttonStyle(.borderless)
+                    Button{editor=rule}label:{Image(systemName:"square.and.pencil").frame(width:36,height:36)}.buttonStyle(.borderless)
+                    Button{selection=[rule.id];deleting=true}label:{Image(systemName:"trash").frame(width:36,height:36)}.buttonStyle(.borderless)
                 }.padding(.vertical,4)
             }.onMove{from,to in var next=rules;next.move(fromOffsets:from,toOffset:to);persist(next.enumerated().map{index,item in var rule=item;rule.sortNumber=index;return rule})}
         }.listStyle(.insetGrouped).navigationTitle("字典规则").readerThemedNavigation()

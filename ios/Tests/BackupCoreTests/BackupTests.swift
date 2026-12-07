@@ -85,6 +85,13 @@ final class BackupTests:XCTestCase{
         XCTAssertEqual(entries.first?.size,12)
         XCTAssertThrowsError(try directory.parse(Data("<!DOCTYPE x><x/>".utf8)))
     }
+    func testBookExportEndpointRequiresExplicitPurpose()throws{
+        XCTAssertThrowsError(try WebDAVEndpoint(address:"https://example.test/book.epub"))
+        let endpoint=try WebDAVEndpoint(address:"https://example.test/book.epub",allowBookExport:true)
+        XCTAssertEqual(try endpoint.request(method:"PUT",data:Data([1])).value(forHTTPHeaderField:"If-None-Match"),"*")
+        XCTAssertThrowsError(try WebDAVEndpoint(address:"http://example.test/book.epub",allowBookExport:true))
+        XCTAssertThrowsError(try WebDAVEndpoint(address:"https://example.test/book.readerbackup",allowBookExport:true))
+    }
     func testDAVRequests()throws{
         let endpoint=try WebDAVEndpoint(address:"https://example.test/dav/one.readerbackup",username:"u",password:"p")
         let request=try endpoint.request(method:"PUT",data:Data([1]))

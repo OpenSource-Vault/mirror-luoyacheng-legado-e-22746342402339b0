@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor struct OriginalLibraryRecordsView:View{
     let repository:SourceRepository
     let bookmarks:Bool
+    var openBook:((LibraryRecord)->AnyView)?=nil
     @State private var books:[LibraryRecord]=[]
     @State private var records:[ReaderHistoryEntry]=[]
     @AppStorage("reader.history.enabled") private var recording=true
@@ -45,17 +46,15 @@ import UniformTypeIdentifiers
             }else{
                 if visible.isEmpty{ContentUnavailableView("暂无阅读记录",systemImage:"clock")}
                 ForEach(visible){entry in
-                    VStack(alignment:.leading,spacing:5){
-                        Text(entry.title.isEmpty ? "未命名":entry.title).font(.headline)
-                        if !entry.author.isEmpty{Text(entry.author).font(.subheadline).foregroundStyle(.secondary)}
-                        if !entry.chapter.isEmpty{Text(entry.chapter).font(.subheadline)}
-                        HStack{Label(entry.seconds>=60 ? "\(entry.seconds/60)分\(entry.seconds%60)秒":"\(entry.seconds)秒",systemImage:"timer");Spacer();Text(entry.lastRead.formatted(date:.abbreviated,time:.shortened))}.font(.caption).foregroundStyle(.secondary)
-                    }
+                    if let openBook,let book=books.first(where:{$0.id==entry.id}){
+                        NavigationLink{openBook(book)}label:{historyRow(entry)}
+                    }else{historyRow(entry)}
+
                 }
             }
             if failed{Text("操作失败").foregroundStyle(.red)}
         }.listStyle(.insetGrouped).navigationTitle(bookmarks ? "书签":"阅读记录").readerThemedNavigation()
-        .searchable(text:$keyword,isPresented:$searchVisible,prompt:"搜索阅读记录")
+        .modifier(ReaderRecordSearch(enabled:!bookmarks,keyword:$keyword,presented:$searchVisible))
         .toolbar{
             if bookmarks{
                 ToolbarItem(placement:.topBarTrailing){Button("导出",systemImage:"square.and.arrow.up"){exportBookmarks()}.disabled(books.allSatisfy{$0.readingBookmarks.isEmpty})}
@@ -72,16 +71,34 @@ import UniformTypeIdentifiers
         .refreshable{await reload()}
         .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"阅读-书签"){result in if case .failure=result{failed=true}}
     }
+    private func historyRow(_ entry:ReaderHistoryEntry)->some View{
+                    VStack(alignment:.leading,spacing:5){
+                        Text(entry.title.isEmpty ? "未命名":entry.title).font(.headline)
+                        if !entry.author.isEmpty{Text(entry.author).font(.subheadline).foregroundStyle(.secondary)}
+                        if !entry.chapter.isEmpty{Text(entry.chapter).font(.subheadline)}
+                        HStack{Label(entry.seconds>=60 ? "\(entry.seconds/60)分\(entry.seconds%60)秒":"\(entry.seconds)秒",systemImage:"timer");Spacer();Text(entry.lastRead.formatted(date:.abbreviated,time:.shortened))}.font(.caption).foregroundStyle(.secondary)
+                    }
+    }
     private struct BookmarkExport:Codable{let bookURL:String;let bookName:String;let author:String;let bookmarks:[ReadingBookmark]}
     private func exportBookmarks(){
         do{file=SourceJSONFile(data:try JSONEncoder().encode(books.filter{!$0.readingBookmarks.isEmpty}.map{BookmarkExport(bookURL:$0.id,bookName:$0.title,author:$0.author,bookmarks:$0.readingBookmarks)}));exporting=true}catch{failed=true}
     }
     private func reload()async{
-        do{if bookmarks{books=try await repository.libraryBooks()}else{records=try await repository.readingHistory()};failed=false}catch{failed=true}
+        do{books=try await repository.libraryBooks();if !bookmarks{records=try await repository.readingHistory()};failed=false}catch{failed=true}
     }
     private func remove(_ mark:ReadingBookmark,from book:LibraryRecord){
         Task{@MainActor in
             do{_=try await repository.updateReading(expected:book,position:nil,bookmark:.remove(mark.id));await reload()}catch{failed=true}
         }
+    }
+}
+
+private struct ReaderRecordSearch:ViewModifier{
+    let enabled:Bool
+    @Binding var keyword:String
+    @Binding var presented:Bool
+    @ViewBuilder func body(content:Content)->some View{
+        if enabled{content.searchable(text:$keyword,isPresented:$presented,prompt:"搜索阅读记录")}
+        else{content}
     }
 }

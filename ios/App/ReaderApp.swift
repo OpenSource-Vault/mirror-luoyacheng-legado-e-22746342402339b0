@@ -155,9 +155,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
                 Menu{
-                    Button("跟随系统"){appearance = .system}
-                    Button("日间"){appearance = .light}
-                    Button("夜间"){appearance = .dark}
+                    Button("跟随系统",systemImage:"gearshape"){appearance = .system}
+                    Button("日间",systemImage:"sun.max"){appearance = .light}
+                    Button("夜间",systemImage:"moon"){appearance = .dark}
                 }label:{preference("主题模式","选择主题模式","ic_cfg_theme")}.buttonStyle(.plain)
                 NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","用浏览器写源或看书","ic_cfg_web")}
             }

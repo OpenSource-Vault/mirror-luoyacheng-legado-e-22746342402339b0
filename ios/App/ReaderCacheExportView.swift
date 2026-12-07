@@ -23,6 +23,10 @@ import BackupCore
     @State private var counts:[String:Int]=[:]
     @State private var totals:[String:Int]=[:]
     @State private var group:String?
+    @State private var initialized=false
+    @State private var nameEditor=false
+    @AppStorage("reader.cache.export.filename") private var filenameTemplate="{name} - {author}"
+    @State private var nameDraft=""
     @State private var selection=Set<String>()
     @State private var keyword=""
     @State private var work:Task<Void,Never>?
@@ -52,7 +56,8 @@ import BackupCore
     private var groups:[String]{Array(Set(books.flatMap(\.shelfGroups))).sorted()}
     private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:.title)}
     private var chosen:[LibraryRecord]{visible.filter{selection.contains($0.id)}}
-    var body:some View{
+    var body:some View{lifecycleContent}
+    private var listContent:some View{
         List{
             if visible.isEmpty{ContentUnavailableView("暂无可缓存或导出的书籍",systemImage:"books.vertical")}
             if !status.isEmpty{Section{Text(status).font(.footnote).foregroundStyle(.secondary)}}
@@ -71,13 +76,17 @@ import BackupCore
             ToolbarItem(placement:.topBarTrailing){Menu{menuItems}label:{Image(systemName:"ellipsis")}.accessibilityLabel("更多")}
         }
         .safeAreaInset(edge:.bottom){batchBar}
-        .task{group=initialGroup;await reload()}
+    }
+    private var lifecycleContent:some View{
+        listContent
+        .task{if !initialized{initialized=true;group=initialGroup};await reload()}
         .refreshable{await reload()}
         .fileImporter(isPresented:$chooseFolder,allowedContentTypes:[.folder]){result in
             do{let url=try result.get();runExport(folder:url,dav:nil)}catch{status="未选择导出目录"}
         }
         .sheet(isPresented:$optionsSheet){exportOptions}
         .sheet(isPresented:$davSheet){davSettings}
+        .alert("导出文件名",isPresented:$nameEditor){TextField("{name} - {author}",text:$nameDraft);Button("保存"){filenameTemplate=String(nameDraft.prefix(120))};Button("取消",role:.cancel){}}message:{Text("使用 {name} 和 {author} 变量，不执行任意脚本。")}
         .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
             Button("开始下载"){runDownload()}
         }message:{Text("前台匿名 HTTPS 静态规则，每本最多1000章，跳过付费章节。不运行JS、不使用登录会话；可随时暂停。")}
@@ -113,7 +122,8 @@ import BackupCore
         Toggle(isOn:$pictureFiles){Label("单独导出图片",systemImage:"photo.on.rectangle")}.disabled(work != nil)
         Menu("导出格式",systemImage:"doc"){Picker("格式",selection:$epub){Text("TXT").tag(false);Text("EPUB").tag(true)}}.disabled(work != nil)
         Menu("TXT 编码",systemImage:"character"){Picker("编码",selection:$charset){Text("UTF-8").tag("utf8");Text("UTF-16").tag("utf16")}}.disabled(work != nil || epub)
-        Toggle(isOn:$includeAuthor){Label("文件名包含作者",systemImage:"textformat")}.disabled(work != nil)
+        Button("导出文件名",systemImage:"textformat"){nameDraft=filenameTemplate;nameEditor=true}.disabled(work != nil)
+        Toggle(isOn:$includeAuthor){Label("文件名包含作者",systemImage:"person.text.rectangle")}.disabled(work != nil)
         NavigationLink{DiagnosticsView()}label:{Label("日志",systemImage:"list.bullet.rectangle")}
     }
     private var batchBar:some View{
@@ -211,13 +221,14 @@ import BackupCore
         }
     }
     private func safeName(_ book:LibraryRecord)->String{
-        let raw=book.title+(includeAuthor && !book.author.isEmpty ? " - "+book.author:"")
+        let raw=(filenameTemplate.isEmpty ? "{name}":filenameTemplate).replacingOccurrences(of:"{name}",with:book.title).replacingOccurrences(of:"{author}",with:includeAuthor ? book.author:"")
         let safe=raw.components(separatedBy:CharacterSet(charactersIn:"/\\:\u{0}").union(.controlCharacters)).joined(separator:"_").trimmingCharacters(in:.whitespacesAndNewlines)
         return safe.isEmpty ? "未命名":String(safe.prefix(45))
     }
     private func runExport(folder:URL?,dav:DAVTarget?){
         guard work==nil else{return}
-        let items=targets,formatEPUB=epub,range=epub && customRange ? firstChapter...lastChapter:nil
+        let items=targets,formatEPUB=epub
+        let range:ClosedRange<Int>?=epub && customRange && firstChapter<=lastChapter ? firstChapter...lastChapter:nil
         let cleanup=cleanupEnabled ? CleanupPreferences.decode(cleanupData):nil
         let omit=noHeading,images=pictureFiles,utf16=charset=="utf16",client=WebDAVClient()
         reports=[];status="准备导出"

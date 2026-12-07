@@ -20,4 +20,12 @@ for file in ("BookSearchView.swift", "BookDetailView.swift", "ExploreView.swift"
 for required in (".glassEffect(.regular", ".glassEffect(.clear", "GlassEffectContainer", ".buttonStyle(.glass)", ".buttonStyle(.glassProminent)", "accessibilityReduceTransparency"):
     assert required in sources["ReaderUIComponents.swift"], required
 assert "UIDesignRequiresCompatibility" not in (root / "project.yml").read_text()
+# Root-only tab visibility and shared floating rule action bars.
+for name in ("ReaderApp.swift", "ExploreView.swift", "OriginalRSSHomeView.swift"):
+    assert "readerThemedNavigation(root:true)" in sources[name], name
+assert "readerThemedNavigation(root:!selecting)" in sources["BookDetailView.swift"]
+assert ".toolbar(root ? .visible:.hidden,for:.tabBar)" in sources["ReaderUIComponents.swift"]
+for name in ("OriginalDictionaryView.swift","OriginalTXTTOCRuleView.swift","CleanupSettingsView.swift"):
+    assert ".readerBatchBar()" in sources[name], name
+assert "ReaderCacheExportView" in sources["BookDetailView.swift"]
 print("Native UI source guard passed; runtime rendering and device usability not tested.")

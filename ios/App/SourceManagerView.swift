@@ -192,13 +192,13 @@ struct SourceJSONFile:FileDocument {
                 Section {
                     Text("已选择 \(selection.count) 条 · 当前筛选 \(visible.count) 条").font(.caption).foregroundStyle(.secondary)
                     Menu("批量操作（\(selection.count)）") {
-                        Button("启用"){patch(SourceMetadataPatch(enabled:true))}
-                        Button("停用"){patch(SourceMetadataPatch(enabled:false))}
+                        Button("启用",systemImage:"checkmark.circle"){patch(SourceMetadataPatch(enabled:true))}
+                        Button("停用",systemImage:"minus.circle"){patch(SourceMetadataPatch(enabled:false))}
                         if kind == .book {
                             Button("启用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:true))}
-                            Button("停用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
+                            Button("停用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:false))}
                         }
-                        Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
+                        Button("添加分组",systemImage:"folder.badge.plus"){groupAdd=true;groupText="";groupDialog=true}
                         Button("导出",systemImage:"square.and.arrow.up"){exportConfirmation=true}
                         Button("删除",systemImage:"trash",role:.destructive){deleteConfirmation=true}
                     }.disabled(selection.isEmpty || busy)
@@ -213,31 +213,29 @@ struct SourceJSONFile:FileDocument {
                 HStack(spacing:8){Image(systemName:!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(.secondary);Text("全选（\(selection.count)/\(visible.count)）").foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.65)}
             }
             Spacer(minLength:4)
-            Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.buttonStyle(.bordered).disabled(visible.isEmpty)
+            Button("反选",systemImage:"arrow.left.arrow.right"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.buttonStyle(.bordered).disabled(visible.isEmpty)
             Button("删除",systemImage:"trash",role:.destructive){deleteConfirmation=true}.buttonStyle(.bordered).disabled(selection.isEmpty)
             Menu{
                 Button("启用选中",systemImage:"checkmark.circle"){patch(SourceMetadataPatch(enabled:true))}
                 Button("禁用选中",systemImage:"minus.circle"){patch(SourceMetadataPatch(enabled:false))}
-                Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
-                Button("移除分组"){groupAdd=false;groupText="";groupDialog=true}
+                Button("添加分组",systemImage:"folder.badge.plus"){groupAdd=true;groupText="";groupDialog=true}
+                Button("移除分组",systemImage:"folder.badge.minus"){groupAdd=false;groupText="";groupDialog=true}
                 if kind == .book{
                     Button("启用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:true))}
-                    Button("禁用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
+                    Button("禁用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:false))}
                 }
                 Button("选中置顶",systemImage:"arrow.up.to.line"){moveSelection(top:true)}
                 Button("选中置底",systemImage:"arrow.down.to.line"){moveSelection(top:false)}
                 Button("导出选中",systemImage:"square.and.arrow.up"){exportConfirmation=true}
-                Button("分享选中书源"){shareSelected()}
+                Button("分享选中书源",systemImage:"square.and.arrow.up"){shareSelected()}
                 if let transport{NavigationLink("检测选中书源"){SourceCheckView(records:visible.filter{selection.contains($0.id)},transport:transport)}}
-                Button("选择选中区间"){
+                Button("选择选中区间",systemImage:"rectangle.dashed"){
                     let ids=visible.map(\.id),indices=ids.indices.filter{selection.contains(ids[$0])}
                     if let first=indices.first,let last=indices.last{selection.formUnion(ids[first...last])}
                 }
             }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
             Button{selecting=false;selection.removeAll()}label:{Image(systemName:"xmark.circle")}.accessibilityLabel("结束批量选择")
-        }.buttonStyle(.borderless).font(.subheadline)
-            .padding(.horizontal,16).frame(minHeight:52)
-            .background(chrome.background).disabled(busy)
+        }.readerBatchBar().disabled(busy)
     }
     @ViewBuilder private var groupedSections:some View {
             if visible.isEmpty{
@@ -290,7 +288,7 @@ struct SourceJSONFile:FileDocument {
                     Button("需要登录",systemImage:"person.badge.key"){selectGroup(login:true)}
                     Button("未分组",systemImage:"folder.badge.questionmark"){selectGroup(.ungrouped)}
                     if kind == .book{Button("启用发现",systemImage:"safari"){selectGroup(discovery:1)};Button("未启用发现",systemImage:"safari"){selectGroup(discovery:2)}}
-                    ForEach(sourceGroupNames,id:\.self){name in Button(name){selectGroup(.named(name))}}
+                    ForEach(sourceGroupNames,id:\.self){name in Button{selectGroup(.named(name))}label:{Label(name,systemImage:"folder")}}
                 }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("分组")
             }
             ToolbarItem(placement:.topBarTrailing){
@@ -383,7 +381,7 @@ struct SourceJSONFile:FileDocument {
             Menu{
                 NavigationLink("详情"){SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}
                 if kind == .book{Button(source.discoveryEnabled ? "禁用发现":"启用发现"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(discoveryEnabled:!source.discoveryEnabled))}}}
-                Button("编辑 JSON"){editor=EditorTarget(original:source)}
+                Button("编辑 JSON",systemImage:"curlybraces"){editor=EditorTarget(original:source)}
                 if let transport,source.kind == .book{NavigationLink("搜索"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)};NavigationLink("检测"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
                 Button("删除",systemImage:"trash",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
             }label:{
@@ -611,7 +609,7 @@ struct SourceJSONFile:FileDocument {
                     Text(group);Spacer()
                     Text("\(records.filter{$0.kind==kind && $0.groups.contains(group)}.count)").foregroundStyle(.secondary)
                     Menu{
-                        Button("重命名"){selected=group;name=group;rename=true}
+                        Button("重命名",systemImage:"pencil"){selected=group;name=group;rename=true}
                         Button("删除",systemImage:"trash",role:.destructive){selected=group;remove=true}
                     }label:{Image(systemName:"ellipsis")}
                 }

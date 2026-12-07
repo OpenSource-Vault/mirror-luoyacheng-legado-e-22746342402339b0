@@ -136,9 +136,9 @@ import UniformTypeIdentifiers
         ShareLink(item:hit.bookURL){Label("分享书籍链接",systemImage:"square.and.arrow.up")}
         Button("刷新",systemImage:"arrow.clockwise"){pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}.disabled(work != nil)
         Button("高级设置",systemImage:"gearshape"){detailOptions.toggle()}
-        Button("复制书籍链接"){UIPasteboard.general.string=hit.bookURL.absoluteString}
-        if let url=detail?.book.tocURL{Button("复制目录链接"){UIPasteboard.general.string=url}}
-        Button("日志"){showDetailLog=true}
+        Button("复制书籍链接",systemImage:"doc.on.doc"){UIPasteboard.general.string=hit.bookURL.absoluteString}
+        if let url=detail?.book.tocURL{Button("复制目录链接",systemImage:"link"){UIPasteboard.general.string=url}}
+        Button("日志",systemImage:"list.bullet.rectangle"){showDetailLog=true}
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
@@ -338,6 +338,9 @@ import UniformTypeIdentifiers
                     ToolbarItem(placement:.topBarTrailing){Button("调整顺序",systemImage:"arrow.up.arrow.down"){openManualOrder()}.disabled(books.count<2 || books.count>4096)}
                 }else{
                     ToolbarItem(placement:.topBarTrailing){shelfGroupMenu}
+                    ToolbarItem(placement:.topBarTrailing){Menu{
+                        Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
+                    }label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("书架排序")}
                     ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}.accessibilityLabel("搜索书源")}
                     ToolbarItem(placement:.topBarTrailing){shelfMenu}
                 }
@@ -381,7 +384,7 @@ import UniformTypeIdentifiers
         shelfFilePresentation
             .confirmationDialog("永久删除所选书籍？",isPresented:$deleting,titleVisibility:.visible){
                 Button("删除",role:.destructive){deleteSelected()}
-            }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；无法撤销。")}
+            }message:{Text("同时移除本地正文、封面、离线下载、目录、书签及进度；保留阅读历史。无法撤销。")}
             .sheet(isPresented:$batchRefresh,onDismiss:{Task{await reload()}}){
                 ShelfBatchRefreshView(books:refreshSelection,records:records,repository:repository,transport:transport)
             }
@@ -476,7 +479,7 @@ import UniformTypeIdentifiers
                                     shelfCover(book).aspectRatio(66.0/90.0,contentMode:.fit)
                                     Text(book.title).font(.subheadline).lineLimit(2).foregroundStyle(.primary)
                                 }
-                            }.buttonStyle(.plain).contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面"){coverTarget=book}.disabled(shelfImageTask != nil)}}
+                            }.buttonStyle(.plain).contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面",systemImage:"photo"){coverTarget=book}.disabled(shelfImageTask != nil)}}
                         }
                     }.padding(12)
                 }
@@ -620,14 +623,14 @@ import UniformTypeIdentifiers
     private func groupManagerRow(_ title:String,value:String?,builtin:Bool)->some View{
         VStack(spacing:0){
             HStack(spacing:10){Text(builtin ? groupTitle(title,key:groupKey(value))+"("+title+")":title).font(.system(size:15*chrome.fontScale)).foregroundStyle(.secondary).lineLimit(2);Spacer(minLength:0)
-                Button("编辑"){if value==nil{editGroup(nil);editingAll=true;groupName="全部"}else{editGroup(value)}}.buttonStyle(.plain).foregroundStyle(.secondary)
-                if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){deletingGroup=value}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
+                Button("编辑",systemImage:"square.and.pencil"){if value==nil{editGroup(nil);editingAll=true;groupName="全部"}else{editGroup(value)}}.buttonStyle(.plain).foregroundStyle(.secondary)
+                if !builtin,let value{Menu{Button("上移",systemImage:"arrow.up"){moveGroup(value,by:-1)};Button("下移",systemImage:"arrow.down"){moveGroup(value,by:1)};Button("删除",role:.destructive){deletingGroup=value}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
                 ReaderOriginalSwitch(label:"显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).disabled(value==nil)
             }.padding(.horizontal,8).frame(minHeight:64)
         }
     }
     private func systemGroupRow(_ item:ShelfSystemGroup)->some View{
-        VStack(spacing:0){HStack(spacing:10){Text(groupTitle(item.rawValue,key:item.key)+"("+item.rawValue+")").font(.system(size:15*chrome.fontScale)).foregroundStyle(.secondary).lineLimit(2);Spacer(minLength:0);Button("编辑"){
+        VStack(spacing:0){HStack(spacing:10){Text(groupTitle(item.rawValue,key:item.key)+"("+item.rawValue+")").font(.system(size:15*chrome.fontScale)).foregroundStyle(.secondary).lineLimit(2);Spacer(minLength:0);Button("编辑",systemImage:"square.and.pencil"){
             editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? "";groupOnlyReadDraft=groupSettings[item.key]?.onlyRead ?? false
         }.buttonStyle(.plain).foregroundStyle(.secondary)
         ReaderOriginalSwitch(label:"显示 "+item.rawValue,isOn:Binding(get:{systemGroupVisible(item)},set:{setSystemGroupVisible(item,$0)}))}.padding(.horizontal,8).frame(minHeight:64)
@@ -712,7 +715,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}
+    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{AnyView(destination($0))})}
     private var jobList:some View{ReaderCacheExportView(repository:repository,records:records,transport:transport,cache:cache,initialGroup:group)}
     private var shelfMenu:some View{
         Menu{
@@ -772,8 +775,8 @@ import UniformTypeIdentifiers
             }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
         }else{
             NavigationLink{destination(book)}label:{shelfLabel(book)}
-                .contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面"){coverTarget=book}.disabled(shelfImageTask != nil)}}
-                .swipeActions{Button("编辑"){editing=book}.tint(.blue)}
+                .contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面",systemImage:"photo"){coverTarget=book}.disabled(shelfImageTask != nil)}}
+                .swipeActions{Button("编辑",systemImage:"square.and.pencil"){editing=book}.tint(.blue)}
         }
     }
     private func destination(_ book:LibraryRecord)->some View{

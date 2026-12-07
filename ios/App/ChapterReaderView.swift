@@ -75,7 +75,7 @@ import LocalBookCore
     @State private var archiveSheet=false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("reader.history.enabled") private var historyEnabled=true
-    private var shouldTrackHistory:Bool{historyEnabled && scenePhase == .active && content != nil && !readerMenuVisible && !interfaceSheet}
+    private var shouldTrackHistory:Bool{historyEnabled && scenePhase == .active && content != nil && !readerMenuVisible && !interfaceSheet && !directory && !settings && !cacheSheet && !textToolsSheet && !speechSheet && !lookupSheet && !annotationSheet && !archiveSheet && !switchSheet && !editingContent}
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
     @State private var editingNote=""
