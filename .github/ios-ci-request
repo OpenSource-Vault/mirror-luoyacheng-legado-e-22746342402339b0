@@ -1,2 +1,2 @@
 E
-Fix Xcode 26 RSS type-check timeout; native glass action styles and compact controls; verify simulator and device binary.
+Native reading settings, accessibility and grouped directory controls; retain live preview and device SDK gate.

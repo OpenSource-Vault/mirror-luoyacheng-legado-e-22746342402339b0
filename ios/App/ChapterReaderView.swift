@@ -164,7 +164,7 @@ import LocalBookCore
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
         .overlay{
             if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,onClose:{interfaceSheet=false}).transition(.opacity)}
-        }.animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:interfaceSheet)
+        }.animation(reduceMotion ? nil:.smooth(duration:0.3),value:interfaceSheet)
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
         if inlineSelection{
@@ -223,11 +223,11 @@ import LocalBookCore
         view
         .toolbar{
             if source != nil{
-                ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right").font(.system(size:15,weight:.medium))}.disabled(work != nil || onSwitched==nil)}
-                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;authorizeReading(allowScript:true,allowPOST:allowPOST)}label:{Image(systemName:"arrow.clockwise").font(.system(size:15,weight:.medium))}.disabled(work != nil)}
-                ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line").font(.system(size:15,weight:.medium))}.disabled(work != nil || !book.isTextBook)}
+                ToolbarItem(placement:.topBarTrailing){Button{prepareSwitch()}label:{Image(systemName:"arrow.left.arrow.right")}.disabled(work != nil || onSwitched==nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{refresh=true;authorizeReading(allowScript:true,allowPOST:allowPOST)}label:{Image(systemName:"arrow.clockwise")}.disabled(work != nil)}
+                ToolbarItem(placement:.topBarTrailing){Button{cacheSheet=true}label:{Image(systemName:"arrow.down.to.line")}.disabled(work != nil || !book.isTextBook)}
             }
-            if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark").font(.system(size:15,weight:.medium))}.disabled(onRechapter==nil || work != nil)}}
+            if book.isLocalText{ToolbarItem(placement:.topBarTrailing){Button{prepareRechapter()}label:{Image(systemName:"text.badge.checkmark")}.disabled(onRechapter==nil || work != nil)}}
             ToolbarItem(placement:.topBarTrailing){Menu{
             if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil);Button("设置编码"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
             Button("添加书签",systemImage:"bookmark"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
@@ -244,7 +244,7 @@ import LocalBookCore
             ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage].contains($0)},id:\.self){item in
                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
             }
-        }label:{Image(systemName:"ellipsis.circle").font(.system(size:15,weight:.medium))}}}
+        }label:{Image(systemName:"ellipsis.circle")}}}
     }
     private func navigationSheets<V:View>(_ view:V)->some View{
         view
@@ -333,9 +333,9 @@ import LocalBookCore
     }
     private func directorySheet<V:View>(_ view:V)->some View{
         view
-        .sheet(isPresented:$directory){NavigationStack{VStack(spacing:0){
-            Picker("目录",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented).padding(8)
+        .sheet(isPresented:$directory){NavigationStack{
             List{
+            Section{Picker("目录或书签",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented)}
             if directoryTab==1{Section("书签"){ForEach((currentBook?.readingBookmarks ?? []).filter{directoryQuery.isEmpty || $0.position.chapterTitle.localizedCaseInsensitiveContains(directoryQuery) || $0.note.localizedCaseInsensitiveContains(directoryQuery)}){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
                     .swipeActions{
@@ -346,7 +346,7 @@ import LocalBookCore
                 Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url)}.disabled(work != nil)}}
             }
             }.listStyle(.insetGrouped).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
-        }.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
+            .navigationTitle(directoryTab==1 ? "书签":"目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.disabled(directoryTab==1).accessibilityLabel("反转目录顺序")};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
                 Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}

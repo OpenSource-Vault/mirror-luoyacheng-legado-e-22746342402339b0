@@ -58,13 +58,13 @@ struct AppearanceSettingsView:View{
                         ReaderAlternateIconSettingsView()
                     }label:{
                         HStack{ReaderSettingsLabel(title:"切换图标",subtitle:"切换软件显示在桌面的图标");Image(appliedIcon.isEmpty ? "ReaderDefaultIconPreview":appliedIcon+"Preview").resizable().scaledToFit().frame(width:50,height:50).clipShape(RoundedRectangle(cornerRadius:6))}
-                    }.buttonStyle(.plain)
-                    Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
-                    Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
+                    }
+                    Button{startupInfo=true}label:{ReaderSettingsActionLabel(symbol:"rectangle.inset.filled",title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
+                    Button{statusInfo=true}label:{ReaderSettingsActionLabel(symbol:"iphone",title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
                     Label("系统原生导航与液态玻璃",systemImage:"sparkles").foregroundStyle(.secondary)
-                    Button{fontEditor=true}label:{ReaderSettingsLabel(title:"字体大小",subtitle:"当前字体大小：\(fontScale.formatted(.number.precision(.fractionLength(1...2))))")}.buttonStyle(.plain)
-                    Button{coverEditor=true}label:{ReaderSettingsLabel(title:"封面设置",subtitle:"通用封面规则及默认封面样式")}.buttonStyle(.plain)
-                    Button{themeList=true}label:{ReaderSettingsLabel(title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
+                    Button{fontEditor=true}label:{ReaderSettingsActionLabel(symbol:"textformat.size",title:"字体大小",subtitle:"当前字体大小：\(fontScale.formatted(.number.precision(.fractionLength(1...2))))")}.buttonStyle(.plain)
+                    Button{coverEditor=true}label:{ReaderSettingsActionLabel(symbol:"photo",title:"封面设置",subtitle:"通用封面规则及默认封面样式")}.buttonStyle(.plain)
+                    Button{themeList=true}label:{ReaderSettingsActionLabel(symbol:"paintpalette",title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
                 }
                 settingsBlock{
                     DisclosureGroup("白天主题",isExpanded:$dayExpanded){
@@ -92,7 +92,7 @@ struct AppearanceSettingsView:View{
                     blurRow($nightBlur)
                     Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data();dayPath="";dayBlur=0;dayTransparent=false}
                     Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data();nightPath="";nightBlur=0;nightTransparent=false}
-                    Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
+                    Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsActionLabel(symbol:"book.pages",title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
                 }
                 settingsBlock("iOS 平台"){
                     ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
@@ -105,8 +105,8 @@ struct AppearanceSettingsView:View{
             Button("白天"){appearance = .light}
             Button("夜间"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
-        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(190)])}
-        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.medium])}
+        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}.buttonStyle(.borderedProminent)}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(210),.medium])}
+        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}.buttonStyle(.borderedProminent)}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.medium,.large])}
         .alert("启动界面样式",isPresented:$startupInfo){Button("确定"){}}message:{Text("iOS 系统启动屏由应用构建时配置，无法像 Android 一样在运行时更换。")}
         .alert("沉浸式状态栏",isPresented:$statusInfo){Button("确定"){}}message:{Text("iOS 状态栏由系统管理，文字与背景随主题适配，不提供独立透明开关。")}
         .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme)}

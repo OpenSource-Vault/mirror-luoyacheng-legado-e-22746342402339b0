@@ -38,6 +38,7 @@ struct ReaderLiveLayoutPanel:View{
     @Binding var conversion:ChineseConversion
     let onClose:()->Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var section=0
     @State private var translucent=false
     @State private var adjusting=false
@@ -59,14 +60,16 @@ struct ReaderLiveLayoutPanel:View{
                         Text(names[section]).font(.headline)
                         Spacer()
                         Button{translucent.toggle()}label:{Image(systemName:translucent ? "eye.fill":"eye")}
+                            .disabled(reduceTransparency)
                             .accessibilityLabel(translucent ? "恢复面板背景":"透视正文")
+                            .accessibilityAddTraits(translucent ? .isSelected:[])
                         Button("完成",action:onClose)
-                    }.font(.subheadline).padding(12)
+                    }.font(.subheadline).buttonStyle(.borderless).padding(12)
                     Divider()
-                    ScrollView{VStack(alignment:.leading,spacing:12){panelContent}.padding(14)}
+                    ScrollView{VStack(alignment:.leading,spacing:10){panelContent}.padding(14)}
                         .frame(maxHeight:min(geo.size.height*0.46,400))
                 }
-                .readerGlass(radius:22,preview:translucent || adjusting)
+                .readerGlass(radius:28,preview:!reduceTransparency && (translucent || adjusting))
                 .animation(reduceMotion ? nil:.smooth(duration:0.28),value:translucent || adjusting)
                 .padding(8)
                 .accessibilityAction(.escape){onClose()}
@@ -80,6 +83,7 @@ struct ReaderLiveLayoutPanel:View{
             }
         }
         .onDisappear{fadeTask?.cancel()}
+        .onChange(of:reduceTransparency){_,enabled in if enabled{translucent=false;adjusting=false;fadeTask?.cancel()}}
         .sheet(isPresented:$library){OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout)}
         .sheet(isPresented:$images){
             NavigationStack{ScrollView{LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:4)){
@@ -124,9 +128,9 @@ struct ReaderLiveLayoutPanel:View{
                     Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
                         VStack(spacing:4){Text(String(index+1)).font(.caption.weight(.medium));Text(themeName(theme)).font(.caption2)}
                             .frame(maxWidth:.infinity,minHeight:44)
-                            .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
-                            .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.theme==theme ? Color.primary:Color.clear,lineWidth:1.5)}
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
+                        .tint(preferences.theme==theme ? Color.accentColor:Color.secondary)
+                        .accessibilityAddTraits(preferences.theme==theme ? .isSelected:[])
                 }
             }
             if preferences.backgroundAsset != nil{ReaderNumberRow(title:"背景透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05);Button("移除背景图片"){preferences.backgroundAsset=nil}}
@@ -136,9 +140,10 @@ struct ReaderLiveLayoutPanel:View{
                 ForEach(OriginalPageAnimation.allCases,id:\.self){mode in
                     Button{preferences.layout.animation=mode}label:{
                         VStack(spacing:5){Image(systemName:mode == .scroll ? "arrow.up.arrow.down":mode == .none ? "doc.text":"book.pages").font(.title2);Text(mode.title).font(.caption)}
-                            .frame(maxWidth:.infinity,minHeight:58).background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
-                            .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.layout.animation==mode ? Color.primary:Color.clear,lineWidth:1.5)}
-                    }.buttonStyle(.plain)
+                            .frame(maxWidth:.infinity,minHeight:48)
+                    }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
+                        .tint(preferences.layout.animation==mode ? Color.accentColor:Color.secondary)
+                        .accessibilityAddTraits(preferences.layout.animation==mode ? .isSelected:[])
                 }
             }
             Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))

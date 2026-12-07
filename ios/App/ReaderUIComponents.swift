@@ -153,6 +153,21 @@ struct ReaderSettingsLabel:View{
     }
 }
 
+/// A sheet-opening settings row shares the system list rhythm with NavigationLink.
+struct ReaderSettingsActionLabel:View{
+    let symbol:String
+    let title:String
+    var subtitle:String=""
+    @Environment(\.readerChrome) private var chrome
+    var body:some View{
+        HStack(spacing:16){
+            Image(systemName:symbol).font(.title3).foregroundStyle(chrome.accent).frame(width:24)
+            ReaderSettingsLabel(title:title,subtitle:subtitle)
+            Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }.contentShape(Rectangle())
+    }
+}
+
 /// Shared navigation/control surface. Never blur the reading text itself.
 private struct ReaderGlassSurface:ViewModifier{
     let radius:CGFloat

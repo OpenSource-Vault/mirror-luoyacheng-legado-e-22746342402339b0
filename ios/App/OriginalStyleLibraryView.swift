@@ -20,7 +20,7 @@ struct OriginalStyleLibraryView:View{
             List{
                 Section("默认样式"){
                     ForEach(OriginalReaderStyle.defaults){style in
-                        Button{preferences=style.applying(to:preferences,shareLayout:shareLayout);dismiss()}label:{HStack{Text(style.name);Spacer();RoundedRectangle(cornerRadius:4).fill(Color(cgColor:ReadingPreferences.rgb(style.background)!)).frame(width:68,height:40).overlay{Text("阅读").foregroundStyle(Color(cgColor:ReadingPreferences.rgb(style.foreground)!))};if preferences.originalStyleName==style.name{Image(systemName:"checkmark")}}}.buttonStyle(.plain)
+                        Button{preferences=style.applying(to:preferences,shareLayout:shareLayout);dismiss()}label:{HStack{Text(style.name);Spacer();RoundedRectangle(cornerRadius:10).fill(Color(cgColor:ReadingPreferences.rgb(style.background)!)).frame(width:68,height:40).overlay{Text("阅读").foregroundStyle(Color(cgColor:ReadingPreferences.rgb(style.foreground)!))};if preferences.originalStyleName==style.name{Image(systemName:"checkmark")}}}.buttonStyle(.plain)
                     }
                 }
                 Section("自定义样式"){
@@ -31,7 +31,7 @@ struct OriginalStyleLibraryView:View{
                     Button("保存当前样式"){name=preferences.originalStyleName ?? "";saving=true}
                 }
                 if !message.isEmpty{Text(message).font(.caption)}
-            }.navigationTitle("文字背景样式").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle("文字背景样式").readerThemedNavigation()
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}};ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("导入"){importing=true}
                 Button("导出"){do{exportFile=SourceJSONFile(data:try OriginalStyleExchange.encode(styles));exporting=true}catch{message=error.localizedDescription}}.disabled(styles.isEmpty)
