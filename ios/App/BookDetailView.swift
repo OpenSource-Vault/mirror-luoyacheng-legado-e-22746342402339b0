@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
     var switchFrom:LibraryRecord?=nil
-    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument,SearchPermission)->Void)?=nil
     var initialPermission:SearchPermission?=nil
     var onInitialFailure:(()->Void)?=nil
     @State private var showDetailLog=false
@@ -224,11 +224,11 @@ import UniformTypeIdentifiers
                 let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
                 status="正在验证目标章节正文"
                 let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:permission,knownChapters:detail.chapters)
-                _=try await ChapterLoader(transport:transport).load(plan,refresh:true)
+                _=try await ChapterLoader(transport:transport,cache:detailCache).load(plan,refresh:true)
                 try Task.checkCancellation()
                 guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source)
-                saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source)
+                saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source,permission)
             }catch is CancellationError{status="换源已取消，原书保留"}catch{status="换源失败：目标正文、目录、授权或书架记录校验未通过；原书保留。"}
         }
     }

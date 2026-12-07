@@ -92,6 +92,19 @@ final class DetailExploreTests:XCTestCase {
         let plan=try SearchPlan(source:source,keyword:"book",permission:permission(source))
         return try XCTUnwrap(plan.parse(response(plan.request.url,#"{"books":[{"name":"旧书名","url":"/book"}]}"#)).first)
     }
+    func testOptionalCoverRuleDoesNotBreakSearchOrDetail()async throws{
+        let src=try source(["ruleSearch":["bookList":"$.books[*]","name":"$.name","bookUrl":"$.url","coverUrl":"@js:throw new Error('bad cover')"],"ruleBookInfo":["name":"$.name","tocUrl":"$.toc","coverUrl":"@js:throw new Error('bad cover')"]])
+        let grant=try permission(src)
+        let search=try SearchPlan(source:src,keyword:"书",permission:grant)
+        let fixture=response(search.request.url,#"{"books":[{"name":"书","url":"/book"}]}"#)
+        let hits=try await search.parseOnline(fixture)
+        let hit=try XCTUnwrap(hits.first)
+        XCTAssertNil(hit.coverURL)
+        let plan=try BookDetailPlan(source:src,hit:hit,permission:grant)
+        let book=try await plan.parseInfoOnline(response(plan.request.url,#"{"name":"书","toc":"/toc"}"#))
+        XCTAssertEqual(book.title,"书")
+        XCTAssertNil(book.fields["coverUrl"])
+    }
     func testCoverMetadataDoesNotGrantCrossOriginPageAccess()async throws{
         let src=try source(["ruleSearch":["bookList":"$.books[*]","name":"$.name","bookUrl":"$.url","coverUrl":"$.cover"]])
         let grant=try permission(src)

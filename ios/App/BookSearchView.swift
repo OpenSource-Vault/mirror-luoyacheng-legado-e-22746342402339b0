@@ -13,7 +13,7 @@ import SigmaCore
     let transport:AnonymousSearchTransport
     var switchFrom:LibraryRecord?=nil
     var initialSourceID:String?=nil
-    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument,SearchPermission)->Void)?=nil
     @State private var initialized=false
     @State private var mediaType:BookSourceType = .text
     @State private var sort:SearchResultSort = .relevance

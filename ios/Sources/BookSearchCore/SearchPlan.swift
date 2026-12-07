@@ -155,8 +155,8 @@ public struct SearchPlan:Sendable {
         var rules:[String:String]=[:]
         for key in ["bookList","name","bookUrl","author","coverUrl","intro","kind","lastChapter","wordCount"] {
             if let raw=fields[key]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!raw.isEmpty {
-                try OnlineRuleSession.validate(raw,list:key=="bookList",permission:permission)
-                rules[key]=raw
+                do{try OnlineRuleSession.validate(raw,list:key=="bookList",permission:permission);rules[key]=raw}
+                catch{if key != "coverUrl"{throw error}}
             }
         }
         guard var list=rules["bookList"],rules["name"] != nil,rules["bookUrl"] != nil else { throw SearchFailure.unsupported }
@@ -184,10 +184,10 @@ public struct SearchPlan:Sendable {
                 return String(value.prefix(limit))
             }
             func address(_ name:String)throws->URL? {
-                guard let rule=rules[name],
-                      let value=try engine.readStrings(rule,in:item,baseURL:response.url,resolveURLs:true).first,
-                      value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else { return nil }
-                return url
+                do{
+                    guard let rule=rules[name],let value=try engine.readStrings(rule,in:item,baseURL:response.url,resolveURLs:true).first,value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else{return nil}
+                    return url
+                }catch is CancellationError{throw CancellationError()}catch{try Task.checkCancellation();return nil}
             }
             let name=try field("name",limit:512)
             guard !name.isEmpty,let rule=rules["bookUrl"],
@@ -220,10 +220,10 @@ public struct SearchPlan:Sendable {
                 return String(value.prefix(limit))
             }
             func address(_ name:String)async throws->URL? {
-                guard let rule=rules[name],
-                      let value=try await engine.strings(rule,in:item,baseURL:response.url,resolveURLs:true,key:keyword,page:page).first,
-                      value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else { return nil }
-                return url
+                do{
+                    guard let rule=rules[name],let value=try await engine.strings(rule,in:item,baseURL:response.url,resolveURLs:true,key:keyword,page:page).first,value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else{return nil}
+                    return url
+                }catch is CancellationError{throw CancellationError()}catch{try Task.checkCancellation();guard permission.allows(SourceRequest(url:response.url)) else{throw SearchFailure.permission};return nil}
             }
             let name=try await field("name",limit:512)
             guard !name.isEmpty,let rule=rules["bookUrl"],

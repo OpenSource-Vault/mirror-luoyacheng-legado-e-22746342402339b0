@@ -72,7 +72,8 @@ public struct BookDetailPlan:Sendable {
             var result:[String:String]=[:]
             for key in allowed {
                 if let value=fields[key]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!value.isEmpty {
-                    try OnlineRuleSession.validate(value,list:key=="chapterList" || key=="init",permission:permission);result[key]=value
+                    do{try OnlineRuleSession.validate(value,list:key=="chapterList" || key=="init",permission:permission);result[key]=value}
+                    catch{if key != "coverUrl"{throw error}}
                 }
             }
             return result
@@ -108,9 +109,10 @@ public struct BookDetailPlan:Sendable {
         }
         func url(_ key:String,_ fallback:URL?)throws->URL? {
             guard let rule=info[key] else{return fallback}
-            guard let value=try engine.readStrings(rule,in:input,baseURL:response.url,resolveURLs:true).first else {return fallback}
-            guard value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else {return fallback}
-            return url
+            do{
+                guard let value=try engine.readStrings(rule,in:input,baseURL:response.url,resolveURLs:true).first,value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else{return fallback}
+                return url
+            }catch is CancellationError{throw CancellationError()}catch{try Task.checkCancellation();return fallback}
         }
         let tocAddress:RuleRequestAddress
         if let rule=info["tocUrl"],let raw=try engine.readStrings(rule,in:input,baseURL:response.url).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){
@@ -151,9 +153,10 @@ public struct BookDetailPlan:Sendable {
         }
         func url(_ key:String,_ fallback:URL?)async throws->URL? {
             guard let rule=info[key] else{return fallback}
-            guard let value=try await engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true,book:bookContext).first else {return fallback}
-            guard value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else {return fallback}
-            return url
+            do{
+                guard let value=try await engine.strings(rule,in:input,baseURL:response.url,resolveURLs:true,book:bookContext).first,value.utf8.count<=8192,let url=URL(string:value),HTTPSOrigin(url) != nil else{return fallback}
+                return url
+            }catch is CancellationError{throw CancellationError()}catch{try Task.checkCancellation();guard permission.allows(SourceRequest(url:response.url)) else{throw SearchFailure.permission};return fallback}
         }
         let tocAddress:RuleRequestAddress
         if let rule=info["tocUrl"],let raw=try await engine.strings(rule,in:input,baseURL:response.url,book:bookContext).first(where:{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}){

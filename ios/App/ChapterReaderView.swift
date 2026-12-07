@@ -23,7 +23,7 @@ import LocalBookCore
     let repository:SourceRepository
     var resume:Bool=false
     var initialPermission:SearchPermission?=nil
-    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
+    var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument,SearchPermission)->Void)?=nil
     var onRechapter:((LibraryRecord,[ChapterRecord])->Void)?=nil
     @State private var rechapterSheet=false
     @State private var switchSheet=false
@@ -252,7 +252,7 @@ import LocalBookCore
         view
         .sheet(isPresented:Binding(get:{dictionarySelection != nil},set:{if !$0{dictionarySelection=nil}})){if let dictionarySelection{OriginalReaderSelectionView(text:dictionarySelection)}}
         .sheet(isPresented:$rechapterSheet){if let currentBook{OriginalTXTRechapterView(book:currentBook,repository:repository){new,items in rechapterSheet=false;onRechapter?(new,items)}}}
-        .sheet(isPresented:$switchSheet){if let currentBook{NavigationStack{BookSearchView(records:switchSources,repository:repository,transport:transport,switchFrom:currentBook,onSwitched:{new,items,nextSource in switchSheet=false;onSwitched?(new,items,nextSource)})}}}
+        .sheet(isPresented:$switchSheet){if let currentBook{NavigationStack{BookSearchView(records:switchSources,repository:repository,transport:transport,switchFrom:currentBook,onSwitched:{new,items,nextSource,permission in switchSheet=false;onSwitched?(new,items,nextSource,permission)})}}}
         .sheet(isPresented:$editingContent){if let content{OriginalChapterEditView(title:currentBook?.chapterEdits[chapter?.url ?? ""]?.title ?? originalContent?.title ?? content.title,text:currentBook?.chapterEdits[chapter?.url ?? ""]?.text ?? originalContent?.text ?? content.text,hasEdit:currentBook?.chapterEdits[chapter?.url ?? ""] != nil){edit in saveChapterEdit(edit)}}}
 
     }
@@ -386,7 +386,7 @@ import LocalBookCore
             if !book.isLocalBook,let source,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url){
                 do{
                     guard try await repository.load().contains(source) else{throw SearchFailure.permission}
-                    if let permission=initialPermission,permission.sourceID==source.id{
+                    if let permission=initialPermission{
                         guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                         readerLease=permission.authorization
                         allowPOST=permission.allowPOST;allowLogin=permission.allowLogin
@@ -558,7 +558,7 @@ import LocalBookCore
                 }else if source != nil{
                     // A cache miss or unsupported cached-plan construction must not
                     // prevent the independently authorized online read.
-                    if let cachedPlan=try? plan(allowScript:true){
+                    if !allowLogin,!allowScriptNetwork,!persistVariables,let cachedPlan=try? plan(allowScript:true){
                         cached=try await ChapterLoader(transport:transport,cache:cache).cached(cachedPlan)
                     }else{cached=nil}
                 }else{cached=nil}
@@ -570,10 +570,11 @@ import LocalBookCore
                         grantedNetwork=false;grantedPOST=false;readerLease=nil;message="书源访问已失效，点击重试";applyCleanup();return
                     }
                     let loaded=try await ChapterLoader(transport:transport,cache:cache).load(plan(allowScript:grantedScript,allowLogin:allowLogin,online:true))
-                    try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();return
+                    try Task.checkCancellation();originalAvailable=true;originalContent=loaded;message="";applyCleanup();preloadNext();return
                 }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"正文尚未加载，可重试或换源"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
+                if cached != nil{preloadNext()}
             }catch is CancellationError{message="已取消，可重试"}
             catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+error.localizedDescription+"。可重试或换源。"}
         }
@@ -588,19 +589,19 @@ import LocalBookCore
                 try Task.checkCancellation()
                 originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
-                if !allowScript && !allowLogin && !allowScriptNetwork && !persistVariables{preloadNext()}
+                preloadNext()
             }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+error.localizedDescription+"。可重试或换源。"}
         }
     }
     private func preloadNext(){
         preloadTask?.cancel()
-        guard preferences.controls.shouldPreload,let source,let lease=readerLease,lease.sourceKey==source.id,lease.isActive(capability:.page),chapters.indices.contains(position+1),
+        guard preferences.controls.shouldPreload,grantedNetwork,!allowLogin,!allowScriptNetwork,!persistVariables,let source,let lease=readerLease,lease.sourceKey==source.id,lease.isActive(capability:.page),chapters.indices.contains(position+1),
               let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return}
         let next=chapters[position+1]
         guard next.fields["isVolume"] != .bool(true),next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true) else{return}
         preloadTask=Task{
             do{
-                guard try await repository.offlineChapter(bookID:book.id,url:next.url)==nil else{return}
+                guard try await repository.load().contains(source),try await repository.offlineChapter(bookID:book.id,url:next.url)==nil else{return}
                 let plan=try ChapterContentPlan(source:source,book:book,chapter:next,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease),knownChapters:chapters)
                 _=try await ChapterLoader(transport:transport,cache:cache).load(plan)
             }catch{}
@@ -712,7 +713,7 @@ import LocalBookCore
     }
     private func prepareSwitch(){
         guard work==nil,onSwitched != nil else{return}
-        autoReading=false;inlineSelection=false
+        autoReading=false;inlineSelection=false;preloadTask?.cancel()
         Task{@MainActor in
             if let saveTask{_ = await saveTask.value}
             do{currentBook=try await repository.libraryBook(id:book.id);switchSources=try await repository.load();switchSheet=currentBook != nil}
