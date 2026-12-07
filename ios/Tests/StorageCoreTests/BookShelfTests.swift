@@ -4,6 +4,23 @@ import SigmaCore
 import StorageCore
 
 final class BookShelfTests:XCTestCase {
+    func testFullBookDownloadSelectionOverThousand()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string("https://example.test"),"name":.string("长篇")])
+        let chapters=(0..<1201).map{index in
+            ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("https://example.test/chapter/\(index)"),"index":.integer(Int64(index))])
+        }
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job=OfflineJob(bookID:book.id,origin:"https://example.test",urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        XCTAssertEqual(try store.offlineJob(bookID:book.id),job)
+        try store.saveOffline(OfflineChapter(title:"末章",text:"正文"),chapter:chapters[1200],job:job)
+        XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set([chapters[1200].url]))
+        XCTAssertThrowsError(try store.setOfflineJob(OfflineJob(bookID:book.id,origin:job.origin,urls:job.urls+["https://example.test/missing"])))
+    }
+
     func testOriginalSixShelfSortsAndStableTies(){
         func book(_ id:String,_ name:String,_ author:String,_ read:Int64,_ update:Int64,_ order:Int64)->LibraryRecord{
             LibraryRecord(fields:["bookUrl":.string(id),"name":.string(name),"author":.string(author),

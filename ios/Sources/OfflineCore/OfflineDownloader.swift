@@ -20,16 +20,17 @@ public actor OfflineDownloader{
     public init(repository:SourceRepository,transport:any BookPageTransport,cache:ChapterCache){
         self.repository=repository;loader=ChapterLoader(transport:transport,cache:cache);batchLoader=BatchChapterLoader(transport:transport)
     }
-    public func run(job:OfflineJob,book:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,allowBatchScript:Bool=false,allowScript:Bool=false,allowPOST:Bool=false,authorization:SourceAuthorizationLease?=nil,
+    public func run(job:OfflineJob,book:LibraryRecord,chapters:[ChapterRecord],source:SourceDocument,allowBatchScript:Bool=false,allowScript:Bool=false,allowPOST:Bool=false,allowScriptNetwork:Bool=false,authorization:SourceAuthorizationLease?=nil,
                     onProgress:@escaping @Sendable(OfflineProgress)async->Void)async throws{
         guard book.id==job.bookID,book.origin==job.origin,source.url==job.origin,
               !book.isLocalBook,source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
               active.insert(job.bookID).inserted else{throw SearchFailure.permission}
         defer{active.remove(job.bookID)}
         guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
-        let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,authorization:authorization)
-        guard permission.allows(SourceRequest(url:base)),!allowBatchScript || (authorization?.isActive(capability:.script) ?? true) else{throw SearchFailure.permission}
-        let selected=chapters.filter{job.urls.contains($0.url)}
+        let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowScriptNetwork:allowScriptNetwork,authorization:authorization)
+        guard permission.allows(SourceRequest(url:base)),!(allowBatchScript || allowScriptNetwork) || (authorization?.isActive(capability:.script) ?? true) else{throw SearchFailure.permission}
+        let selectedURLs=Set(job.urls)
+        let selected=chapters.filter{selectedURLs.contains($0.url)}
         guard selected.count==job.urls.count else{throw ReadingStateError.conflict}
         var stored=try await repository.offlineURLs(bookID:job.bookID)
         var done=job.urls.filter{stored.contains($0)}.count,failed=0

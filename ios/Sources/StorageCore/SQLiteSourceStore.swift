@@ -629,7 +629,7 @@ extension SQLiteSourceStore {
         try withDatabase{db in try statement(db,"SELECT payload FROM offline_jobs ORDER BY book_id"){stmt in try readRecords(db,stmt,as:OfflineJob.self)}}
     }
     public func setOfflineJob(_ job:OfflineJob)throws{
-        guard !job.urls.isEmpty,job.urls.count<=1000,Set(job.urls).count==job.urls.count,job.urls.allSatisfy({validKey($0) && $0.utf8.count<=8192}) else{throw StorageError("Invalid download selection")}
+        guard !job.urls.isEmpty,job.urls.count<=OfflineJob.maximumChapters,Set(job.urls).count==job.urls.count,job.urls.allSatisfy({validKey($0) && $0.utf8.count<=8192}) else{throw StorageError("Invalid download selection")}
         try withDatabase{db in try transaction(db){
             let book=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
                 try bindText(db,stmt,1,job.bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first

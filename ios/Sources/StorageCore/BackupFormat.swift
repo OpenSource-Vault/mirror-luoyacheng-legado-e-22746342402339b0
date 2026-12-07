@@ -132,7 +132,7 @@ public enum BackupFormat{
                     assets[row.key,default:[]].insert(row.subkey);assetSize[row.key,default:0]+=data.count
                 case .offline_jobs:
                     let job=try decoder.decode(OfflineJob.self,from:row.payload)
-                    guard let book=books[row.key],!book.isLocalBook,book.isTextBook,job.bookID==row.key,job.origin==book.origin,!job.urls.isEmpty,job.urls.count<=1000,Set(job.urls).count==job.urls.count,job.urls.allSatisfy({url in
+                    guard let book=books[row.key],!book.isLocalBook,book.isTextBook,job.bookID==row.key,job.origin==book.origin,!job.urls.isEmpty,job.urls.count<=OfflineJob.maximumChapters,Set(job.urls).count==job.urls.count,job.urls.allSatisfy({url in
                         guard let chapter=chapters[row.key]?[url] else{return false}
                         return chapter.fields["isVip"] != .bool(true) && chapter.fields["isPay"] != .bool(true)
                     }) else{throw BackupError.invalid}

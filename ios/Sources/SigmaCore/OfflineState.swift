@@ -2,6 +2,7 @@
 import Foundation
 
 public struct OfflineJob:Codable,Equatable,Sendable{
+    public static let maximumChapters=5000
     public let id:UUID
     public let bookID:String
     public let origin:String

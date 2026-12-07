@@ -64,7 +64,9 @@ import OfflineCore
     }
     private func run(){
         guard work==nil,let source else{return}
-        let replace=newTask,first=wholeBook ? 1:start,last=wholeBook ? chapters.count:end,allowBatch=false,script=true,post=true
+        let replace=newTask,first=wholeBook ? 1:start,last=wholeBook ? chapters.count:end
+        let allowBatch=BatchChapterLoader.size(for:source) != nil
+        let script=true,post = !allowBatch,network=true
         if replace {guard first>=1,last>=first,last<=chapters.count else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}
@@ -84,10 +86,10 @@ import OfflineCore
                     self.job=current
                 }
                 guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:allowBatch,purpose:.detail)
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,purpose:.detail)
                 let runner=OfflineDownloader(repository:repository,transport:transport,cache:cache)
-                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch,allowScript:script,allowPOST:post,authorization:lease){progress in
-                    await MainActor.run{message=progress.failed>0 ? "本次遇到失败，已停止；可重试":"已完成 \(progress.completed)/\(progress.total)"}
+                try await runner.run(job:current,book:book,chapters:chapters,source:source,allowBatchScript:allowBatch,allowScript:script,allowPOST:post,allowScriptNetwork:network,authorization:lease){progress in
+                    await MainActor.run{message=progress.failed>0 ? "下载中断，已下载章节保留，可继续下载":(progress.completed==progress.total ? "下载完成":"正在下载 \(progress.completed)/\(progress.total)")}
                     await reload()
                 }
                 await reload()
