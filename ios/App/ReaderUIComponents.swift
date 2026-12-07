@@ -72,6 +72,7 @@ struct OriginalTOCLabel:View{
     let chapter:ChapterRecord
     var offline=false
     var selected=false
+    var read=false
     var body:some View{
         HStack(spacing:8){
             if chapter.fields["isVip"] == .bool(true) && chapter.fields["isPay"] != .bool(true){
@@ -87,8 +88,8 @@ struct OriginalTOCLabel:View{
                 }
             }
             Spacer(minLength:0)
-            if selected{Image(systemName:"checkmark").foregroundStyle(Color.accentColor)}
-        }.accessibilityElement(children:.combine)
+            if selected{Image(systemName:"checkmark").foregroundStyle(.primary)}
+        }.foregroundStyle(read ? Color.secondary:Color.primary).accessibilityElement(children:.combine)
     }
 }
 
@@ -570,7 +571,7 @@ private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var root=false
     func body(content:Content)->some View{
-        content.navigationBarTitleDisplayMode(.inline).toolbar(root ? .visible:.hidden,for:.tabBar)
+        content.navigationBarTitleDisplayMode(.inline).toolbar(root ? .automatic:.hidden,for:.tabBar)
     }
 }
 extension View{

@@ -24,7 +24,7 @@ assert "UIDesignRequiresCompatibility" not in (root / "project.yml").read_text()
 for name in ("ReaderApp.swift", "ExploreView.swift", "OriginalRSSHomeView.swift"):
     assert "readerThemedNavigation(root:true)" in sources[name], name
 assert "readerThemedNavigation(root:!selecting)" in sources["BookDetailView.swift"]
-assert ".toolbar(root ? .visible:.hidden,for:.tabBar)" in sources["ReaderUIComponents.swift"]
+assert ".toolbar(root ? .automatic:.hidden,for:.tabBar)" in sources["ReaderUIComponents.swift"]
 for name in ("OriginalDictionaryView.swift","OriginalTXTTOCRuleView.swift","CleanupSettingsView.swift"):
     assert ".readerBatchBar()" in sources[name], name
 assert "ReaderCacheExportView" in sources["BookDetailView.swift"]

@@ -30,7 +30,7 @@ import SigmaCore
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
     @State private var selected=Set<String>()
-    @State private var allowPOST=false
+    @State private var allowPOST=true
     @State private var allowScript=true
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
@@ -156,7 +156,6 @@ import SigmaCore
             if let old=switchFrom{query=old.title;if canStart{start()}}
         }
         .sheet(isPresented:$scopeSheet){scopePicker}
-        .sheet(isPresented:$advancedSheet){advancedSettings}
         .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
             let ids=Set(current.map(\.id));selected.formIntersection(ids)
@@ -181,8 +180,12 @@ import SigmaCore
         Menu("排序",systemImage:"arrow.up.arrow.down"){
             Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
         }
-        Button("高级设置",systemImage:"gearshape"){advancedSheet=true}
-        Button("日志",systemImage:"list.bullet.rectangle"){showLog=true}
+        if switchFrom==nil && initialSourceID==nil{
+            Menu("书籍类型"){
+                Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}
+            }
+        }
+        if !failedEligibleIDs.isEmpty{Button("重试失败书源"){selected=failedEligibleIDs;query=executedQuery;start()}.disabled(work != nil)}
     }
     private var availableGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var filteredSources:[SourceDocument]{eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}}

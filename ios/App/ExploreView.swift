@@ -54,7 +54,6 @@ import WebLoginCore
                         if (try? LoginPolicy(source:source)) != nil{Button("登录"){loggingIn=source}}
                         Button("搜索"){searching=source}
                         Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";prepare()}
-                        if ExploreCategory.usesScript(source){Button("允许此分类脚本同源联网并重试"){selectedID=source.id;prepare(network:true)}}
                         Button("删除",role:.destructive){deleting=source}
                     }
                     if selectedID==source.id{
@@ -63,14 +62,14 @@ import WebLoginCore
                             else if !message.isEmpty{Button("重试"){prepare()}.padding(8)}
                         }
                         if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
-                        OriginalExploreFlow(spacing:6){
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:10)],spacing:10){
                             ForEach(categories){item in
                                 NavigationLink{
                                     CategoryBooksView(source:source,category:item,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
                                         .navigationTitle(item.title).readerThemedNavigation()
                                 }label:{
                                     Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
-                                        .padding(.horizontal,12).padding(.vertical,7)
+                                        .frame(maxWidth:.infinity,minHeight:40).padding(.horizontal,6)
                                         .background(Color(uiColor:.tertiarySystemFill),in:Capsule())
                                 }.buttonStyle(.plain)
                             }
@@ -106,7 +105,7 @@ import WebLoginCore
     private func cancelCategories(){
         categoryRequestID=UUID();work?.cancel();work=nil;message="分类加载已取消，可重试"
     }
-    private func prepare(network:Bool=false){
+    private func prepare(network:Bool=true){
         guard let source=selected else{return}
         work?.cancel()
         let requestID=UUID();categoryRequestID=requestID
@@ -144,9 +143,9 @@ import WebLoginCore
     @State private var activePermission:SearchPermission?
     @State private var page=1
     @State private var work:Task<Void,Never>?
-    @State private var allowPOST=false
+    @State private var allowPOST=true
     @State private var allowLogin=false
-    @State private var allowScriptNetwork=false
+    @State private var allowScriptNetwork=true
     @State private var allowFieldScripts=true
     @State private var persistVariables=false
     @State private var message=""
@@ -177,7 +176,6 @@ import WebLoginCore
             }
             ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("刷新"){page=1;reachedEnd=false;pageFailed=false;load()}.disabled(work != nil)
-                Button("访问设置"){settingsExpanded.toggle()}
             }label:{ReaderHeaderIcon(name:"ellipsis")}}
         }
         .readerThemedNavigation()
@@ -218,14 +216,6 @@ import WebLoginCore
                 Spacer()
                 if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
             }.buttonStyle(.borderless)
-            DisclosureGroup("访问授权与高级设置",isExpanded:$advancedExpanded){
-                Toggle("允许 POST 请求",isOn:$allowPOST)
-                Toggle("允许执行 JS 字段",isOn:$allowFieldScripts)
-                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(!(allowScript || allowFieldScripts || MainSourceEngine.isMain(source)))
-                Toggle("保存书源脚本变量",isOn:$persistVariables)
-                if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin)}
-                Text("脚本网络默认关闭，不使用登录 Cookie。").font(.caption)
-            }.disabled(work != nil)
         }
     }
     private func scheduleNextPage(){

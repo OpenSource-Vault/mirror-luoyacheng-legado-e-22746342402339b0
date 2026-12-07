@@ -132,10 +132,12 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         return ReaderChrome(background:bg,header:header,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:true)
     }
     private var navigation:some View{
-        TabView(selection:$section){
-            ForEach(availableSections){item in
-                NavigationStack{destination(item)}
-                    .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
+        NavigationStack{
+            TabView(selection:$section){
+                ForEach(availableSections){item in
+                    destination(item)
+                        .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
+                }
             }
         }.environment(\.readerChrome,chrome)
     }
@@ -176,9 +178,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     NavigationLink("定时任务"){RuleTaskCenterView(data:$taskData)}
                     NavigationLink("设置迁移"){ReaderSettingsTransferView()}
                     NavigationLink("批量书源检测"){SourceCheckView(records:sources,transport:searchTransport)}
-                    NavigationLink("诊断日志"){DiagnosticsView()}
-                    NavigationLink("离线规则调试"){RuleDebugView()}
-                    NavigationLink("离线脚本调试"){ScriptDebugView()}
                     Toggle("暂停全部自动任务",isOn:$tasksPaused)
                 }.listStyle(.insetGrouped).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").readerThemedNavigation()}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
             }
@@ -186,11 +185,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","ic_history")}
                 NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","ic_folder_outline")}
-                NavigationLink{List{Section{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}};Section("功能说明"){Text("自动更新仅在书架前台运行；匿名静态访问授权30分钟后需重新确认，不自动续权，不运行JS或使用登录会话。每批最多10本，跳过下载中书籍。");Text("诊断日志只记录本次启动的固定事件代码，最多200条，不含地址、账号、书名、正文或脚本。");Text("加密备份使用 AES-256-GCM，密码不会保存；忘记密码无法恢复。");Text("备份可包含书源原始字段、书架、正文、图片、下载任务和订阅数据；不含 Keychain、脚本状态、外观或独立阅读历史。WebDAV 使用 HTTPS，不覆盖已有文件，不自动保存凭据。")}.font(.footnote).foregroundStyle(.secondary)}.navigationTitle("关于").readerThemedNavigation()}label:{preference("关于","","ic_cfg_about")}
+                NavigationLink{List{LabeledContent("阅读",value:versionLabel)}.navigationTitle("关于").readerThemedNavigation()}label:{preference("关于","","ic_cfg_about")}
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .readerThemedNavigation(root:true)
-        .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{ReaderHeaderIcon(name:"questionmark.circle")}}}
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:16){

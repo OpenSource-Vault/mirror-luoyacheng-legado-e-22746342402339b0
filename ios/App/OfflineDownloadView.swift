@@ -21,54 +21,35 @@ import OfflineCore
     @State private var end=1
     @State private var work:Task<Void,Never>?
     @State private var message=""
-    @State private var confirm=false
-    @State private var clear=false
     @State private var newTask=false
     @State private var ready=false
-    @State private var allowBatchScript=false
-    @State private var allowScript=false
-    @State private var allowPOST=false
+    @State private var wholeBook=false
     var body:some View{
         Form{
-            Section("永久离线正文"){
-                Text("已保存 \(stored.count) / \(chapters.count) 章")
-                if let job{
+            Section("下载范围"){
+                Toggle("全本下载",isOn:$wholeBook)
+                if !wholeBook{
+                    TextField("起始章",value:$start,format:.number).keyboardType(.numberPad)
+                    TextField("结束章",value:$end,format:.number).keyboardType(.numberPad)
+                }
+                Text("共 \(chapters.count) 章，已下载 \(stored.count) 章").font(.footnote).foregroundStyle(.secondary)
+            }.disabled(work != nil)
+            Section{
+                if work != nil{Button("暂停下载"){work?.cancel()}}
+                else{
+                    Button("开始下载"){newTask=true;run()}.disabled(!ready || source==nil || chapters.isEmpty || (!wholeBook && (start<1 || end<start || end>chapters.count)))
+                    if job != nil{Button("继续下载"){newTask=false;run()}.disabled(!ready || source==nil)}
+                }
+                if let job,!job.urls.isEmpty{
                     let done=job.urls.filter{stored.contains($0)}.count
                     ProgressView(value:Double(done),total:Double(job.urls.count))
-                    Text("当前任务 \(done)/\(job.urls.count) 章")
+                    Text("\(done) / \(job.urls.count) 章").font(.caption)
                 }
-                Text("下载仅在此页面前台运行；暂停或退出后已完成章节保留。每次最多 1000 章，未标记付费的受支持正文。").font(.caption)
-            }
-            Section("正文规则授权"){
-                Toggle("允许 JS 正文规则",isOn:$allowScript)
-                Toggle("允许 POST 正文请求",isOn:$allowPOST)
-                Text("POST 使用单章请求，不运行批量脚本。").font(.caption)
-            }.disabled(work != nil)
-            if let source,let size=BatchChapterLoader.size(for:source){
-                Section("批量正文"){
-                    Toggle("允许书源批量 JS（同源匿名 GET）",isOn:$allowBatchScript).disabled(work != nil || allowPOST)
-                    Text("每批最多 \(size) 章，最多6次脚本请求。脚本失败即停止；未返回章节使用单章规则（独立 JS 源沿用已授权脚本）。").font(.caption)
-                }
-            }
-            Section("新建任务"){
-                Stepper("起始章 \(start)",value:$start,in:1...max(1,chapters.count))
-                Stepper("结束章 \(end)",value:$end,in:1...max(1,chapters.count))
-                Button("选择整本（最多前 1000 章）"){start=1;end=max(1,min(1000,chapters.count))}
-                Button("建立任务并下载"){newTask=true;confirm=true}.disabled(!ready || work != nil || source==nil || chapters.isEmpty || start>end || end-start>=1000)
-            }.disabled(work != nil)
-            Section("任务管理"){
-                if work != nil{Button("暂停",role:.cancel){work?.cancel()}}
-                else{
-                    Button("继续 / 重试未完成章节"){newTask=false;confirm=true}.disabled(!ready || job==nil || source==nil)
-                    Button("取消任务（保留已下载正文）",role:.destructive){remove(false)}.disabled(!ready || job==nil)
-                    Button("清除本书离线正文",role:.destructive){clear=true}.disabled(!ready || stored.isEmpty)
-                }
-                if !message.isEmpty{Text(message).font(.caption)}
+                if !message.isEmpty{Text(message).font(.subheadline)}
+                if source==nil{Text("当前书源不可用，请先换源。").foregroundStyle(.secondary)}
             }
         }.navigationTitle("离线下载").readerThemedNavigation()
-        .task{end=max(1,min(1000,chapters.count));await reload();ready=true;if resumeOnAppear,job != nil,source != nil{newTask=false;confirm=true}}
-        .confirmationDialog("访问可信书源并下载正文？",isPresented:$confirm,titleVisibility:.visible){Button("开始"){run()}}message:{Text("仅下载你有权访问的正文；跳过标记付费章节，不绕过访问限制。新任务替换旧任务范围，已保存正文保留。")}
-        .confirmationDialog("清除本书永久离线正文？",isPresented:$clear,titleVisibility:.visible){Button("清除",role:.destructive){remove(true)}}message:{Text("保留书架、目录、阅读进度和书签。")}
+        .task{end=max(1,chapters.count);await reload();ready=true;if resumeOnAppear,job != nil,source != nil{newTask=false;run()}}
         .onDisappear{work?.cancel()}
     }
     private func reload()async{
@@ -83,14 +64,15 @@ import OfflineCore
     }
     private func run(){
         guard work==nil,let source else{return}
-        let replace=newTask,first=start,last=end,allowBatch=allowBatchScript && !allowPOST,script=allowScript,post=allowPOST
-        if replace {guard first>=1,last>=first,last<=chapters.count,last-first<1000 else{message="章节范围无效";return}}
+        let replace=newTask,first=wholeBook ? 1:start,last=wholeBook ? chapters.count:end,allowBatch=false,script=true,post=true
+        if replace {guard first>=1,last>=first,last<=chapters.count else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}
             do{
                 let current:OfflineJob
                 if replace{
                     let urls=chapters[(first-1)..<last].filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url)
+                    guard !urls.isEmpty else{message="没有可下载的章节";return}
                     current=OfflineJob(bookID:book.id,origin:source.url,urls:urls)
                     try await repository.setOfflineJob(current);job=current
                 }else{
@@ -110,7 +92,7 @@ import OfflineCore
                 }
                 await reload()
             }catch is CancellationError{message="已暂停";await reload()}
-            catch{message="任务失败或已失效，请检查目录与书源";await reload()}
+            catch{message="下载失败："+SearchDiagnostic.message(error);await reload()}
         }
     }
 }

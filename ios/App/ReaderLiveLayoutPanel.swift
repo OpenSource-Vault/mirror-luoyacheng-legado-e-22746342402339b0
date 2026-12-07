@@ -46,7 +46,7 @@ struct ReaderLiveLayoutPanel:View{
     @State private var library=false
     @State private var images=false
     @AppStorage("reader.ccssne.shareLayout") private var shareLayout=true
-    private let names=["界面","正文排版","边距","信息","阅读背景","翻页设置"]
+    private let names=["阅读排版","字体与排版","页面边距","页眉页脚","阅读背景","阅读与翻页"]
     private func bind<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{
         Binding(get:{preferences.layout[keyPath:key]},set:{var v=preferences.layout;v[keyPath:key]=$0;preferences.layout=v})
     }
@@ -59,15 +59,11 @@ struct ReaderLiveLayoutPanel:View{
                         if section != 0{Button{navigate(0)}label:{Image(systemName:"chevron.left")}}
                         Text(names[section]).font(.headline)
                         Spacer()
-                        Button{translucent.toggle()}label:{Image(systemName:translucent ? "eye.fill":"eye")}
-                            .disabled(reduceTransparency)
-                            .accessibilityLabel(translucent ? "恢复面板背景":"透视正文")
-                            .accessibilityAddTraits(translucent ? .isSelected:[])
-                        Button("完成",action:onClose)
+                        Button(action:onClose){Image(systemName:"xmark")}.accessibilityLabel("关闭")
                     }.font(.subheadline).buttonStyle(.borderless).padding(12)
                     Divider()
                     ScrollView{VStack(alignment:.leading,spacing:10){panelContent}.padding(14)}
-                        .frame(maxHeight:min(geo.size.height*0.46,400))
+                        .frame(maxHeight:min(geo.size.height*0.70,620))
                 }
                 .readerGlass(radius:28,preview:!reduceTransparency && (translucent || adjusting))
                 .animation(reduceMotion ? nil:.smooth(duration:0.28),value:translucent || adjusting)
@@ -98,11 +94,13 @@ struct ReaderLiveLayoutPanel:View{
     @ViewBuilder private var panelContent:some View{
         switch section{
         case 0:
+            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12){
+                link(1,"textformat.size");link(5,"book.pages");link(2,"rectangle.inset.filled");link(4,"paintpalette");link(3,"text.alignleft")
+            }
+        case 1:
             Picker("字体",selection:$preferences.font){Text("常规黑体").tag(ReaderFont.sans);Text("宋体").tag(ReaderFont.serif);Text("粗体").tag(ReaderFont.bold)}.pickerStyle(.segmented)
             ReaderNumberRow(title:"字号",value:$preferences.fontSize,range:12...40,step:0.5)
-            link(1,"text.alignleft");link(2,"rectangle.inset.filled");link(3,"info.circle");link(4,"paintpalette");link(5,"book.pages")
             Picker("简繁转换",selection:$conversion){Text("原文").tag(ChineseConversion.original);Text("简体").tag(ChineseConversion.simplified);Text("繁体").tag(ChineseConversion.traditional)}
-        case 1:
             ReaderNumberRow(title:"行距",value:$preferences.lineSpacing,range:0...40)
             ReaderNumberRow(title:"段距",value:$preferences.paragraphSpacing,range:0...40)
             ReaderNumberRow(title:"字间距",value:bind(\.letterSpacing),range:0...12,step:0.1)
@@ -157,6 +155,6 @@ struct ReaderLiveLayoutPanel:View{
         withAnimation(reduceMotion ? nil:.smooth(duration:0.28)){section=index}
     }
     private func link(_ index:Int,_ symbol:String)->some View{
-        Button{navigate(index)}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}.frame(minHeight:32)}.buttonStyle(.borderless)
+        Button{navigate(index)}label:{VStack(alignment:.leading,spacing:12){Image(systemName:symbol).font(.title);Text(names[index]).font(.headline);Text("进入细调").font(.caption).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,minHeight:100,alignment:.leading).padding(12).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:18))}.buttonStyle(.plain)
     }
 }

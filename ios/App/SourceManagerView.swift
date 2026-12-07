@@ -148,7 +148,6 @@ struct SourceJSONFile:FileDocument {
                     Spacer()
                     Button("扫码",systemImage:"qrcode"){qrImport=true}
                 }.buttonStyle(.borderless)
-                if kind == .book{NavigationLink("书源兼容性检查（离线）"){SourceCompatibilityView(sources:kindRecords)}}
             }
     }
     @ViewBuilder private var filterSection:some View {
@@ -479,16 +478,13 @@ struct SourceJSONFile:FileDocument {
                         Section("搜索与检测"){
                             if let type=source.bookType,type != .file{NavigationLink("搜索此书源"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)}}
                             if source.bookType == .text{NavigationLink("检测此书源"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
-                            NavigationLink("离线规则调试"){RuleDebugView()}
                         }
                     }
-                    Section("高级") {
+                    Section("编辑与登录") {
                         Button("分组字段编辑"){fieldEditing=true}
                         Button("编辑完整 JSON"){editing=true}
-                        if !(source.fields["loginUi"]?.string ?? "").isEmpty { NavigationLink("登录表单兼容预览"){SourceLoginFormView(source:source)} }
                         if source.enabled,LoginFormContract.supportsScriptLogin(source),let policy=try? LoginPolicy.session(for:source){NavigationLink("脚本登录（同源 Cookie）"){ScriptLoginView(source:source,policy:policy,registry:loginRegistry)}}
                         if let policy=try? LoginPolicy(source:source) { NavigationLink("手动登录 / 清除本地会话"){WebLoginView(policy:policy,registry:loginRegistry)} }
-                        if source.enabled,let policy=try? LoginPolicy.session(for:source){NavigationLink("手动认证令牌"){ManualSourceCredentialView(policy:policy,registry:loginRegistry)}}
                         Button("撤销当前联网授权",role:.destructive){
                             do{try loginRegistry.authorizationStore.revoke(sourceKey:sourceID)}
                             catch{self.error="授权撤销失败"}

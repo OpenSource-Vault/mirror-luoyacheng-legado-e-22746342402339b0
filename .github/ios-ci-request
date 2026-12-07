@@ -1,2 +1,2 @@
-F
-RC.10 build 34 retry after b550852: pagination regression now supplies known chapters, asserts both page requests and no rejected cache write. Re-run all same-commit release gates, preserve prior tags. Publish only after success.
+E
+User-first UI simplification and reading usability regression build. Full Swift tests, simulator and ARM64; do not overwrite existing RC.10 release.
