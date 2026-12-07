@@ -126,6 +126,18 @@ final class FeedTests:XCTestCase{
             XCTAssertEqual(paths,["/feed"])
         }
     }
+    func testPaginationRequestOptionsAndNoScriptReplay()async throws{
+        let plan=try FeedPlan(source:source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"$.items[*]","ruleTitle":"$.title","ruleNextPage":"$.next"}"#))
+        let next = #"/two,{"method":"GET","retry":1}"#
+        let body=String(decoding:try JSONSerialization.data(withJSONObject:["items":[["title":"一"]],"next":next]),as:UTF8.self)
+        let fixture=FeedPagingFixture(["/feed":body,"/two":#"{"items":[{"title":"二"}]}"#])
+        let result=try await plan.load(using:fixture)
+        XCTAssertEqual(result.map(\.title),["一","二"])
+        let script=String(decoding:try JSONSerialization.data(withJSONObject:["items":[["title":"一"]],"next":"/two,{{java.ajax('https://other.test')}}"]),as:UTF8.self)
+        let unsafe=FeedPagingFixture(["/feed":script])
+        do{_ = try await plan.load(using:unsafe);XCTFail("executed server-supplied script")}catch{}
+        let visits=await unsafe.visited();XCTAssertEqual(visits,["/feed"])
+    }
     func testPaginationPageBudget()async throws{
         let plan=try FeedPlan(source:source())
         let fixture=FeedPagingFixture(["/feed.xml":"<feed><link rel='next' href='/2'/></feed>","/2":"<feed><link rel='next' href='/3'/></feed>","/3":"<feed><link rel='next' href='/4'/></feed>","/4":"<feed><link rel='next' href='/5'/></feed>"])

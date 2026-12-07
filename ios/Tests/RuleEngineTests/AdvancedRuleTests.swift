@@ -77,6 +77,13 @@ final class AdvancedRuleTests: XCTestCase {
         XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath("$.numbers.sum()"))
         XCTAssertThrowsError(try RuleEngine.validateOnlineJSONPath("$.numbers.eval()"))
     }
+    func testScalarFieldComparison()throws{
+        let input = #"{"items":[{"price":3,"limit":5,"name":"A"},{"price":8,"limit":5,"name":"B"},{"price":2,"name":"C"}]}"#
+        let path="$.items[?(@.price<=@.limit)].name"
+        XCTAssertNoThrow(try RuleEngine.validateOnlineJSONPath(path))
+        XCTAssertEqual(try engine.strings(path,in:input),["A"])
+        XCTAssertThrowsError(try RuleEngine.validateOnlineJSONPath("$.items[?(@.price<@..limit)]"))
+    }
     func testFilters() throws {
         XCTAssertEqual(try engine.strings("$.books[?(@.price>=5 && @.name!='C')].name", in: json), ["B"])
         XCTAssertEqual(try engine.strings("$.books[?(@.price==2 || @.price==8)].name", in: json), ["A","C"])

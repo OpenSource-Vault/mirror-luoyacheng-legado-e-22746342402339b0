@@ -85,8 +85,12 @@ public enum JavaUtilities {
     }
     // Android Base64 flags: NO_PADDING=1, NO_WRAP=2, CRLF=4, URL_SAFE=8.
     public static func base64Encode(_ text: String, flags: Int = 2) throws -> String {
+        try base64EncodeBytes(bytes(text),flags:flags)
+    }
+    public static func base64EncodeBytes(_ data:Data,flags:Int=2)throws->String{
         guard (0...15).contains(flags) else { throw JavaUtilityError.unsupportedFlags }
-        var result = try bytes(text).base64EncodedString()
+        guard data.count<=maxInput else{throw JavaUtilityError.limitExceeded}
+        var result = data.base64EncodedString()
         if flags & 8 != 0 { result = result.replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_") }
         if flags & 1 != 0 { result = result.replacingOccurrences(of:"=",with:"") }
         if flags & 2 == 0, !result.isEmpty {
@@ -220,7 +224,10 @@ public enum JavaUtilities {
     /// UTF-8 digest algorithms supported by CryptoKit. Legacy MD5/SHA1
     /// are provided solely for compatibility, not as secure password hashes.
     public static func digest(_ text:String,algorithm:String)throws->Data{
-        let input=try bytes(text)
+        try digestBytes(bytes(text),algorithm:algorithm)
+    }
+    public static func digestBytes(_ input:Data,algorithm:String)throws->Data{
+        guard input.count<=maxInput else{throw JavaUtilityError.limitExceeded}
         switch algorithm.uppercased(){
         case "MD5":return Data(Insecure.MD5.hash(data:input))
         case "SHA1","SHA-1":return Data(Insecure.SHA1.hash(data:input))

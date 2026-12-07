@@ -153,16 +153,16 @@ public struct FeedPlan:Sendable{
     /// Confirmed refresh, at most four same-origin pages and 200 unique
     /// articles. A failed page aborts the refresh before the store is changed.
     public func load(using transport:any BookPageTransport)async throws->[FeedArticle]{
-        var current=request,visited=Set<URL>(),seen=Set<String>(),result:[FeedArticle]=[]
+        var current=request,visited=Set<String>(),seen=Set<String>(),result:[FeedArticle]=[]
         for page in 1...4{
             try Task.checkCancellation()
             guard permission.allows(current) else{throw SearchFailure.permission}
-            let key=canonical(current.url)
+            let key=RuleRequestAddress.fingerprint(current)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
             let response=try await transport.fetchPage(current,source:source,permission:permission)
             try Task.checkCancellation()
             guard permission.allows(current) else{throw SearchFailure.permission}
-            let actual=canonical(response.url)
+            let actual=RuleRequestAddress.fingerprint(current,canonicalURL:response.url)
             if actual != key,!visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
             let parsed:(articles:[FeedArticle],next:String?)
             if permission.allowScript,rules["ruleArticles"] != nil{parsed=try await parseDynamic(response,page:page)}else{parsed=try parsePage(response)}
@@ -172,10 +172,8 @@ public struct FeedPlan:Sendable{
             }
             guard permission.allows(current) else{throw SearchFailure.permission}
             guard let raw=parsed.next,!raw.isEmpty else{return result}
-            guard raw.utf8.count<=8192,let url=URL(string:raw,relativeTo:response.url)?.absoluteURL,
-                  permission.origin.allows(url) else{throw SearchFailure.permission}
             guard page<4 else{throw SearchFailure.limit}
-            current=try StaticPageRequest.validate(SourceRequest(url:canonical(url)),source:source,permission:permission)
+            current=try await RuleRequestAddress.preparePagination(raw,base:response.url,source:source,permission:permission,page:page+1)
         }
         throw SearchFailure.limit
     }

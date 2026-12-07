@@ -281,7 +281,7 @@ public actor ScriptRuntime {
       if (!response.ok) throw new Error(response.error);
       return response.value;
     };
-    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','getZipByteArrayContent','getZipStringContent','log','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64'];
+    const names = ['strToBytes','bytesToStr','base64Encode','base64Decode','base64DecodeToByteArray','hexEncodeToString','hexDecodeToString','hexDecodeToByteArray','getZipByteArrayContent','getZipStringContent','log','encodeURI','t2s','s2t','timeFormat','timeFormatUTC','toNumChapter','randomUUID','md5Encode','sha256','toURL','md5Encode16','digestHex','digestBase64Str','HMacHex','HMacBase64','base64EncodeBytes','base64DecodeBytes','digestBytes'];
     const extra = parse(globalThis.__reader_methods); delete globalThis.__reader_methods;
     const tools = Object.create(null);
     const hasDOM = extra.includes('__domParse');
@@ -373,6 +373,99 @@ public actor ScriptRuntime {
         if(Array.isArray(value))return listView(value);
         return value;
     },enumerable:true});
+    // Allowlisted Java-shaped value objects. No reflection, class loading, IO,
+    // network methods, native object handles or access to the host Java VM.
+    const maxItems=8192, maxBytes=65536;
+    const boundedBytes=v=>{
+        if(!Array.isArray(v)||v.length>maxBytes||v.some(x=>!Number.isInteger(x)||x< -128||x>255))throw new RangeError('JAVA_BYTES');
+        return v.map(x=>(x<<24)>>24);
+    };
+    const index=(i,n,end=false)=>{
+        if(!Number.isSafeInteger(i)||i<0||i>n||(!end&&i===n))throw new RangeError('JAVA_INDEX');
+        return i;
+    };
+    class JavaString {
+        constructor(value='',charset='UTF-8'){this.value=Array.isArray(value)?call('bytesToStr',[boundedBytes(value),String(charset)]):String(value);}
+        toString(){return this.value;}
+        valueOf(){return this.value;}
+        toJSON(){return this.value;}
+        getBytes(charset='UTF-8'){return listView(call('strToBytes',[this.value,String(charset)]));}
+        length(){return this.value.length;}
+        isEmpty(){return !this.value.length;}
+        equals(v){return this.value===String(v);}
+        equalsIgnoreCase(v){return this.value.toLowerCase()===String(v).toLowerCase();}
+        contains(v){return this.value.includes(String(v));}
+        startsWith(v){return this.value.startsWith(String(v));}
+        endsWith(v){return this.value.endsWith(String(v));}
+        trim(){return new JavaString(this.value.trim());}
+        toLowerCase(){return new JavaString(this.value.toLowerCase());}
+        toUpperCase(){return new JavaString(this.value.toUpperCase());}
+        substring(a,b=this.value.length){index(a,this.value.length,true);index(b,this.value.length,true);if(a>b)throw new RangeError('JAVA_INDEX');return new JavaString(this.value.slice(a,b));}
+        charAt(i){return this.value[index(i,this.value.length)];}
+        static valueOf(v){return new JavaString(v);}
+    }
+    class JavaList extends Array {
+        static get [Symbol.species](){return Array;}
+        constructor(values){
+            super();
+            if(values!==undefined && typeof values!=='number'){
+                if(!Array.isArray(values)||values.length>maxItems)throw new RangeError('JAVA_LIST');
+                for(const v of values)this.push(v);
+            }else if(values!==undefined&&(!Number.isInteger(values)||values<0||values>maxItems))throw new RangeError('JAVA_LIST');
+        }
+        add(a,b){if(this.length>=maxItems)throw new RangeError('JAVA_LIST');if(arguments.length===1){this.push(a);return true;}this.splice(index(a,this.length,true),0,b);}
+        addAll(a){if(!Array.isArray(a)||this.length+a.length>maxItems)throw new RangeError('JAVA_LIST');const items=Array.from(a);for(const v of items)this.push(v);return items.length>0;}
+        get(i){return this[index(i,this.length)];}
+        set(i,v){i=index(i,this.length);const old=this[i];this[i]=v;return old;}
+        size(){return this.length;}
+        isEmpty(){return !this.length;}
+        contains(v){return this.includes(v);}
+        remove(v){if(Number.isInteger(v))return this.splice(index(v,this.length),1)[0];const i=this.indexOf(v);if(i<0)return false;this.splice(i,1);return true;}
+        clear(){this.length=0;}
+        toArray(){return Array.from(this);}
+        subList(a,b){index(a,this.length,true);index(b,this.length,true);if(a>b)throw new RangeError('JAVA_INDEX');return new JavaList(this.slice(a,b));}
+    }
+    const mapStorage=new WeakMap();
+    class JavaMap {
+        constructor(){mapStorage.set(this,new Map());}
+        put(k,v){const m=mapStorage.get(this);if(!m.has(k)&&m.size>=maxItems)throw new RangeError('JAVA_MAP');const old=m.has(k)?m.get(k):null;m.set(k,v);return old;}
+        get(k){const m=mapStorage.get(this);return m.has(k)?m.get(k):null;}
+        containsKey(k){return mapStorage.get(this).has(k);}
+        containsValue(v){return Array.from(mapStorage.get(this).values()).includes(v);}
+        remove(k){const v=this.get(k);mapStorage.get(this).delete(k);return v;}
+        size(){return mapStorage.get(this).size;}
+        isEmpty(){return !this.size();}
+        clear(){mapStorage.get(this).clear();}
+        keySet(){return new JavaList(Array.from(mapStorage.get(this).keys()));}
+        values(){return new JavaList(Array.from(mapStorage.get(this).values()));}
+        toJSON(){const out=Object.create(null);for(const [k,v] of mapStorage.get(this))out[String(k)]=v;return out;}
+    }
+    const base64Mode=(flags)=>Object.freeze({
+        encodeToString:bytes=>call('base64EncodeBytes',[boundedBytes(bytes),flags]),
+        encode:bytes=>listView(call('strToBytes',[call('base64EncodeBytes',[boundedBytes(bytes),flags])])),
+        decode:value=>listView(call('base64DecodeBytes',[Array.isArray(value)?call('bytesToStr',[boundedBytes(value)]):String(value),flags]))
+    });
+    const Base64=Object.freeze({getEncoder:()=>base64Mode(2),getUrlEncoder:()=>base64Mode(10),
+        getDecoder:()=>base64Mode(2),getUrlDecoder:()=>base64Mode(10)});
+    class MessageDigest {
+        constructor(algorithm){this.algorithm=String(algorithm);this.reset();}
+        static getInstance(algorithm){return new MessageDigest(algorithm);}
+        update(bytes,offset=0,length=undefined){
+            const input=typeof bytes==='number'?boundedBytes([bytes]):boundedBytes(bytes);
+            const count=length===undefined?input.length-offset:length;
+            if(!Number.isInteger(count)||count<0||!Number.isInteger(offset)||offset<0||offset+count>input.length||this.buffer.length+count>maxBytes)throw new RangeError('JAVA_DIGEST');
+            for(let i=offset;i<offset+count;i++)this.buffer.push(input[i]);
+        }
+        digest(bytes){if(bytes!==undefined)this.update(bytes);const result=call('digestBytes',[boundedBytes(this.buffer),this.algorithm]);this.reset();return listView(result);}
+        reset(){this.buffer=[];}
+    }
+    const lang=Object.freeze({String:JavaString,System:Object.freeze({currentTimeMillis:()=>Date.now()})});
+    const util=Object.freeze({ArrayList:JavaList,HashMap:JavaMap,LinkedHashMap:JavaMap,Arrays:Object.freeze({asList:(...v)=>new JavaList(v.length===1&&Array.isArray(v[0])?v[0]:v)}),Base64});
+    const security=Object.freeze({MessageDigest});
+    const javaClasses=Object.freeze({lang,util,security});
+    for(const [name,value] of Object.entries(javaClasses))Object.defineProperty(tools,name,{value});
+    const packages=Object.freeze({java:javaClasses,...(hasDOM?{org:globalThis.org}:{})});
+    Object.defineProperty(globalThis,'Packages',{value:packages,writable:false,configurable:false});
     Object.defineProperty(globalThis,'java',{value:Object.freeze(tools),writable:false,configurable:false});
     """
 }

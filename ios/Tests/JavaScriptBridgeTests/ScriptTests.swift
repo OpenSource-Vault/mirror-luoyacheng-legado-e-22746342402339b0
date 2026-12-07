@@ -31,6 +31,11 @@ final class ScriptTests:XCTestCase {
         let value=try await ScriptRuntime().evaluate("[typeof std,typeof os,typeof fetch,typeof require,typeof setTimeout,typeof Worker]",utilities:JavaUtilityBridge())
         XCTAssertEqual(value,.array(Array(repeating:.string("undefined"),count:6)))
     }
+    func testAllowlistedJavaClasses()async throws{
+        let code = #"const J=Packages.java;const s=new J.lang.String([-28,-72,-83]);const a=new J.util.ArrayList();a.add('a');a.add('b');a.set(1,'c');const m=new J.util.HashMap();m.put('x',a.get(1));const d=J.security.MessageDigest.getInstance('SHA-256');d.update([97]);const b=d.digest([98,99]);[s.toString(),s.getBytes(),a.size(),m.get('x'),J.util.Base64.getEncoder().encodeToString([-1,0]),J.util.Base64.getDecoder().decode('/wA='),b.map(x=>(x&255).toString(16).padStart(2,'0')).join(''),typeof J.io,typeof J.net,typeof J.lang.Class]"#
+        let result=try await ScriptRuntime().evaluate(code,utilities:JavaUtilityBridge())
+        XCTAssertEqual(result,.array([.string("中"),.array([.integer(-28),.integer(-72),.integer(-83)]),.integer(2),.string("c"),.string("/wA="),.array([.integer(-1),.integer(0)]),.string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),.string("undefined"),.string("undefined"),.string("undefined")]))
+    }
     func testJavaBridge() async throws {
         let runtime=ScriptRuntime()
         let value=try await runtime.evaluate(#"[java.base64Decode(java.base64Encode("中文")),java.hexEncodeToString("abc"),java.encodeURI("a &中"),java.bytesToStr(java.strToBytes("阅读"))]"#,utilities:JavaUtilityBridge())

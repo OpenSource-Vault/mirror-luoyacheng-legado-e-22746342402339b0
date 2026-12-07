@@ -55,6 +55,12 @@ public struct JavaUtilityBridge: ScriptUtilityProvider {
         case "bytesToStr":
             try arity(1...2)
             return .string(try JavaUtilities.javaText(data(0),charset:str(1,"UTF-8")))
+        case "base64EncodeBytes":
+            try arity(1...2);return .string(try JavaUtilities.base64EncodeBytes(data(0),flags:int(1,2)))
+        case "base64DecodeBytes":
+            try arity(1...2);return signed(try JavaUtilities.base64Bytes(str(0),flags:int(1,0)))
+        case "digestBytes":
+            try arity(2...2);return signed(try JavaUtilities.digestBytes(data(0),algorithm:str(1)))
         case "base64Encode":
             try arity(1...2)
             return .string(try JavaUtilities.base64Encode(str(0),flags:int(1,2)))

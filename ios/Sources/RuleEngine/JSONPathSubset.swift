@@ -153,9 +153,16 @@ enum JSONPathSubset {
             if parts.count == 2 {
                 let left = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
                 guard left.hasPrefix("@"), !left.contains("?") else { throw RuleError.unsupported(text) }
-                let right = try literal(parts[1].trimmingCharacters(in: .whitespacesAndNewlines))
+                let right = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
                 let found = try select(parse("$" + left.dropFirst()), from: [item],budget:&budget)
-                return found.contains { compare($0, right, op: op) }
+                if right.hasPrefix("@"){
+                    let other=try select(parse("$"+right.dropFirst()),from:[item],budget:&budget)
+                    guard found.count<=1,other.count<=1 else{throw RuleError.unsupported("JSONPath scalar comparison")}
+                    guard let a=found.first,let b=other.first else{return false}
+                    return compare(a,b,op:op)
+                }
+                let value=try literal(right)
+                return found.contains { compare($0, value, op: op) }
             } else if parts.count > 2 { throw RuleError.unsupported(text) }
         }
         guard text.hasPrefix("@"), !text.contains("?"), !text.contains("(") else { throw RuleError.unsupported(text) }
@@ -222,7 +229,9 @@ enum JSONPathSubset {
             let parts=try predicateParts(text,operator:op)
             if parts.count==2{
                 try path(parts[0])
-                let value=try literal(parts[1].trimmingCharacters(in:.whitespacesAndNewlines))
+                let rhs=parts[1].trimmingCharacters(in:.whitespacesAndNewlines)
+                if rhs.hasPrefix("@"){try path(rhs);return}
+                let value=try literal(rhs)
                 switch value{case .object,.array:throw RuleError.unsupported("JSONPath predicate literal");default:return}
             }else if parts.count>2{throw RuleError.unsupported("JSONPath predicate")}
         }
