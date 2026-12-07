@@ -27,14 +27,15 @@ import WebLoginCore
     private var categories:[ExploreCategory]{selected == nil ? []:dynamic}
     private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
     @State private var keyword=""
+    @State private var sourceGroup:String?
     private var discoveryGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var shown:[SourceDocument]{eligible.filter{source in
-        source.matchesHomeQuery(keyword)
+        (sourceGroup == nil || source.groups.contains(sourceGroup ?? "")) && source.matchesHomeQuery(keyword)
     }}
     var body:some View{
         List{
             Section{
-                if shown.isEmpty{Text("当前没有发现源！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
+                if shown.isEmpty{ContentUnavailableView(eligible.isEmpty ? "暂无发现源":"没有匹配的发现源",systemImage:"safari",description:Text(eligible.isEmpty ? "请在书源管理中启用带发现规则的书源。":"请清除搜索词或切换分组。"))}
                 ForEach(shown){source in
                     Button{
                         work?.cancel();dynamic=[];message=""
@@ -82,8 +83,8 @@ import WebLoginCore
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
-                    Button("全部"){keyword=""}
-                    ForEach(discoveryGroups,id:\.self){name in Button(name){keyword="group:"+name}}
+                    Button{sourceGroup=nil}label:{if sourceGroup==nil{Label("全部",systemImage:"checkmark")}else{Text("全部")}}
+                    ForEach(discoveryGroups,id:\.self){name in Button{sourceGroup=name}label:{if sourceGroup==name{Label(name,systemImage:"checkmark")}else{Text(name)}}}
                 }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("发现源分组")
             }
         }
@@ -93,8 +94,9 @@ import WebLoginCore
         .confirmationDialog("删除发现源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}}message:{Text("同时删除对应书源："+(deleting?.name ?? ""))}
         .alert("发现",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID=""
-            if keyword.hasPrefix("group:"),!discoveryGroups.contains(String(keyword.dropFirst(6))){keyword=""}
+            if let sourceGroup,!discoveryGroups.contains(sourceGroup){self.sourceGroup=nil}
         }
+        .onChange(of:sourceGroup){_,_ in if !shown.contains(where:{$0.id==selectedID}){cancelCategories();dynamic=[];selectedID="";message=""}}
         .onChange(of:keyword){_,_ in
             if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
         }

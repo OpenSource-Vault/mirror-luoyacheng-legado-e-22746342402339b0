@@ -11,8 +11,8 @@ import sys
 root = Path(__file__).resolve().parent.parent
 project = (root / "project.yml").read_text()
 package = (root / "Package.swift").read_text()
-assert "ReaderReleaseChannel: rc.8" in project
-assert "CURRENT_PROJECT_VERSION: 32" in project
+assert "ReaderReleaseChannel: rc.9" in project
+assert "CURRENT_PROJECT_VERSION: 33" in project
 assert "NSAllowsArbitraryLoads" not in project
 assert 'TARGETED_DEVICE_FAMILY: "1,2"' in project
 icon_source = (root / "Branding/ReaderIcon.webp").read_bytes()
@@ -27,7 +27,7 @@ for name in ["Kanna-MIT.txt", "QuickJS-MIT.txt", "QuickJS-Swift-MIT.txt", "ZIPFo
     assert (root / "docs/licenses" / name).stat().st_size > 0
 assert (root.parent / "LICENSE").stat().st_size > 0
 assert (root / "Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt").stat().st_size > 0
-for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC8-RELEASE-NOTES.md"]:
+for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC9-RELEASE-NOTES.md"]:
     assert (root / "docs" / name).stat().st_size > 0
 testlog = (root / "swift-test.log").read_text(errors="replace")
 matches = re.findall(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", testlog)
@@ -42,6 +42,10 @@ actual_skips = re.findall(r"-\[[^\]]+ (test\w+)\] : Test skipped", testlog)
 assert len(actual_skips) == skipped and set(actual_skips).issubset(allowed_skips), actual_skips
 for name in ["simulator-build.log", "device-build.log"]:
     assert "** BUILD SUCCEEDED **" in (root / name).read_text(errors="replace"), name
+assert "Native UI source guard passed" in (root / "native-ui-audit.log").read_text()
+sdk_log = (root / "native-ui-binary.log").read_text()
+sdk_majors = [int(x) for x in re.findall(r"^\s*sdk\s+(\d+)", sdk_log, re.M)]
+assert sdk_majors and max(sdk_majors) >= 26, "Missing native UI binary SDK evidence"
 print(f"F automated entry gate passed: {passed} passed, {skipped} skipped, {failures} failed, simulator and ARM64 builds.")
 if "--evidence" in sys.argv:
     commit = os.environ["BUILD_SHA"]
@@ -49,5 +53,5 @@ if "--evidence" in sys.argv:
     assert re.fullmatch(r"[0-9a-f]{40}", commit) and run.isdigit()
     path = root / "dist/BUILD-INFO.json"
     path.write_text(json.dumps(dict(commit=commit, run=run, tests=count, tests_passed=passed, tests_skipped=skipped, tests_failed=failures, simulator_build=True,
-        arm64_build=True, candidate="1.0.0-rc.8", build="32",
+        arm64_build=True, native_ui_source_guard=True, device_sdk_major=max(sdk_majors), candidate="1.0.0-rc.9", build="33",
         device_installation="not-tested", full_original_parity="deferred", real_E4="0/5", real_E5="0/464"), indent=2) + "\n")

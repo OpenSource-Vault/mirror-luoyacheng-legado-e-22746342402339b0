@@ -15,6 +15,7 @@ import WebLoginCore
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
+    @State private var sourceGroup:String?
     private var groupNames:[String]{SourceQuery.groups(in:sources.filter{$0.kind == .rss && $0.enabled},kind:.rss)}
     @State private var editing:SourceDocument?
     @State private var deleting:SourceDocument?
@@ -23,11 +24,11 @@ import WebLoginCore
     @State private var iconTask:Task<Void,Never>?
     @State private var iconSource:SourceDocument?
     private var visible:[SourceDocument]{SourceQuery(kind:.rss,enabled:.enabled,sort:.priority).apply(to:sources).filter{source in
-        source.matchesHomeQuery(keyword)
+        (sourceGroup == nil || source.groups.contains(sourceGroup ?? "")) && source.matchesHomeQuery(keyword)
     }}
     var body:some View{
         List{
-            if visible.isEmpty{Text("RSS 源目前为空！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
+            if visible.isEmpty{ContentUnavailableView("暂无匹配的订阅源",systemImage:"newspaper",description:Text("请在订阅源管理中添加来源，或调整搜索与分组。"))}
             Section{
                 ForEach(visible){source in
                     NavigationLink{
@@ -52,7 +53,7 @@ import WebLoginCore
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
-            ToolbarItem(placement:.topBarTrailing){Menu{Button("全部"){keyword=""};ForEach(groupNames,id:\.self){name in Button(name){keyword="group:"+name}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}
+            ToolbarItem(placement:.topBarTrailing){Menu{Button{sourceGroup=nil}label:{if sourceGroup==nil{Label("全部",systemImage:"checkmark")}else{Text("全部")}};ForEach(groupNames,id:\.self){name in Button{sourceGroup=name}label:{if sourceGroup==name{Label(name,systemImage:"checkmark")}else{Text(name)}}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}
             ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}}
         }
         .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
@@ -62,7 +63,7 @@ import WebLoginCore
             return try await repository.delete(ids:[source.id])
         };deleting=nil}}}message:{Text("删除订阅源及该源已保存的文章、已读记录与收藏："+(deleting?.name ?? ""))}
         .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text(iconConsent)}
-        .onChange(of:groupNames){_,names in if keyword.hasPrefix("group:"),!names.contains(String(keyword.dropFirst(6))){keyword=""}}
+        .onChange(of:groupNames){_,names in if let sourceGroup,!names.contains(sourceGroup){self.sourceGroup=nil}}
         .onDisappear{iconTask?.cancel()}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }

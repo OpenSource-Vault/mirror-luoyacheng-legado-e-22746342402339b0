@@ -21,6 +21,7 @@ import SigmaCore
     @State private var query=""
     @AppStorage("reader.ccssne.searchHistory") private var historyData=Data()
     @State private var scopeSheet=false
+    @State private var sourceFilter=""
     @State private var showLog=false
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
@@ -59,8 +60,11 @@ import SigmaCore
     private var failedEligibleIDs:Set<String>{Set(outcomes.filter{$0.error != nil}.map(\.sourceID)).intersection(Set(eligible.map(\.id)))}
     var body:some View {
         List {
+            if eligible.isEmpty && work==nil{
+                Section{ContentUnavailableView("暂无可搜索书源",systemImage:"books.vertical",description:Text("请在我的 → 书源管理中导入并启用当前类型的 HTTPS 书源。"))}
+            }
             if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
-                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
+                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}.disabled(history.isEmpty)};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
             }
             if !executedQuery.isEmpty{Section{
                 if !status.isEmpty{
@@ -153,7 +157,7 @@ import SigmaCore
                 Button("选择全部（当前类型）"){selected=Set(eligible.map(\.id))}.disabled(work != nil)
                 ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in Button(name){selected=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))}.disabled(work != nil)}
                 NavigationLink("选择书源（\(chosen.count)）") {
-                    List(eligible){source in
+                    List(eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}){source in
                         Button {
                             if selected.contains(source.id){selected.remove(source.id)}
                             else{selected.insert(source.id)}
@@ -164,7 +168,8 @@ import SigmaCore
                                 Image(systemName:selected.contains(source.id) ? "checkmark.circle.fill" : "circle")
                             }
                         }.buttonStyle(.plain)
-                    }.navigationTitle("选择书源").readerThemedNavigation()
+                    }.listStyle(.insetGrouped).searchable(text:$sourceFilter,prompt:"名称、地址、分组").navigationTitle("选择书源").readerThemedNavigation()
+                    .onDisappear{sourceFilter=""}
                 }.disabled(work != nil)
                 Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
@@ -180,7 +185,7 @@ import SigmaCore
                     .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){scopeSheet=false}}}
             }
         }
-        .onChange(of:mediaType){_,_ in selected=Set(eligible.map(\.id));hits=[];outcomes=[];total=0;status="";executedQuery="";covers.reset()}
+        .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
             let ids=Set(current.map(\.id));selected.formIntersection(ids)
             let changed=Set(old.filter{!current.contains($0)}.map(\.id))
@@ -217,7 +222,7 @@ import SigmaCore
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){
         guard canStart else{return}
-        let sources=chosen,keyword=query,post=allowPOST,script=allowScript,login=allowLogin,scriptNetwork=allowScript && allowScriptNetwork
+        let sources=chosen,keyword=query.trimmingCharacters(in:.whitespacesAndNewlines),post=allowPOST,script=allowScript,login=allowLogin,scriptNetwork=allowScript && allowScriptNetwork
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             let authenticated=login && ((try? LoginPolicy.session(for:source)) != nil)
@@ -236,7 +241,7 @@ import SigmaCore
                     let batch=Array(sources.dropFirst(offset).prefix(12))
                     try await coordinator.search(sources:batch,keyword:keyword,permissions:permissions,allowScript:script){result in
                     await MainActor.run {
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled,eligible.contains(where:{current in sources.contains(where:{$0.id==result.sourceID && $0==current})}) else { return }
                         outcomes.append(result)
                         hits.append(contentsOf:result.hits)
                         status="已完成 \(outcomes.count)/\(total) 个书源"

@@ -125,6 +125,7 @@ struct SourceJSONFile:FileDocument {
                             }.frame(maxWidth:.infinity).padding(.vertical,20)
                         }
                     }
+                    if !kindRecords.isEmpty && visible.isEmpty{ContentUnavailableView("没有匹配的来源",systemImage:"magnifyingglass",description:Text("请调整搜索词、分组或启用状态。"))}
                     if domainGrouping{groupedSections}else{Section{ForEach(visible){source in sourceRow(source)}}}
                 }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
             }

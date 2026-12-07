@@ -478,9 +478,10 @@ import UniformTypeIdentifiers
             if visible.isEmpty{
                 VStack(spacing:8){
                     Spacer()
-                    Text(error.isEmpty ? (books.isEmpty ? "书架为空":"当前分组为空"):error)
+                    Text(error.isEmpty ? (books.isEmpty ? "书架为空":(!keyword.isEmpty ? "没有匹配的书籍":"当前分组为空")):error)
                         .font(.system(size:17*chrome.fontScale)).foregroundStyle(error.isEmpty ? Color.secondary:.red)
                         .multilineTextAlignment(.center).padding(.horizontal,24)
+                    if !keyword.isEmpty{Button("清除筛选"){keyword=""}.buttonStyle(.bordered)}
                     Spacer()
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }else if columns>=3 && !selecting{
