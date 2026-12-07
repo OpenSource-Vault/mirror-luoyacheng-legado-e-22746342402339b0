@@ -545,9 +545,6 @@ import UniformTypeIdentifiers
         hiddenGroupData=(try? JSONEncoder().encode(keys.sorted())) ?? Data()
         if !show && systemGroup==value{systemGroup=nil;group=nil}
     }
-    private func systemTab(_ value:ShelfSystemGroup)->some View{
-        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){group=nil;systemGroup=value}}label:{VStack(spacing:7){Text(groupTitle(value.rawValue,key:value.key)).font(.system(size:16*chrome.fontScale));Rectangle().fill(systemGroup==value ? chrome.accent:.clear).frame(height:2)}.foregroundStyle(chrome.headerInk.opacity(systemGroup==value ? 1:0.72)).fixedSize(horizontal:true,vertical:false).padding(.top,8)}.buttonStyle(.plain)
-    }
     private var groupNames:[String]{
         let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
         var seen=Set<String>();return (stored+Array(Set(books.flatMap(\.shelfGroups))).sorted()).filter{seen.insert($0).inserted}

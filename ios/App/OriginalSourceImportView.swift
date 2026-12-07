@@ -39,14 +39,14 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                         Text("更新 \(activePreview.rows.filter{$0.state == .update}.count)")
                         Spacer()
                         Text("已有 \(activePreview.rows.filter{$0.state == .existing}.count)")
-                    }.font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                    }.font(.footnote).foregroundStyle(.secondary)
                     if activePreview.duplicateCount>0 || activePreview.excludedCount>0{
                         Text("原始 \(activePreview.inputCount) 条 · 文件内重复 \(activePreview.duplicateCount) 条 · 其他类型未选 \(activePreview.excludedCount) 条")
-                            .font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if activePreview.rows.allSatisfy({$0.state == .existing}){
                         Text("全部来源已存在，默认不覆盖。若要更新定义，可手动全选后确定。")
-                            .font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if refreshRequired{
                         Button("刷新导入预览"){refreshPreview()}.foregroundStyle(chrome.accent)
@@ -69,12 +69,10 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                     }.buttonStyle(.borderless)
                     Text(row.state == .new ? "新增":row.state == .update ? "更新":"已有").foregroundStyle(.secondary).font(.subheadline)
                     Button("打开"){inspected=row}.buttonStyle(.borderless).font(.subheadline)
-                }.padding(.vertical,4).listRowBackground(Color.clear)
+                }.padding(.vertical,4)
                 }
-            }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+            }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}
             .navigationTitle(activePreview.kind.map{$0 == .rss ? "导入订阅源":"导入书源"} ?? "导入来源").readerThemedNavigation()
-            .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
-            .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .toolbar{
                 ToolbarItem(placement:.topBarTrailing){Button("自定义分组"){groupDialog=true}}
                 ToolbarItem(placement:.topBarTrailing){Menu{

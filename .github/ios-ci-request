@@ -1,2 +1,2 @@
 E
-Native-only UI structural replacement and explicit iOS 26 SDK + linked device binary verification; no release until validated.
+Native UI cleanup: remove dead self-drawn popup/search/tab transitions, native import presentation and Dynamic Type; retain import logic and themes.

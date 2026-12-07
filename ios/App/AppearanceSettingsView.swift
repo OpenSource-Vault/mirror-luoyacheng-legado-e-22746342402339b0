@@ -44,7 +44,6 @@ struct AppearanceSettingsView:View{
     @State private var naming=false
     @State private var saveNight=false
     @State private var themeName=""
-    @State private var shadowEditor=false
     @State private var fontEditor=false
     @State private var startupInfo=false
     @State private var statusInfo=false
@@ -106,7 +105,6 @@ struct AppearanceSettingsView:View{
             Button("白天"){appearance = .light}
             Button("夜间"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
-        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);ReaderNumberRow(title:"阴影大小",value:$navShadow,range:0...24);Button("确认"){shadowEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(190)])}
         .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(190)])}
         .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.medium])}
         .alert("启动界面样式",isPresented:$startupInfo){Button("确定"){}}message:{Text("iOS 系统启动屏由应用构建时配置，无法像 Android 一样在运行时更换。")}

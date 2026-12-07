@@ -134,38 +134,6 @@ struct ReaderPageBackground:View{
         .accessibilityHidden(true)
     }
 }
-struct ReaderHeaderSearch:View{
-    let placeholder:String
-    @Binding var text:String
-    @Environment(\.readerChrome) private var chrome
-    var body:some View{
-        HStack(spacing:6){
-            Image(systemName:"magnifyingglass").font(.system(size:16,weight:.medium))
-                .accessibilityHidden(true)
-            TextField("",text:$text,prompt:Text(placeholder).foregroundColor(chrome.headerInk.opacity(0.92)))
-                .textFieldStyle(.plain).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .submitLabel(.search).accessibilityLabel(placeholder)
-            if !text.isEmpty{Button{ text="" }label:{Image(systemName:"xmark.circle.fill").font(.system(size:14))}.buttonStyle(.plain).accessibilityLabel("清空搜索")}
-        }.font(.system(size:16*chrome.fontScale)).foregroundStyle(chrome.headerInk)
-        .padding(.horizontal,10).frame(minHeight:34)
-        .modifier(ReaderSearchSurface())
-    }
-}
-private struct ReaderSearchSurface:ViewModifier{
-    @Environment(\.readerChrome) private var chrome
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ViewBuilder func body(content:Content)->some View{
-        if reduceTransparency{content.background(Color(uiColor:.secondarySystemBackground),in:Capsule())}
-        else{
-            #if compiler(>=6.2)
-            if #available(iOS 26.0,*){content.glassEffect(.regular,in:Capsule())}
-            else{content.background(.regularMaterial,in:Capsule())}
-            #else
-            content.background(.regularMaterial,in:Capsule())
-            #endif
-        }
-    }
-}
 struct ReaderHeaderIcon:View{
     let name:String
     @Environment(\.readerChrome) private var chrome
@@ -175,10 +143,12 @@ struct ReaderSettingsLabel:View{
     let title:String
     var subtitle:String=""
     @Environment(\.readerChrome) private var chrome
+    @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
+    @ScaledMetric(relativeTo:.subheadline) private var subtitleSize:CGFloat=15
     var body:some View{
         VStack(alignment:.leading,spacing:6){
-            Text(title).font(.body).foregroundStyle(.primary)
-            if !subtitle.isEmpty{Text(subtitle).font(.subheadline).foregroundStyle(.secondary)}
+            Text(title).font(.system(size:titleSize*CGFloat(chrome.fontScale))).foregroundStyle(.primary)
+            if !subtitle.isEmpty{Text(subtitle).font(.system(size:subtitleSize*CGFloat(chrome.fontScale))).foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
     }
 }
@@ -489,60 +459,6 @@ struct ReaderOriginalCheck:View{
     }
 }
 
-/// Unified application menus: light frosted surface, readable text,
-/// rounded corners and an outside dismissal target. System permission and
-/// Files panels remain native. Reduce Motion disables entrance movement.
-struct ReaderOriginalPopup<Content:View>:View{
-    let count:Int
-    let close:()->Void
-    @ViewBuilder var content:()->Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared=false
-    @Environment(\.readerChrome) private var chrome
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    var body:some View{
-        GeometryReader{geo in
-            ZStack(alignment:.topTrailing){
-                Rectangle().fill(Color.black.opacity(reduceTransparency ? 0.28 : 0.12))
-                    .contentShape(Rectangle()).onTapGesture(perform:close)
-                    .accessibilityHidden(true)
-                ScrollView{
-                    VStack(spacing:0,content:content)
-                }
-                .frame(width:min(max(geo.size.width*0.64,220),min(geo.size.width-16,340)),
-                       height:min(CGFloat(max(1,count))*48+12,max(48,geo.size.height-16)))
-                .readerGlass(radius:24,tint:chrome.background)
-                .padding(.top,6).padding(.trailing,8)
-                .scaleEffect(appeared || reduceMotion ? 1:0.96,anchor:.topTrailing)
-                .opacity(appeared || reduceMotion ? 1:0)
-                .accessibilityElement(children:.contain)
-                .accessibilityAction(.escape){close()}
-            }
-        }
-        .onAppear{
-            withAnimation(reduceMotion ? nil:.easeOut(duration:0.18)){appeared=true}
-        }
-        .transition(.opacity)
-    }
-}
-struct ReaderPopupRow:View{
-    let title:String
-    var icon:String?=nil
-    var checked:Bool?=nil
-    var centered=false
-    @Environment(\.readerChrome) private var chrome
-    @Environment(\.isEnabled) private var enabled
-    var body:some View{
-        HStack(spacing:12){
-            if let icon{Image(systemName:icon).font(.system(size:18)).frame(width:23)}
-            if centered{Spacer(minLength:0)}
-            Text(title).font(.system(size:16*chrome.fontScale)).lineLimit(2)
-            Spacer(minLength:0)
-            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? chrome.accent:Color.secondary)}
-        }.foregroundStyle(enabled ? Color.primary:Color.secondary).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
-    }
-}
-
 private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -554,17 +470,3 @@ extension View{
     func readerThemedNavigation()->some View{modifier(ReaderThemedNavigation())}
 }
 
-/// Preserve each NavigationStack and its list state. Animate only its
-/// presentation on selection, not the identity of the destination.
-struct ReaderTabEntrance:ViewModifier{
-    let active:Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var visible=true
-    func body(content:Content)->some View{
-        content.opacity(visible || reduceMotion ? 1:0.92)
-            .onChange(of:active,initial:true){_,isActive in
-                if !isActive{visible=false}
-                else{withAnimation(reduceMotion ? nil:.easeOut(duration:0.20)){visible=true}}
-            }
-    }
-}
