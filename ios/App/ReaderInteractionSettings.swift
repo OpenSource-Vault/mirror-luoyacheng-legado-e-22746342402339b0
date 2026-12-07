@@ -30,7 +30,7 @@ struct ReaderInteractionSettings:View{
                 }.padding()
                 Button("恢复默认手势"){value.zones=ReaderInteraction().zones}.padding()
                 Spacer()
-            }.navigationTitle("点击区域")
+            }.navigationTitle("点击区域").readerThemedNavigation()
         }
         DisclosureGroup("逐项设置点击动作"){
             ForEach(0..<9,id:\.self){index in

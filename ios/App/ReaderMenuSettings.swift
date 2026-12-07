@@ -17,6 +17,6 @@ struct ReaderMenuSettings:View{
                 }
             }
             Button("恢复默认菜单"){value.menu=ReaderMenuAction.allCases}
-        }.navigationTitle("阅读菜单").toolbar{EditButton()}
+        }.navigationTitle("阅读菜单").readerThemedNavigation().toolbar{EditButton()}
     }
 }

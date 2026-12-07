@@ -155,7 +155,7 @@ import LocalBookCore
             }}
             if readerMenuVisible && !message.isEmpty,content != nil{Text(message).font(.caption).foregroundStyle(Color(cgColor:palette.foreground))}
             if !saveError.isEmpty{Text(saveError).font(.caption).foregroundStyle(.red)}
-        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background{GeometryReader{geo in ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped().opacity(preferences.backgroundOpacity)}}}.ignoresSafeArea()}.navigationTitle(chapter?.title ?? "阅读").navigationBarTitleDisplayMode(.inline)
+        }.padding(EdgeInsets(top:CGFloat(layout.top),leading:CGFloat(layout.left),bottom:CGFloat(layout.bottom),trailing:CGFloat(layout.right))).foregroundStyle(Color(cgColor:palette.foreground)).background{GeometryReader{geo in ZStack{Color(cgColor:palette.background);if let asset=preferences.backgroundAsset{Image(asset).resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped().opacity(preferences.backgroundOpacity)}}}.ignoresSafeArea()}.navigationTitle(chapter?.title ?? "阅读").readerThemedNavigation()
         .toolbar(readerMenuVisible || content==nil ? .visible:.hidden,for:.navigationBar)
         .toolbar(.hidden,for:.tabBar)
         .statusBarHidden(layout.hideStatusBar && !readerMenuVisible)
@@ -265,7 +265,7 @@ import LocalBookCore
     private func settingsSheets<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$brightnessSheet){
-            NavigationStack{Form{HStack{Image(systemName:"sun.min");Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max")};Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
+            NavigationStack{Form{HStack{Image(systemName:"sun.min");Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max")};Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
         }
         .sheet(isPresented:$sourceAdvancedSheet){
             NavigationStack{Form{
@@ -273,9 +273,9 @@ import LocalBookCore
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork)
                 Toggle("保存书源脚本变量",isOn:$persistVariables)
                 if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin)}
-            }.disabled(work != nil).navigationTitle("书源高级设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){sourceAdvancedSheet=false}}}}
+            }.disabled(work != nil).navigationTitle("书源高级设置").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){sourceAdvancedSheet=false}}}}
         }
-        .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
+        .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
 
@@ -346,7 +346,7 @@ import LocalBookCore
                 Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url)}.disabled(work != nil)}}
             }
             }.listStyle(.plain).searchable(text:$directoryQuery,prompt:"搜索目录")
-        }.navigationTitle("目录").toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
+        }.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
                 Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}

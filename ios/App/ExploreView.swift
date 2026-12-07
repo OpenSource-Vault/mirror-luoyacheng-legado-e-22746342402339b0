@@ -167,9 +167,9 @@ import WebLoginCore
         List{
             if settingsExpanded{requestSection}
             resultSection
-            if work != nil{ProgressView().frame(maxWidth:.infinity).padding(8)}
+            if work != nil{HStack{ProgressView();Text("正在加载第 \(page) 页").font(.caption);Spacer();Button("取消",role:.cancel){cancelLoading()}}.buttonStyle(.borderless).padding(.vertical,8)}
             if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary)}
-            if pageFailed{Button("重试"){pageFailed=false;load()}}
+            if pageFailed{Button("重试"){load()}.disabled(work != nil)}
             if loadedPage != nil,!hits.isEmpty,!reachedEnd,!pageFailed,work==nil{
                 Color.clear.frame(height:1).id(loadedPage).onAppear{scheduleNextPage()}
             }
@@ -192,7 +192,7 @@ import WebLoginCore
     private var resultSection:some View{
             Section{
                 if hits.isEmpty{
-                    Text(loadedPage==nil ? "正在加载或暂无结果":"该页暂无书籍").foregroundStyle(.secondary)
+                    Text(work != nil ? "正在加载…" : (pageFailed ? "尚未加载成功":"暂无书籍")).foregroundStyle(.secondary)
                 }else if grid{
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:130),spacing:12)],alignment:.leading,spacing:12){
                         ForEach(hits){hit in
@@ -214,7 +214,7 @@ import WebLoginCore
         Section{
             Stepper("页码 \(page)",value:$page,in:1...100).disabled(work != nil)
             HStack{
-                if work != nil{ProgressView();Button("取消",role:.cancel){work?.cancel()}}
+                if work != nil{ProgressView();Button("取消",role:.cancel){cancelLoading()}}
                 else{
                     Button(loadedPage==page ? "刷新本页":"加载该页",systemImage:"arrow.clockwise"){load()}
                 }
@@ -232,16 +232,19 @@ import WebLoginCore
         }
     }
     private func scheduleNextPage(){
-        guard nextPageTask==nil,!reachedEnd,!pageFailed,let loadedPage,loadedPage<100 else{return}
+        guard pageActive,nextPageTask==nil,!reachedEnd,!pageFailed,let loadedPage,loadedPage<100 else{return}
         nextPageTask=Task{@MainActor in
             defer{nextPageTask=nil}
             do{try await Task.sleep(for:.milliseconds(200));try Task.checkCancellation()}catch{return}
-            guard work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
+            guard pageActive,work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
             page=loadedPage+1;load(continuing:true)
         }
     }
+    private func cancelLoading(){
+        nextPageTask?.cancel();work?.cancel();covers.cancel();pageFailed=true;message="已取消，可手动重试"
+    }
     private func loadAvailableCovers(){
-        guard pageActive,let activePermission else{return}
+        guard pageActive,!pageFailed,let activePermission else{return}
         covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:activePermission])
     }
     private func load(continuing:Bool=false){
@@ -275,7 +278,7 @@ import WebLoginCore
                 else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted});reachedEnd=hits.count==previous}
                 loadedPage=current;reachedEnd=reachedEnd || current>=100;message=hits.isEmpty ? "暂无书籍":""
                 covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:permission])
-            }catch is CancellationError{message="已取消"}catch{pageFailed=true;message="加载失败："+error.localizedDescription}
+            }catch is CancellationError{pageFailed=true;message="已取消，可手动重试"}catch{pageFailed=true;message="加载失败："+error.localizedDescription}
         }
     }
 }

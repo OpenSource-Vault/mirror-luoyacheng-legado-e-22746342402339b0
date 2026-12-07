@@ -15,7 +15,7 @@ struct OriginalReaderBehaviorView:View{
             Toggle("显示亮度调节",isOn:binding(\.showBrightness))
             ReaderNumberRow(title:"翻页触摸阈值",value:binding(\.touchSlop),range:15...100,step:5)
             ReaderInteractionSettings(value:Binding(get:{preferences.controls},set:{preferences.controls=$0}))
-        }.navigationTitle("阅读设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
+        }.navigationTitle("阅读设置").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
     }
 }
 struct OriginalReaderPaddingView:View{
@@ -27,7 +27,7 @@ struct OriginalReaderPaddingView:View{
             Section("页眉"){Toggle("显示分隔线",isOn:binding(\.headerLine));row("上",\.headerTop,max:30);row("下",\.headerBottom,max:30);row("左",\.headerLeft,max:30);row("右",\.headerRight,max:30)}
             Section("正文"){row("上",\.top,max:60);row("下",\.bottom,max:60);row("左",\.left,max:60);row("右",\.right,max:60)}
             Section("页脚"){Toggle("显示分隔线",isOn:binding(\.footerLine));row("上",\.footerTop,max:30);row("下",\.footerBottom,max:30);row("左",\.footerLeft,max:30);row("右",\.footerRight,max:30)}
-        }.navigationTitle("边距")
+        }.navigationTitle("边距").readerThemedNavigation()
     }
 }
 struct OriginalReaderTipsView:View{
@@ -45,6 +45,6 @@ struct OriginalReaderTipsView:View{
                 TextField("文字颜色 HEX（留空默认）",text:Binding(get:{preferences.layout.tipColor ?? ""},set:{var v=preferences.layout;v.tipColor=$0.isEmpty ? nil:$0;if $0.isEmpty || ReadingPreferences.rgb($0) != nil{preferences.layout=v}}))
                 TextField("分隔线颜色 HEX（留空默认）",text:Binding(get:{preferences.layout.dividerColor ?? ""},set:{var v=preferences.layout;v.dividerColor=$0.isEmpty ? nil:$0;if $0.isEmpty || ReadingPreferences.rgb($0) != nil{preferences.layout=v}}))
             }
-        }.navigationTitle("信息")
+        }.navigationTitle("信息").readerThemedNavigation()
     }
 }

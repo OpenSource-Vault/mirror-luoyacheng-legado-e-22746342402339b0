@@ -72,7 +72,7 @@ import UniformTypeIdentifiers
                     Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
                     if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
                 }
-                if work != nil {ProgressView("正在加载…")}
+                if work != nil {HStack{ProgressView("正在加载…");Spacer();Button("取消",role:.cancel){pendingAction=0;work?.cancel()}}.buttonStyle(.borderless)}
                 else if detail==nil{Button("重新加载"){load(allowScript:true,allowPOST:allowPOST)}}
                 if let detail {
                     if switchFrom != nil {
@@ -103,7 +103,7 @@ import UniformTypeIdentifiers
                 }.frame(height:50).readerGlass(radius:26).padding(.horizontal,12).padding(.bottom,4)
             }
         }
-        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
+        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission)}}
         .task{
             guard !initialLoad else{return};initialLoad=true
@@ -345,7 +345,7 @@ import UniformTypeIdentifiers
                 Toggle("显示快捷功能",isOn:$quickActions)
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
-            }.navigationTitle("书架布局")}.presentationDetents([.medium])}
+            }.navigationTitle("书架布局").readerThemedNavigation()}.presentationDetents([.medium])}
             .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){shelfGroupDialog
             }
             .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
@@ -423,7 +423,7 @@ import UniformTypeIdentifiers
                     Text("开启即授权当前启用书源的前台匿名静态访问，30分钟后需重新确认。不会自动续权、运行 JS 或使用登录会话。每批最多10本，跳过正在下载的书籍。").font(.caption)
                     Text(autoRefreshStatus).font(.caption)
                     Button("完成"){autoRefreshSettings=false}
-                }.navigationTitle("自动更新")}
+                }.navigationTitle("自动更新").readerThemedNavigation()}
     }
     private func updateAutoRefresh(_ enabled:Bool){
         if enabled{
@@ -791,7 +791,7 @@ import UniformTypeIdentifiers
                 }footer:{Text("拖动右侧手柄调整整个书架的顺序。保存后，选择“手动顺序”排序即可显示；不会改变阅读进度、分组或其他排序设置。")}
                 if !orderError.isEmpty{Text(orderError).font(.caption).foregroundStyle(.red)}
             }.environment(\.editMode,.constant(.active))
-            .navigationTitle("手动调整顺序").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("手动调整顺序").readerThemedNavigation()
             .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){ordering=false}.disabled(orderSaving)}
                 ToolbarItem(placement:.confirmationAction){Button("保存"){saveManualOrder()}.disabled(orderSaving)}
@@ -955,7 +955,7 @@ import UniformTypeIdentifiers
             if !refreshStatus.isEmpty{Text(refreshStatus).font(.caption)}
             if !error.isEmpty{Text(error)}
             ForEach(chapters,id:\.url){chapter in chapterRow(chapter).disabled(refreshing != nil)}
-        }.navigationTitle(book.title).onAppear{Task{await reload()}}
+        }.navigationTitle(book.title).readerThemedNavigation().onAppear{Task{await reload()}}
             .confirmationDialog("重新访问此书源并更新目录？",isPresented:$refreshConfirm,titleVisibility:.visible){
                 Button("静态规则更新"){refreshTOC(allowScript:false)}
                 Button("允许 JS 更新"){refreshTOC(allowScript:true)}

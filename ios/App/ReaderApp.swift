@@ -200,13 +200,13 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     NavigationLink("离线规则调试"){RuleDebugView()}
                     NavigationLink("离线脚本调试"){ScriptDebugView()}
                     Toggle("暂停全部自动任务",isOn:$tasksPaused)
-                }.listStyle(.plain).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").navigationBarTitleDisplayMode(.inline)}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
+                }.listStyle(.plain).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").readerThemedNavigation()}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
             }
             Section("其它"){
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","ic_history")}
                 NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","ic_folder_outline")}
-                NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于")}label:{preference("关于","","ic_cfg_about")}
+                NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于").readerThemedNavigation()}label:{preference("关于","","ic_cfg_about")}
                 Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)

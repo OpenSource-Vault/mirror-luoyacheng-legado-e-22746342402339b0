@@ -81,7 +81,7 @@ struct ReaderLiveLayoutPanel:View{
                         VStack{Image(item.asset).resizable().scaledToFill().frame(height:78).clipped();Text(item.name).font(.caption2)}
                     }.buttonStyle(.plain)
                 }
-            }.padding()}.navigationTitle("背景图片").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){images=false}}}}
+            }.padding()}.navigationTitle("背景图片").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){images=false}}}}
         }
     }
     @ViewBuilder private var panelContent:some View{

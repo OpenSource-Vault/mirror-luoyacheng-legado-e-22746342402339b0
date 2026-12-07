@@ -27,7 +27,7 @@ struct OriginalAppThemeLibraryView:View{
                     Button("保存夜间主题"){night=true;name="";naming=true}
                 }
                 if !message.isEmpty{Text(message).font(.caption)}
-            }.navigationTitle("主题列表")
+            }.navigationTitle("主题列表").readerThemedNavigation()
             .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}
                 ToolbarItem(placement:.topBarTrailing){Menu{

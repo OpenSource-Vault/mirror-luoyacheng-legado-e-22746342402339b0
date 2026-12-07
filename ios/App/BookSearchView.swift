@@ -38,6 +38,7 @@ import SigmaCore
     @State private var hits:[SearchHit]=[]
     @State private var searchPermissions:[String:SearchPermission]=[:]
     @State private var pageActive=false
+    @State private var stopCoverLoading=false
     @State private var editionGroup:SearchGroup?
     @State private var outcomes:[SearchOutcome]=[]
     @State private var total=0
@@ -88,7 +89,7 @@ import SigmaCore
                                     VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
                                 }
                             }else{Text("来源已停用或删除")}
-                        }.navigationTitle(group.primary.name)}
+                        }.navigationTitle(group.primary.name).readerThemedNavigation()}
                     }label:{
                         HStack(alignment:.top,spacing:12){
                             ReaderResultBookCover(title:group.primary.name,image:covers.image(for:group.primary,source:records.first{$0.id==group.primary.sourceID})).frame(width:66,height:90)
@@ -112,7 +113,7 @@ import SigmaCore
             ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).focused($searchFocused).onSubmit{if canStart{start()}else{scopeSheet=true}}.disabled(work != nil)}
             ToolbarItem(placement:.topBarTrailing){
                 if work != nil{
-                    Button{work?.cancel()}label:{ProgressView(value:Double(outcomes.count),total:Double(max(1,total))).progressViewStyle(.circular).tint(chrome.headerInk)}
+                    Button{cancelSearch()}label:{ProgressView(value:Double(outcomes.count),total:Double(max(1,total))).progressViewStyle(.circular).tint(chrome.headerInk)}
                         .accessibilityLabel("停止搜索")
                 }else{
                     Button{if canStart{start()}else{scopeSheet=true}}label:{ReaderHeaderIcon(name:"magnifyingglass")}
@@ -135,10 +136,13 @@ import SigmaCore
                             BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])
                         }label:{VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption).foregroundStyle(.secondary)}}
                     }
-                }.navigationTitle("选择书源").toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){editionGroup=nil}}}
+                }.navigationTitle("选择书源").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){editionGroup=nil}}}
             }
         }
-        .sheet(isPresented:$showLog){NavigationStack{List(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}.navigationTitle("日志")}}
+        .sheet(isPresented:$showLog){NavigationStack{List{
+            Section("搜索概况"){LabeledContent("已完成",value:"\(outcomes.count)/\(total)");LabeledContent("失败书源",value:"\(outcomes.filter{$0.error != nil}.count)");LabeledContent("结果数",value:"\(hits.count)")}
+            Section("失败详情"){if !outcomes.contains(where:{$0.error != nil}){Text("暂无失败记录").foregroundStyle(.secondary)};ForEach(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}}
+        }.navigationTitle("搜索日志").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showLog=false}}}}}
         .task {if let old=switchFrom,query.isEmpty{query=old.title}}
         .task{
             guard !initialized else{return};initialized=true
@@ -164,7 +168,7 @@ import SigmaCore
                                 Image(systemName:selected.contains(source.id) ? "checkmark.circle.fill" : "circle")
                             }
                         }.buttonStyle(.plain)
-                    }.navigationTitle("选择书源")
+                    }.navigationTitle("选择书源").readerThemedNavigation()
                 }.disabled(work != nil)
                 Toggle("精确匹配书名或作者",isOn:$exact)
                 Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
@@ -172,7 +176,7 @@ import SigmaCore
                 Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
                 Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
                 Toggle("使用已选来源的登录会话",isOn:$allowLogin).disabled(work != nil)
-                if work != nil { Button("取消搜索",role:.cancel){work?.cancel()} }
+                if work != nil { Button("取消搜索",role:.cancel){cancelSearch()} }
                 else {Button("搜索"){scopeSheet=false;start()}.disabled(!canStart)}
                 Text("搜索会向已选的启用书源发送关键词并加载同源封面。默认匿名 HTTPS，JS 仅限隔离计算。POST、脚本联网、登录和变量保存为可选高级权限。仅选择可信且有权访问的来源。").font(.caption).foregroundStyle(.secondary)
             }
@@ -207,8 +211,11 @@ import SigmaCore
             Button{sort = .title;searchSortPopup=false}label:{ReaderPopupRow(title:"书名",checked:sort == .title)}.buttonStyle(.plain)
         }
     }
+    private func cancelSearch(){
+        stopCoverLoading=true;work?.cancel();covers.cancel()
+    }
     private func loadAvailableCovers(){
-        guard pageActive,!executedQuery.isEmpty else{return}
+        guard pageActive,!stopCoverLoading,!executedQuery.isEmpty else{return}
         covers.load(primaryHits,sources:records,repository:repository,transport:transport,permissions:searchPermissions)
     }
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
@@ -222,7 +229,7 @@ import SigmaCore
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
         searchPermissions=permissions
-        searchFocused=false;remember(keyword);scopeSheet=false;covers.reset()
+        searchFocused=false;remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         work=Task { @MainActor in
@@ -241,6 +248,7 @@ import SigmaCore
                     }
                 }
                 }
+                try Task.checkCancellation()
                 status="搜索结束 · \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败"
                 if !Task.isCancelled{loadAvailableCovers()}
             }catch is CancellationError{status="搜索已取消，保留已完成结果"}

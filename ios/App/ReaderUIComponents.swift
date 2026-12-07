@@ -477,10 +477,12 @@ struct ReaderOriginalPopup<Content:View>:View{
     @ViewBuilder var content:()->Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared=false
+    @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.topTrailing){
-                Rectangle().fill(.ultraThinMaterial).opacity(0.16)
+                Rectangle().fill(Color.black.opacity(reduceTransparency ? 0.28 : 0.12))
                     .contentShape(Rectangle()).onTapGesture(perform:close)
                     .accessibilityHidden(true)
                 ScrollView{
@@ -488,13 +490,13 @@ struct ReaderOriginalPopup<Content:View>:View{
                 }
                 .frame(width:min(max(geo.size.width*0.64,220),min(geo.size.width-16,340)),
                        height:min(CGFloat(max(1,count))*48+12,max(48,geo.size.height-16)))
-                .readerGlass(radius:24,tint:.white)
-                .environment(\.colorScheme,.light)
+                .readerGlass(radius:24,tint:chrome.background)
                 .shadow(color:.black.opacity(0.16),radius:16,x:0,y:8)
                 .padding(.top,6).padding(.trailing,8)
                 .scaleEffect(appeared || reduceMotion ? 1:0.96,anchor:.topTrailing)
                 .opacity(appeared || reduceMotion ? 1:0)
                 .accessibilityElement(children:.contain)
+                .accessibilityAction(.escape){close()}
             }
         }
         .onAppear{
@@ -516,8 +518,8 @@ struct ReaderPopupRow:View{
             if centered{Spacer(minLength:0)}
             Text(title).font(.system(size:16*chrome.fontScale)).lineLimit(2)
             Spacer(minLength:0)
-            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? Color.black:Color.gray)}
-        }.foregroundStyle(enabled ? Color.black:Color.gray).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
+            if let checked{Image(systemName:checked ? "checkmark.square.fill":"square").foregroundStyle(checked ? chrome.accent:Color.secondary)}
+        }.foregroundStyle(enabled ? Color.primary:Color.secondary).padding(.horizontal,16).frame(height:48).contentShape(Rectangle())
     }
 }
 

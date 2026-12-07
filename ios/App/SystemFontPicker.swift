@@ -36,7 +36,7 @@ import UniformTypeIdentifiers
                     }
                 }
             }
-        }.navigationTitle("系统与自定义字体").searchable(text:$query)
+        }.navigationTitle("系统与自定义字体").readerThemedNavigation().searchable(text:$query)
             .task{ReaderFontLibrary.shared.restore();imported=ReaderFontLibrary.shared.names}
             .fileImporter(isPresented:$picking,allowedContentTypes:[UTType(filenameExtension:"ttf") ?? .data,UTType(filenameExtension:"otf") ?? .data]){result in
                 do{let name=try ReaderFontLibrary.shared.importFile(result.get());imported=ReaderFontLibrary.shared.names;selected=name;message="字体已导入"}
