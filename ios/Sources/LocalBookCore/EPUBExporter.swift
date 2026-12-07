@@ -13,7 +13,7 @@ public enum EPUBExporter{
         }))
         return clean.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&apos;")
     }
-    public static func build(book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:])throws->Data{
+    public static func build(book:LibraryRecord,chapters:[ChapterRecord],bodies:[String:String],assets:[String:Data]=[:],includeChapterHeading:Bool=true)throws->Data{
         guard !chapters.isEmpty,chapters.count<=4096,Set(chapters.map(\.url)).count==chapters.count,Set(chapters.map(\.index)).count==chapters.count,
               chapters.allSatisfy({$0.bookURL==book.id && $0.index>=0 && $0.title.utf8.count<=8192}),
               book.title.utf8.count<=8192,book.author.utf8.count<=8192 else{throw EPUBExportError.invalid}
@@ -50,7 +50,8 @@ public enum EPUBExporter{
             let id="ch\(index)",path=id+".xhtml",heading=xml(chapter.title)
             let body=xml(bodies[chapter.url]!).replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n").replacingOccurrences(of:"\n",with:"<br/>")
             let images=chapter.localImageAssets.compactMap{names[$0]}.map{"<p><img src=\"\($0)\" alt=\"插图\"/></p>"}.joined()
-            let page="<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>\(heading)</title><style>body{line-height:1.7;} img{max-width:100%;height:auto;}</style></head><body><h1>\(heading)</h1><p>\(body)</p>\(images)</body></html>"
+            let visibleHeading=includeChapterHeading ? "<h1>\(heading)</h1>":""
+            let page="<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>\(heading)</title><style>body{line-height:1.7;} img{max-width:100%;height:auto;}</style></head><body>\(visibleHeading)<p>\(body)</p>\(images)</body></html>"
             try write("OPS/"+path,page)
             manifest+="<item id=\"\(id)\" href=\"\(path)\" media-type=\"application/xhtml+xml\"/>"
             spine+="<itemref idref=\"\(id)\"/>"

@@ -14,6 +14,7 @@ import OfflineCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    var resumeOnAppear=false
     @State private var job:OfflineJob?
     @State private var stored=Set<String>()
     @State private var start=1
@@ -62,10 +63,10 @@ import OfflineCore
                     Button("取消任务（保留已下载正文）",role:.destructive){remove(false)}.disabled(!ready || job==nil)
                     Button("清除本书离线正文",role:.destructive){clear=true}.disabled(!ready || stored.isEmpty)
                 }
-                Text(message).font(.caption)
+                if !message.isEmpty{Text(message).font(.caption)}
             }
         }.navigationTitle("离线下载").readerThemedNavigation()
-        .task{end=max(1,min(1000,chapters.count));await reload();ready=true}
+        .task{end=max(1,min(1000,chapters.count));await reload();ready=true;if resumeOnAppear,job != nil,source != nil{newTask=false;confirm=true}}
         .confirmationDialog("访问可信书源并下载正文？",isPresented:$confirm,titleVisibility:.visible){Button("开始"){run()}}message:{Text("仅下载你有权访问的正文；跳过标记付费章节，不绕过访问限制。新任务替换旧任务范围，已保存正文保留。")}
         .confirmationDialog("清除本书永久离线正文？",isPresented:$clear,titleVisibility:.visible){Button("清除",role:.destructive){remove(true)}}message:{Text("保留书架、目录、阅读进度和书签。")}
         .onDisappear{work?.cancel()}

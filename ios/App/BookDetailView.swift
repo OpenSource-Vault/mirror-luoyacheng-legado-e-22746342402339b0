@@ -713,15 +713,7 @@ import UniformTypeIdentifiers
         }
     }
     private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}
-    private var jobList:some View{
-        List{
-            ForEach(jobs,id:\.id){job in
-                if let book=books.first(where:{$0.id==job.bookID}){
-                    NavigationLink(book.title){destination(book)}
-                }
-            }
-        }.navigationTitle("下载任务").readerThemedNavigation()
-    }
+    private var jobList:some View{ReaderCacheExportView(repository:repository,records:records,transport:transport,cache:cache,initialGroup:group)}
     private var shelfMenu:some View{
         Menu{
             Button("更新目录",systemImage:"arrow.clockwise"){batchRefresh=true}.disabled(refreshSelection.isEmpty)

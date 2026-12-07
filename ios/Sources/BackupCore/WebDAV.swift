@@ -15,9 +15,9 @@ public enum WebDAVError:Error,LocalizedError{
 public struct WebDAVEndpoint:Sendable{
     public let url:URL
     private let authorization:String?
-    public init(address:String,username:String="",password:String="")throws{
+    public init(address:String,username:String="",password:String="",allowBookExport:Bool=false)throws{
         guard address.utf8.count<=8192,let url=URL(string:address),HTTPSOrigin(url) != nil,
-              ["readerbackup","readerprogress"].contains(url.pathExtension.lowercased()),url.query==nil,url.fragment==nil,
+              (allowBookExport ? ["txt","epub","jpg"]:["readerbackup","readerprogress"]).contains(url.pathExtension.lowercased()),url.query==nil,url.fragment==nil,
               !username.contains(":"),username.utf8.count<=1024,password.utf8.count<=4096,
               !username.contains("\r"),!username.contains("\n"),!password.contains("\r"),!password.contains("\n"),
               !username.isEmpty || password.isEmpty else{throw WebDAVError.invalid}
@@ -93,6 +93,15 @@ public actor WebDAVClient{
         guard [200,201,204].contains(status) else{throw WebDAVError.refused(status)}
         let result=try await downloadProgress(endpoint)
         guard result==value else{throw WebDAVError.mismatch}
+    }
+    /// Separate explicit book-export path. Never treats a book as a database backup.
+    public func uploadBookExport(_ data:Data,to endpoint:WebDAVEndpoint)async throws{
+        guard ["txt","epub","jpg"].contains(endpoint.url.pathExtension.lowercased()),!data.isEmpty,data.count<=EncryptedBackup.maxBytes else{throw WebDAVError.invalid}
+        guard !(try await probe(endpoint)) else{throw WebDAVError.refused(412)}
+        let (status,_)=try await send(endpoint.request(method:"PUT",data:data),limit:65536)
+        guard [200,201,204].contains(status) else{throw WebDAVError.refused(status)}
+        let (returnedStatus,returned)=try await send(endpoint.request(method:"GET"),limit:EncryptedBackup.maxBytes)
+        guard returnedStatus==200,BackupFormat.digest(returned)==BackupFormat.digest(data) else{throw WebDAVError.mismatch}
     }
     public func uploadNew(_ data:Data,to endpoint:WebDAVEndpoint)async throws{
         guard endpoint.url.pathExtension.lowercased()=="readerbackup" else{throw WebDAVError.invalid}
