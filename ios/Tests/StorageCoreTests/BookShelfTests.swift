@@ -19,6 +19,11 @@ final class BookShelfTests:XCTestCase {
         try store.saveOffline(OfflineChapter(title:"末章",text:"正文"),chapter:chapters[1200],job:job)
         XCTAssertEqual(try store.offlineURLs(bookID:book.id),Set([chapters[1200].url]))
         XCTAssertThrowsError(try store.setOfflineJob(OfflineJob(bookID:book.id,origin:job.origin,urls:job.urls+["https://example.test/missing"])))
+        try store.setShelfCover(bookID:book.id,url:"https://images.example.test/cover.jpg")
+        XCTAssertEqual(try store.book(id:book.id)?.fields["readerCoverOverride"],.string("https://images.example.test/cover.jpg"))
+        XCTAssertThrowsError(try store.setShelfCover(bookID:book.id,url:"http://example.test/cover.jpg"))
+        try store.setShelfCover(bookID:book.id,url:nil)
+        XCTAssertNil(try store.book(id:book.id)?.fields["readerCoverOverride"])
     }
 
     func testOriginalSixShelfSortsAndStableTies(){

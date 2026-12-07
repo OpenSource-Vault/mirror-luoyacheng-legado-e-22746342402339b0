@@ -32,7 +32,7 @@ import UniformTypeIdentifiers
     @State private var coverStatus=""
     @State private var status=""
     @State private var initialLoad=false
-    @State private var allowPOST=false
+    @State private var allowPOST=true
     @State private var coverWork:Task<Void,Never>?
     @State private var approveCover=false
     private var rawCover:String?{let raw=detail?.book.fields["coverUrl"]?.string;return raw?.isEmpty==false ? raw:hit.coverURL?.absoluteString}
@@ -56,27 +56,19 @@ import UniformTypeIdentifiers
                         RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.15))
                         if let cover{Image(uiImage:cover).resizable().scaledToFit()}
                         else{Text(detail?.book.title ?? hit.name).font(.subheadline).multilineTextAlignment(.center).padding(10)}
-                    }.frame(width:110,height:160)
-                    .onTapGesture{if cover==nil,rawCover != nil{approveCover=true}}
-                    if cover==nil,rawCover != nil{Button("加载封面",systemImage:"photo"){approveCover=true}.font(.caption);if !coverStatus.isEmpty{Text(coverStatus).font(.caption2).foregroundStyle(.secondary)}}
+                    }.frame(width:112,height:160).clipShape(RoundedRectangle(cornerRadius:8)).shadow(radius:5)
                     Text(detail?.book.title ?? hit.name).font(.title3).bold()
                     if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
-                Label(detail?.book.author ?? hit.author,systemImage:"person")
-                Label(hit.sourceName,systemImage:"globe")
-                Label(detail?.book.fields["latestChapterTitle"]?.string ?? hit.lastChapter,systemImage:"book.closed")
+                LabeledContent("作者",value:detail?.book.author ?? hit.author)
+                LabeledContent("来源",value:hit.sourceName)
+                LabeledContent("最新",value:detail?.book.fields["latestChapterTitle"]?.string ?? hit.lastChapter)
                 if let detail{
                     Button{showTOC=true}label:{HStack{Label("目录（\(detail.chapters.count)）",systemImage:"folder");Spacer();Text("查看目录").foregroundStyle(Color.accentColor)}}
                 }
-                Text(detail?.book.fields["intro"]?.string ?? hit.intro).font(.subheadline)
             }
+            Section("简介"){Text(detail?.book.fields["intro"]?.string ?? hit.intro).font(.subheadline)}
             Section {
-                if detailOptions{
-                    Toggle("允许 POST 请求",isOn:$allowPOST).disabled(work != nil)
-                    Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil)
-                    Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil)
-                    if (try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin).disabled(work != nil)}
-                }
                 if work != nil {HStack{ProgressView("正在加载…");Spacer();Button("取消",role:.cancel){pendingAction=0;work?.cancel()}}.buttonStyle(.borderless)}
                 else if detail==nil{Button("重新加载"){load(allowScript:true,allowPOST:allowPOST)}}
                 if let detail {
@@ -131,19 +123,16 @@ import UniformTypeIdentifiers
             loadCover()
             load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
-        .confirmationDialog("加载书籍封面？",isPresented:$approveCover,titleVisibility:.visible){
-            Button("加载"){loadCover(explicit:true)}
-        }message:{Text(coverConsent)}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
         .onDisappear{work?.cancel();coverWork?.cancel()}
     }
     @ViewBuilder private var detailMenuItems:some View{
         ShareLink(item:hit.bookURL){Label("分享书籍链接",systemImage:"square.and.arrow.up")}
         Button("刷新",systemImage:"arrow.clockwise"){pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}.disabled(work != nil)
-        Button("高级设置",systemImage:"gearshape"){detailOptions.toggle()}
+        if let detail,saved,switchFrom==nil{NavigationLink("书籍管理"){SavedTOCView(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache)}}
+        Button("刷新封面",systemImage:"photo"){loadCover(explicit:true)}
         Button("复制书籍链接",systemImage:"doc.on.doc"){UIPasteboard.general.string=hit.bookURL.absoluteString}
         if let url=detail?.book.tocURL{Button("复制目录链接",systemImage:"link"){UIPasteboard.general.string=url}}
-        Button("日志",systemImage:"list.bullet.rectangle"){showDetailLog=true}
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
@@ -199,14 +188,12 @@ import UniformTypeIdentifiers
     private func loadCover(explicit:Bool=false){
         coverWork?.cancel()
         guard let raw=rawCover else{return}
-        if let cached=ReaderSourceImage.cached(raw,source:source){cover=cached;coverStatus="";return}
-        guard ReaderSourceImage.target(raw,source:source,allowCrossOrigin:explicit) != nil else{coverStatus="封面来自外部图床，点击授权加载";return}
+        if !explicit,let cached=ReaderSourceImage.cached(raw,source:source){cover=cached;coverStatus="";return}
+        guard ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true) != nil else{return}
         coverWork=Task{@MainActor in
             do{
                 guard try await repository.load().contains(source) else{return}
-                let lease=activePermission?.authorization
-                if !explicit{guard let lease,lease.isActive(capability:.anonymousImage) else{return}}
-                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,authorization:explicit ? nil:lease,allowCrossOrigin:explicit)
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
                 try Task.checkCancellation()
                 guard try await repository.load().contains(source) else{return}
                 cover=image;coverStatus=""
@@ -289,9 +276,6 @@ import UniformTypeIdentifiers
     @State private var groupCoverDraft=Data()
     @State private var groupAliasDraft=""
     @State private var groupOnlyReadDraft=false
-    @State private var coverTarget:LibraryRecord?
-    @State private var shelfImages:[String:UIImage]=[:]
-    @State private var shelfImageTask:Task<Void,Never>?
     @State private var groupError:String?
     @State private var deletingGroup:String?
     @State private var groupMutation=false
@@ -418,8 +402,7 @@ import UniformTypeIdentifiers
     private var shelfLifecycle:some View{
         shelfActionPresentation
             .onAppear{Task{await reload();startAutoRefresh()}}
-            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil;shelfImageTask?.cancel()}
-            .confirmationDialog("访问书源以获取封面？",isPresented:Binding(get:{coverTarget != nil},set:{if !$0{coverTarget=nil}}),titleVisibility:.visible){Button("加载"){if let book=coverTarget{loadShelfCover(book)};coverTarget=nil}}message:{Text(shelfCoverConsent)}
+            .onDisappear{autoRefreshTask?.cancel();autoRefreshTask=nil}
             .onChange(of:scenePhase){_,phase in
                 if phase == .active{startAutoRefresh()}else{autoRefreshTask?.cancel();autoRefreshTask=nil}
             }
@@ -496,7 +479,7 @@ import UniformTypeIdentifiers
                                     shelfCover(book).aspectRatio(66.0/90.0,contentMode:.fit)
                                     Text(book.title).font(.subheadline).lineLimit(2).foregroundStyle(.primary)
                                 }
-                            }.buttonStyle(.plain).contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面",systemImage:"photo"){coverTarget=book}.disabled(shelfImageTask != nil)}}
+                            }.buttonStyle(.plain).contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book}}
                         }
                     }.padding(12)
                 }
@@ -792,7 +775,7 @@ import UniformTypeIdentifiers
             }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
         }else{
             NavigationLink{destination(book)}label:{shelfLabel(book)}
-                .contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面",systemImage:"photo"){coverTarget=book}.disabled(shelfImageTask != nil)}}
+                .contextMenu{Button("书籍详情",systemImage:"info.circle"){details=book};Button("编辑",systemImage:"square.and.pencil"){editing=book}}
                 .swipeActions{Button("编辑",systemImage:"square.and.pencil"){editing=book}.tint(.blue)}
         }
     }
@@ -801,7 +784,7 @@ import UniformTypeIdentifiers
     }
     private func shelfLabel(_ book:LibraryRecord)->some View{
         HStack(alignment:.center,spacing:12){
-            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).frame(width:54,height:76)
+            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,source:records.first{$0.kind == .book && $0.enabled && $0.url==book.origin},transport:transport).frame(width:54,height:76)
             VStack(alignment:.leading,spacing:5){
                 HStack{
                     Text(book.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
@@ -817,38 +800,12 @@ import UniformTypeIdentifiers
         }.padding(.vertical,6)
     }
     private func shelfCover(_ book:LibraryRecord)->some View{
-        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).overlay(alignment:.topTrailing){
+        OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,source:records.first{$0.kind == .book && $0.enabled && $0.url==book.origin},transport:transport).overlay(alignment:.topTrailing){
             let unread=OriginalShelfReadStatus.unread(book)
             if showUnread,unread>0{Text(String(unread)).font(.caption2).padding(4).foregroundStyle(.white).background(Color.accentColor,in:Capsule())}
         }
     }
-    private func displayedShelfCover(_ book:LibraryRecord)->UIImage?{
-        guard let raw=book.fields["coverUrl"]?.string,
-              let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return nil}
-        // Do not display a stale image after source definition changes.
-        return ReaderSourceImage.cached(raw,source:source)
-    }
-    private func shelfImageKey(_ book:LibraryRecord)->String{book.id+"\u{1f}"+(book.fields["coverUrl"]?.string ?? "")}
-    private var shelfCoverConsent:String{
-        guard let book=coverTarget,let raw=book.fields["coverUrl"]?.string,
-              let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),
-              let (_,url)=ReaderSourceImage.target(raw,source:source,allowCrossOrigin:true),let host=HTTPSOrigin(url) else{return "没有可授权的 HTTPS 封面地址。"}
-        return "仅访问 "+host.display+" 的这一张图片。匿名 HTTPS，不携带书源请求头、Cookie 或脚本，不跟随重定向。同源失败时可重试一次，附带公开站点根地址。"
-    }
-    private func loadShelfCover(_ book:LibraryRecord){
-        guard shelfImageTask==nil,let raw=book.fields["coverUrl"]?.string,let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}) else{return}
-        shelfImageTask=Task{@MainActor in
-            defer{shelfImageTask=nil}
-            do{
-                guard try await repository.load().contains(source) else{throw SearchFailure.permission}
-                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
-                try Task.checkCancellation()
-                guard try await repository.load().contains(source),books.contains(where:{$0.id==book.id && shelfImageKey($0)==shelfImageKey(book)}) else{return}
-                if shelfImages.count>=32{shelfImages.removeAll()};shelfImages[shelfImageKey(book)]=image
-            }
-            catch is CancellationError{}catch{self.error="网络封面加载失败，保留原有封面"}
-        }
-    }
+
     private func startAutoRefresh(){
         guard autoRefreshEnabled,scenePhase == .active,autoRefreshTask==nil else{return}
         guard autoRefreshLeases.values.contains(where:{$0.isActive(capability:.page)}) else{
@@ -915,71 +872,105 @@ import UniformTypeIdentifiers
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    @Environment(\.dismiss) private var dismiss
     @State private var chapters:[ChapterRecord]=[]
     @State private var latestBook:LibraryRecord?
     @State private var offline=Set<String>()
     @State private var refreshing:Task<Void,Never>?
-    @State private var refreshConfirm=false
     @State private var refreshStatus=""
-    private var activeSource:SourceDocument?{records.first{$0.kind == .book && $0.enabled && $0.url==book.origin}}
+    @State private var availableSources:[SourceDocument]=[]
+    @State private var editing=false
+    @State private var changingCover=false
+    @State private var coverAddress=""
+    @State private var deleting=false
+    @State private var directoryQuery=""
+    @State private var reverse=false
     @State private var error=""
+    private var current:LibraryRecord{latestBook ?? book}
+    private var activeSource:SourceDocument?{(availableSources.isEmpty ? records:availableSources).first{$0.kind == .book && $0.enabled && $0.url==book.origin}}
     var body:some View{
         List{
-            if let cover=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:cover,repository:repository).frame(maxHeight:220)}
-            management
-            resumeLink
-            if !refreshStatus.isEmpty{Text(refreshStatus).font(.caption)}
-            if !error.isEmpty{Text(error)}
-            ForEach(chapters,id:\.url){chapter in chapterRow(chapter).disabled(refreshing != nil)}
-        }.navigationTitle(book.title).readerThemedNavigation().onAppear{Task{await reload()}}
-            .confirmationDialog("重新访问此书源并更新目录？",isPresented:$refreshConfirm,titleVisibility:.visible){
-                Button("静态规则更新"){refreshTOC(allowScript:false)}
-                Button("允许 JS 更新"){refreshTOC(allowScript:true)}
-                Button("允许 POST 更新"){refreshTOC(allowScript:false,allowPOST:true)}
-                Button("允许 JS 和 POST 更新"){refreshTOC(allowScript:true,allowPOST:true)}
-            }message:{Text("仅同源匿名访问；更新前不会删除旧目录，已保存的未变章节将保留。正在进行的旧下载任务需重新选择。")}
-            .onDisappear{refreshing?.cancel()}
-    }
-    @ViewBuilder private var management:some View{
-        if latestBook != nil{NavigationLink("阅读进度迁移"){BookProgressTransferView(bookID:book.id,repository:repository,onRestored:{await reload()})}}
-        if !book.isLocalBook,activeSource != nil{
-            if refreshing != nil{Button("取消目录更新",role:.cancel){refreshing?.cancel()}}
-            else{Button("刷新书籍详情与目录",systemImage:"arrow.clockwise"){refreshConfirm=true}.disabled(latestBook==nil)}
-        }
-        if !book.isLocalBook,book.isTextBook,!chapters.isEmpty{
-            NavigationLink("离线下载（\(offline.count) 章）"){
-                OfflineDownloadView(book:latestBook ?? book,chapters:chapters,source:activeSource,repository:repository,transport:transport,cache:cache)
-            }
-        }
-        if let latestBook,!book.isLocalBook,book.isTextBook{
-            NavigationLink("切换书源"){BookSearchView(records:records,repository:repository,transport:transport,switchFrom:latestBook)}
-        }
-    }
-    @ViewBuilder private var resumeLink:some View{
-        if !chapters.isEmpty{
-            if book.isVideo{
-                if let source=activeSource,source.bookType == .video{NavigationLink("继续观看"){videoDestination(source,index:(latestBook ?? book).chapterIndex,resume:true)}}
-            }else if book.isAudio{
-                if let source=activeSource,source.bookType == .audio{
-                    NavigationLink("继续听书"){audioDestination(source,index:(latestBook ?? book).chapterIndex,resume:true)}
+            Section{
+                VStack(spacing:12){
+                    OriginalBookCover(book:current,repository:repository,source:activeSource,transport:transport)
+                        .frame(width:126,height:180).clipShape(RoundedRectangle(cornerRadius:8)).shadow(radius:6)
+                    Text(current.title).font(.title2.weight(.semibold)).multilineTextAlignment(.center)
+                    if let kind=current.fields["kind"]?.string,!kind.isEmpty{Text(kind).font(.subheadline).foregroundStyle(.secondary)}
+                }.frame(maxWidth:.infinity).padding(.vertical,16)
+                LabeledContent("作者",value:current.author.isEmpty ? "未知作者":current.author)
+                HStack{
+                    LabeledContent("来源",value:activeSource?.name ?? current.fields["originName"]?.string ?? (current.isLocalBook ? "本地书籍":"书源不可用"))
+                    if !current.isLocalBook,current.isTextBook{
+                        NavigationLink("换源"){BookSearchView(records:availableSources.isEmpty ? records:availableSources,repository:repository,transport:transport,switchFrom:current,onSwitched:{_,_,_,_ in dismiss()})}.fixedSize()
+                    }
                 }
-            }else if book.isComic{
-                if let source=activeSource,source.bookType == .image{NavigationLink("继续漫画"){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:(latestBook ?? book).chapterIndex,source:source,transport:transport,repository:repository,resume:true)}}
+                LabeledContent("最新",value:current.fields["latestChapterTitle"]?.string ?? chapters.last?.title ?? "暂无")
+                Button{editing=true}label:{LabeledContent("分组",value:current.shelfGroups.isEmpty ? "未分组":current.shelfGroups.joined(separator:"、"))}.buttonStyle(.plain)
+                NavigationLink{directoryView}label:{LabeledContent("目录",value:"\(chapters.count) 章")}
+                if let count=current.fields["wordCount"]?.string,!count.isEmpty{LabeledContent("字数",value:count)}
             }
-            else if book.isLocalBook{
-                NavigationLink("继续阅读"){textDestination(nil,index:book.chapterIndex,resume:true)}
-            }else if let source=activeSource,source.bookType == .text{
-                NavigationLink("继续阅读"){textDestination(source,index:book.chapterIndex,resume:true)}
-            }else if !offline.isEmpty{
-                NavigationLink("继续离线阅读"){textDestination(nil,index:book.chapterIndex,resume:true)}
+            Section("简介"){Text(current.fields["intro"]?.string ?? "暂无简介").font(.body)}
+            if !current.isLocalBook,current.isTextBook,!chapters.isEmpty{
+                Section{NavigationLink("离线下载"){OfflineDownloadView(book:current,chapters:chapters,source:activeSource,repository:repository,transport:transport,cache:cache)}}
             }
+            if !refreshStatus.isEmpty{Text(refreshStatus).font(.caption)}
+            if !error.isEmpty{Text(error).foregroundStyle(.secondary)}
+        }.listStyle(.insetGrouped).navigationTitle("书籍信息").readerThemedNavigation()
+        .toolbar{
+            ToolbarItem(placement:.topBarTrailing){Button{editing=true}label:{Image(systemName:"square.and.pencil")}.accessibilityLabel("编辑")}
+            ToolbarItem(placement:.topBarTrailing){ShareLink(item:current.isLocalBook ? current.title:current.id){Image(systemName:"square.and.arrow.up")}}
+            ToolbarItem(placement:.topBarTrailing){Menu{
+                if activeSource != nil{
+                    Button("更换网络封面",systemImage:"photo"){coverAddress=current.fields["readerCoverOverride"]?.string ?? current.fields["coverUrl"]?.string ?? "";changingCover=true}
+                    if current.fields["readerCoverOverride"] != nil{Button("恢复原封面"){saveCover(nil)}}
+                    Button("刷新详情与目录",systemImage:"arrow.clockwise"){refreshTOC(allowScript:true,allowPOST:true)}.disabled(refreshing != nil)
+                }
+                NavigationLink("阅读进度迁移"){BookProgressTransferView(bookID:book.id,repository:repository,onRestored:{await reload()})}
+            }label:{Image(systemName:"ellipsis.circle")}}
+        }
+        .safeAreaInset(edge:.bottom){
+            HStack(spacing:12){
+                Button("删除书籍",role:.destructive){deleting=true}.frame(maxWidth:.infinity).readerGlassButton()
+                NavigationLink{OriginalShelfReader(book:current,repository:repository,records:availableSources.isEmpty ? records:availableSources,transport:transport,cache:cache)}label:{Text("阅读").frame(maxWidth:.infinity)}.readerGlassProminentButton().disabled(chapters.isEmpty)
+            }.padding(12).readerGlass(radius:24).padding(.horizontal,8)
+        }
+        .sheet(isPresented:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:current,repository:repository)}
+        .alert("更换网络封面",isPresented:$changingCover){
+            TextField("图片 HTTPS 地址",text:$coverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("保存"){saveCover(coverAddress.trimmingCharacters(in:.whitespacesAndNewlines))}
+            Button("取消",role:.cancel){}
+        }
+        .confirmationDialog("删除这本书？",isPresented:$deleting,titleVisibility:.visible){
+            Button("删除",role:.destructive){Task{@MainActor in do{try await repository.deleteShelf(ids:[book.id]);dismiss()}catch{self.error="删除失败"}}}
+        }
+        .onAppear{Task{await reload()}}
+        .onDisappear{refreshing?.cancel()}
+    }
+    private var directoryView:some View{
+        List{
+            ForEach(reverse ? Array(filteredChapters.reversed()):filteredChapters,id:\.url){chapter in chapterRow(chapter)}
+        }.listStyle(.plain).tint(.primary).navigationTitle("目录").readerThemedNavigation()
+            .searchable(text:$directoryQuery,prompt:"搜索章节")
+            .toolbar{ToolbarItem(placement:.topBarTrailing){Button{reverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("倒序")}}
+    }
+    private var filteredChapters:[ChapterRecord]{chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}}
+    private func saveCover(_ address:String?){
+        Task{@MainActor in
+            do{
+                if let address{
+                    guard let source=activeSource else{throw SearchFailure.permission}
+                    _=try await ReaderSourceImage.load(address,source:source,transport:transport,allowCrossOrigin:true)
+                }
+                try await repository.setShelfCover(bookID:book.id,url:address)
+                await reload()
+            }catch{self.error="封面更换失败，请检查图片地址"}
         }
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
         if chapter.isLocalVolumeHeading,book.isTextBook{
-            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
+            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
         }else if chapter.fields["isVolume"] == .bool(true){
-            OriginalTOCLabel(chapter:chapter).foregroundStyle(.secondary)
+            OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex).foregroundStyle(.secondary)
         }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isAudio{
@@ -991,11 +982,11 @@ import UniformTypeIdentifiers
                 NavigationLink(chapter.title){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isLocalBook{
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
         }else if let source=activeSource,source.bookType == .text{
-            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter)}
+            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
         }else if offline.contains(chapter.url){
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true,read:chapter.index < current.chapterIndex)}
         }else{Text(chapter.title).foregroundStyle(.secondary)}
     }
     private func videoDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{
@@ -1026,6 +1017,7 @@ import UniformTypeIdentifiers
     }
     private func reload()async{
         do{
+            availableSources=try await repository.load()
             latestBook=try await repository.libraryBook(id:book.id)
             chapters=try await repository.libraryChapters(bookID:book.id)
             offline=try await repository.offlineURLs(bookID:book.id)
@@ -1034,21 +1026,35 @@ import UniformTypeIdentifiers
     }
 }
 
-private struct OriginalBookCover:View{
+@MainActor private struct OriginalBookCover:View{
     @Environment(\.readerChrome) private var chrome
     let book:LibraryRecord
     let repository:SourceRepository
     var groupCover:Data?=nil
     var remote:UIImage?=nil
+    var source:SourceDocument?=nil
+    var transport:AnonymousSearchTransport?=nil
+    @State private var loaded:UIImage?
+    private var raw:String?{book.fields["readerCoverOverride"]?.string ?? book.fields["coverUrl"]?.string}
     var body:some View{
         ZStack{
             RoundedRectangle(cornerRadius:3).fill(Color.secondary.opacity(0.12))
             if let asset=book.localCoverAsset{LocalAssetImage(bookID:book.id,asset:asset,repository:repository)}
-            else if let remote{Image(uiImage:remote).resizable().scaledToFill()}
+            else if let image=loaded ?? remote{Image(uiImage:image).resizable().scaledToFill()}
             else if let groupCover,let image=UIImage(data:groupCover){Image(uiImage:image).resizable().scaledToFill()}
             else if !chrome.defaultCover.isEmpty,let image=UIImage(data:chrome.defaultCover){Image(uiImage:image).resizable().scaledToFill()}
             else{VStack(spacing:5){Image(systemName:"book.closed").font(.title2);Text(book.title).font(.caption2).lineLimit(3).multilineTextAlignment(.center)}.foregroundStyle(.secondary).padding(6)}
         }.clipShape(RoundedRectangle(cornerRadius:3))
+        .task(id:(source?.id ?? "")+"|"+(raw ?? "")){
+            loaded=nil
+            guard !book.isLocalBook,let source,let transport,let raw,!raw.isEmpty else{return}
+            if let image=ReaderSourceImage.cached(raw,source:source){loaded=image;return}
+            do{
+                guard try await repository.load().contains(source) else{return}
+                let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
+                try Task.checkCancellation();loaded=image
+            }catch{}
+        }
     }
 }
 

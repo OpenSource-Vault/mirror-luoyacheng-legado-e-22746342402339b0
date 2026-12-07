@@ -728,6 +728,24 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    /// Store the reader's chosen cover independently of the source's metadata.
+    public func setShelfCover(bookID:String,url:String?)throws{
+        if let url{
+            guard url.utf8.count<=8192,let address=URL(string:url),HTTPSOrigin(address) != nil else{throw StorageError("Invalid cover address")}
+        }
+        try withDatabase{db in try transaction(db){
+            let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }
+            guard let current,!current.isLocalBook else{throw ReadingStateError.conflict}
+            var fields=current.fields
+            fields["readerCoverOverride"]=url.map{.string($0)}
+            try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
+                try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,bookID)
+                guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
+            }
+        }}
+    }
     /// Apply one group to all selected records in a single transaction.
     /// Keep titles, sources, progress and every unknown field intact.
     public func moveShelf(ids:Set<String>,group:String)throws{
@@ -1246,6 +1264,7 @@ public actor SourceRepository {
     public func moveShelf(ids:Set<String>,group:String)throws{try store.moveShelf(ids:ids,group:group)}
     public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change)}
     public func editShelf(bookID:String,title:String,author:String,groups:[String])throws{try store.editShelf(bookID:bookID,title:title,author:author,groups:groups)}
+    public func setShelfCover(bookID:String,url:String?)throws{try store.setShelfCover(bookID:bookID,url:url)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
     public func editChapter(expected:LibraryRecord,url:String,edit:OriginalChapterEdit?)throws->LibraryRecord{try store.editChapter(expected:expected,url:url,edit:edit)}
     public func setReaderPageAnimation(expected:LibraryRecord,value:String?)throws->LibraryRecord{try store.setReaderPageAnimation(expected:expected,value:value)}
