@@ -195,12 +195,12 @@ struct SourceJSONFile:FileDocument {
                         Button("启用"){patch(SourceMetadataPatch(enabled:true))}
                         Button("停用"){patch(SourceMetadataPatch(enabled:false))}
                         if kind == .book {
-                            Button("启用发现"){patch(SourceMetadataPatch(discoveryEnabled:true))}
+                            Button("启用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:true))}
                             Button("停用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
                         }
                         Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
-                        Button("导出"){exportConfirmation=true}
-                        Button("删除",role:.destructive){deleteConfirmation=true}
+                        Button("导出",systemImage:"square.and.arrow.up"){exportConfirmation=true}
+                        Button("删除",systemImage:"trash",role:.destructive){deleteConfirmation=true}
                     }.disabled(selection.isEmpty || busy)
                 }
     }
@@ -214,19 +214,19 @@ struct SourceJSONFile:FileDocument {
             }
             Spacer(minLength:4)
             Button("反选"){let ids=Set(visible.map(\.id));selection.formSymmetricDifference(ids);selecting=true}.buttonStyle(.bordered).disabled(visible.isEmpty)
-            Button("删除",role:.destructive){deleteConfirmation=true}.buttonStyle(.bordered).disabled(selection.isEmpty)
+            Button("删除",systemImage:"trash",role:.destructive){deleteConfirmation=true}.buttonStyle(.bordered).disabled(selection.isEmpty)
             Menu{
-                Button("启用选中"){patch(SourceMetadataPatch(enabled:true))}
-                Button("禁用选中"){patch(SourceMetadataPatch(enabled:false))}
+                Button("启用选中",systemImage:"checkmark.circle"){patch(SourceMetadataPatch(enabled:true))}
+                Button("禁用选中",systemImage:"minus.circle"){patch(SourceMetadataPatch(enabled:false))}
                 Button("添加分组"){groupAdd=true;groupText="";groupDialog=true}
                 Button("移除分组"){groupAdd=false;groupText="";groupDialog=true}
                 if kind == .book{
-                    Button("启用发现"){patch(SourceMetadataPatch(discoveryEnabled:true))}
+                    Button("启用发现",systemImage:"safari"){patch(SourceMetadataPatch(discoveryEnabled:true))}
                     Button("禁用发现"){patch(SourceMetadataPatch(discoveryEnabled:false))}
                 }
-                Button("选中置顶"){moveSelection(top:true)}
-                Button("选中置底"){moveSelection(top:false)}
-                Button("导出选中"){exportConfirmation=true}
+                Button("选中置顶",systemImage:"arrow.up.to.line"){moveSelection(top:true)}
+                Button("选中置底",systemImage:"arrow.down.to.line"){moveSelection(top:false)}
+                Button("导出选中",systemImage:"square.and.arrow.up"){exportConfirmation=true}
                 Button("分享选中书源"){shareSelected()}
                 if let transport{NavigationLink("检测选中书源"){SourceCheckView(records:visible.filter{selection.contains($0.id)},transport:transport)}}
                 Button("选择选中区间"){
@@ -271,25 +271,25 @@ struct SourceJSONFile:FileDocument {
         .toolbar {
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
-                    Toggle("倒序",isOn:$descending)
-                    Button("手动排序"){sort = .priority;domainSort="manual"}
-                    Button("智能排序"){sort = .priority;domainSort="weight"}
-                    Button("名称排序"){sort = .name;domainSort="manual"}
-                    Button("地址排序"){domainSort="url"}
-                    Button("更新时间排序"){domainSort="time"}
-                    Button("响应时间排序"){domainSort="response"}
-                    Button("是否启用"){domainSort="enabled"}
+                    Toggle(isOn:$descending){Label("倒序",systemImage:"arrow.up.arrow.down")}
+                    Button("手动排序",systemImage:"list.number"){sort = .priority;domainSort="manual"}
+                    Button("智能排序",systemImage:"sparkles"){sort = .priority;domainSort="weight"}
+                    Button("名称排序",systemImage:"textformat.abc"){sort = .name;domainSort="manual"}
+                    Button("地址排序",systemImage:"link"){domainSort="url"}
+                    Button("更新时间排序",systemImage:"clock"){domainSort="time"}
+                    Button("响应时间排序",systemImage:"timer"){domainSort="response"}
+                    Button("是否启用",systemImage:"checkmark.circle"){domainSort="enabled"}
                 }label:{ReaderHeaderIcon(name:"arrow.up.arrow.down")}.accessibilityLabel("排序")
             }
             ToolbarItem(placement:.topBarTrailing){
                 Menu{
-                    Button("全部"){selectGroup()}
-                    Button("分组管理"){manageGroups=true}
-                    Button("已启用"){selectGroup(enabled:.enabled)}
-                    Button("未启用"){selectGroup(enabled:.disabled)}
-                    Button("需要登录"){selectGroup(login:true)}
-                    Button("未分组"){selectGroup(.ungrouped)}
-                    if kind == .book{Button("启用发现"){selectGroup(discovery:1)};Button("未启用发现"){selectGroup(discovery:2)}}
+                    Button("全部",systemImage:"square.stack"){selectGroup()}
+                    Button("分组管理",systemImage:"folder"){manageGroups=true}
+                    Button("已启用",systemImage:"checkmark.circle"){selectGroup(enabled:.enabled)}
+                    Button("未启用",systemImage:"minus.circle"){selectGroup(enabled:.disabled)}
+                    Button("需要登录",systemImage:"person.badge.key"){selectGroup(login:true)}
+                    Button("未分组",systemImage:"folder.badge.questionmark"){selectGroup(.ungrouped)}
+                    if kind == .book{Button("启用发现",systemImage:"safari"){selectGroup(discovery:1)};Button("未启用发现",systemImage:"safari"){selectGroup(discovery:2)}}
                     ForEach(sourceGroupNames,id:\.self){name in Button(name){selectGroup(.named(name))}}
                 }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("分组")
             }
@@ -297,15 +297,15 @@ struct SourceJSONFile:FileDocument {
                 Menu{
                     Button(kind == .book ? "新建书源":"新建订阅源",systemImage:"plus"){structuredEditor=EditorTarget(original:nil)}
                     Button("本地导入",systemImage:"square.and.arrow.down"){importing=true}.accessibilityIdentifier("source.menu.localImport")
-                    Button("网络导入"){networkImport=true}
+                    Button("网络导入",systemImage:"globe"){networkImport=true}
                     Button("二维码导入",systemImage:"qrcode"){qrImport=true}
-                    Toggle("按域名分组显示",isOn:$domainGrouping)
+                    Toggle(isOn:$domainGrouping){Label("按域名分组显示",systemImage:"network")}
                     Button("帮助",systemImage:"questionmark.circle"){showHelp=true}
-                    Button("粘贴导入"){textImport=true}
-                    Button("分享口令"){passphraseImport=true}
-                    Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
-                    Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
-                    if kind == .book{Button("导入独立脚本"){scriptImport=true};Button("书源兼容性检查"){showCompatibility=true}}
+                    Button("粘贴导入",systemImage:"doc.on.clipboard"){textImport=true}
+                    Button("分享口令",systemImage:"key"){passphraseImport=true}
+                    Button(selecting ? "退出选择":"批量选择",systemImage:"checklist"){selecting.toggle();selection.removeAll()}
+                    Button("导出",systemImage:"square.and.arrow.up"){exportConfirmation=true}.disabled(targets.isEmpty)
+                    if kind == .book{Button("导入独立脚本",systemImage:"doc.text"){scriptImport=true};Button("书源兼容性检查",systemImage:"checkmark.shield"){showCompatibility=true}}
                 }label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
             }
         }.disabled(busy)
@@ -385,7 +385,7 @@ struct SourceJSONFile:FileDocument {
                 if kind == .book{Button(source.discoveryEnabled ? "禁用发现":"启用发现"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(discoveryEnabled:!source.discoveryEnabled))}}}
                 Button("编辑 JSON"){editor=EditorTarget(original:source)}
                 if let transport,source.kind == .book{NavigationLink("搜索"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)};NavigationLink("检测"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
-                Button("删除",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
+                Button("删除",systemImage:"trash",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
             }label:{
                 Image(systemName:"ellipsis").foregroundStyle(.primary).frame(width:28,height:36)
                     .overlay(alignment:.topTrailing){if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Circle().fill(.green).frame(width:8,height:8)}}
@@ -612,13 +612,13 @@ struct SourceJSONFile:FileDocument {
                     Text("\(records.filter{$0.kind==kind && $0.groups.contains(group)}.count)").foregroundStyle(.secondary)
                     Menu{
                         Button("重命名"){selected=group;name=group;rename=true}
-                        Button("删除",role:.destructive){selected=group;remove=true}
+                        Button("删除",systemImage:"trash",role:.destructive){selected=group;remove=true}
                     }label:{Image(systemName:"ellipsis")}
                 }
             }.listStyle(.insetGrouped).navigationTitle("分组管理").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
                 .alert("重命名分组",isPresented:$rename){TextField("分组名称",text:$name);Button("确定"){if !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{apply(.rename(name))}};Button("取消",role:.cancel){}}
-                .confirmationDialog("删除分组？",isPresented:$remove,titleVisibility:.visible){Button("删除",role:.destructive){apply(.remove)};Button("取消",role:.cancel){}}message:{Text("仅移除分组，不删除书源。")}
+                .confirmationDialog("删除分组？",isPresented:$remove,titleVisibility:.visible){Button("删除",systemImage:"trash",role:.destructive){apply(.remove)};Button("取消",role:.cancel){}}message:{Text("仅移除分组，不删除书源。")}
                 .alert("操作失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
                 .disabled(busy)
         }.interactiveDismissDisabled(busy)

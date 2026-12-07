@@ -67,24 +67,28 @@ struct AppearanceSettingsView:View{
                     Button{themeList=true}label:{ReaderSettingsActionLabel(symbol:"paintpalette",title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
                 }
                 settingsBlock{
-                    DisclosureGroup("白天主题",isExpanded:$dayExpanded){
+                    NavigationLink{
+                        List{Section{
                     color("主色调","白天，主色调",$dayPrimary)
                     color("强调色","白天，强调色",$dayAccent)
                     color("背景色","白天，背景色",$dayBackground)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:Binding(get:{dayImage},set:{dayImage=$0;dayPath=""}))
                     if !dayPath.isEmpty && dayImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
                     Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色及本地背景以供调用和分享")}.buttonStyle(.plain)
-                    }
+                        }}.listStyle(.insetGrouped).navigationTitle("白天主题").readerThemedNavigation()
+                    }label:{Label("白天主题",systemImage:"sun.max")}
                 }
                 settingsBlock{
-                    DisclosureGroup("夜间主题",isExpanded:$nightExpanded){
+                    NavigationLink{
+                        List{Section{
                     color("主色调","夜间，主色调",$nightPrimary)
                     color("强调色","夜间，强调色",$nightAccent)
                     color("背景色","夜间，背景色",$nightBackground)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:Binding(get:{nightImage},set:{nightImage=$0;nightPath=""}))
                     if !nightPath.isEmpty && nightImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
                     Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色及本地背景以供调用和分享")}.buttonStyle(.plain)
-                    }
+                        }}.listStyle(.insetGrouped).navigationTitle("夜间主题").readerThemedNavigation()
+                    }label:{Label("夜间主题",systemImage:"moon")}
                 }
                 settingsBlock("更多主题选项"){
                     Toggle("使用原版日夜配色",isOn:$originalColors)

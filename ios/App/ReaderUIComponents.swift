@@ -508,11 +508,16 @@ struct ReaderOriginalCheck:View{
 private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var root=false
     func body(content:Content)->some View{
-        content.navigationBarTitleDisplayMode(.inline)
+        content.navigationBarTitleDisplayMode(.inline).toolbar(root ? .visible:.hidden,for:.tabBar)
     }
 }
 extension View{
-    func readerThemedNavigation()->some View{modifier(ReaderThemedNavigation())}
+    func readerThemedNavigation(root:Bool=false)->some View{modifier(ReaderThemedNavigation(root:root))}
+    func readerBatchBar()->some View{
+        self.font(.subheadline).buttonStyle(.borderless).padding(.horizontal,16).padding(.vertical,12)
+            .readerGlass(radius:28).padding(.horizontal,12).padding(.bottom,6)
+    }
 }
 

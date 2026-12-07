@@ -78,7 +78,7 @@ import WebLoginCore
                     }
                 }
             }
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation(root:true)
         .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){

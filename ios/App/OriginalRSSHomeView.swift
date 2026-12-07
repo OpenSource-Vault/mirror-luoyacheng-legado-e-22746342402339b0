@@ -50,7 +50,7 @@ import WebLoginCore
                     }
                 }
             }
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation(root:true)
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
             ToolbarItem(placement:.topBarTrailing){Menu{Button{sourceGroup=nil}label:{if sourceGroup==nil{Label("全部",systemImage:"checkmark")}else{Text("全部")}};ForEach(groupNames,id:\.self){name in Button{sourceGroup=name}label:{if sourceGroup==name{Label(name,systemImage:"checkmark")}else{Text(name)}}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}

@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
     @State private var draft=CleanupPreferences()
     @State private var selection=Set<UUID>()
     @State private var group:String?
+    @State private var keyword=""
     @State private var editor:LiteralReplacement?
     @State private var importing=false
     @State private var network=false
@@ -32,8 +33,8 @@ import UniformTypeIdentifiers
     @State private var error:String?
     private var groups:[String]{Array(Set(draft.rules.flatMap(\.groups))).sorted()}
     private var visible:[LiteralReplacement]{
-        guard let group else{return draft.rules}
-        return draft.rules.filter{group.isEmpty ? $0.groups.isEmpty:$0.groups.contains(group)}
+        let grouped=group.map{g in draft.rules.filter{g.isEmpty ? $0.groups.isEmpty:$0.groups.contains(g)}} ?? draft.rules
+        return grouped.filter{keyword.isEmpty || $0.name.localizedCaseInsensitiveContains(keyword) || $0.pattern.localizedCaseInsensitiveContains(keyword) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(keyword)})}
     }
     var body:some View{
         if presentedAsSheet{NavigationStack{content}}else{content}
@@ -49,27 +50,27 @@ import UniformTypeIdentifiers
                         Toggle("",isOn:Binding(get:{rule.enabled},set:{value in var changed=rule;changed.enabled=value;save(changed)})).labelsHidden().fixedSize()
                         Button{editor=rule}label:{Image("ic_edit").renderingMode(.template).resizable().scaledToFit().frame(width:24,height:24).frame(width:36,height:36)}.buttonStyle(.borderless)
                         Menu{
-                            Button("置顶"){move([rule.id],top:true)}
-                            Button("置底"){move([rule.id],top:false)}
-                            Button("删除",role:.destructive){selection=[rule.id];deleting=true}
+                            Button("置顶",systemImage:"arrow.up.to.line"){move([rule.id],top:true)}
+                            Button("置底",systemImage:"arrow.down.to.line"){move([rule.id],top:false)}
+                            Button("删除",systemImage:"trash",role:.destructive){selection=[rule.id];deleting=true}
                         }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)}
                     }.padding(.vertical,4)
                 }
-            }.listStyle(.insetGrouped).navigationTitle("替换净化").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle("替换净化").readerThemedNavigation().searchable(text:$keyword,prompt:"搜索替换规则")
             .toolbar{
                 if presentedAsSheet{ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
-                    Button("分组管理"){manageGroups=true}
-                    Button("全部"){setGroup(nil)}
-                    Button("未分组"){setGroup("")}
+                    Button("分组管理",systemImage:"folder"){manageGroups=true}
+                    Button("全部",systemImage:"square.stack"){setGroup(nil)}
+                    Button("未分组",systemImage:"folder.badge.questionmark"){setGroup("")}
                     ForEach(groups,id:\.self){name in Button(name){setGroup(name)}}
                 }label:{Image(systemName:"folder")}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
-                    Button("添加替换规则"){var rule=LiteralReplacement(name:"",pattern:"");rule.usesRegex=true;rule.androidScope=true;rule.group=group;rule.timeoutMillisecond=3000;editor=rule}
-                    Button("本地导入"){importing=true}
-                    Button("网络导入"){address="";network=true}
-                    Button("二维码导入"){qr=true}
-                    Button("帮助"){help=true}
+                    Button("添加替换规则",systemImage:"plus"){var rule=LiteralReplacement(name:"",pattern:"");rule.usesRegex=true;rule.androidScope=true;rule.group=group;rule.timeoutMillisecond=3000;editor=rule}
+                    Button("本地导入",systemImage:"tray.and.arrow.down"){importing=true}
+                    Button("网络导入",systemImage:"globe"){address="";network=true}
+                    Button("二维码导入",systemImage:"qrcode"){qr=true}
+                    Button("帮助",systemImage:"questionmark.circle"){help=true}
                 }label:{Image(systemName:"ellipsis")}}
             }
             .safeAreaInset(edge:.bottom){
@@ -79,15 +80,15 @@ import UniformTypeIdentifiers
                     }
                     Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
                     Spacer()
-                    Button("删除",role:.destructive){deleting=true}.disabled(selection.isEmpty)
+                    Button("删除",systemImage:"trash",role:.destructive){deleting=true}.disabled(selection.isEmpty)
                     Menu{
-                        Button("启用选中"){setEnabled(true)}
-                        Button("禁用选中"){setEnabled(false)}
-                        Button("选中置顶"){move(selection,top:true)}
-                        Button("选中置底"){move(selection,top:false)}
-                        Button("导出选中"){export()}
+                        Button("启用选中",systemImage:"checkmark.circle"){setEnabled(true)}
+                        Button("禁用选中",systemImage:"minus.circle"){setEnabled(false)}
+                        Button("选中置顶",systemImage:"arrow.up.to.line"){move(selection,top:true)}
+                        Button("选中置底",systemImage:"arrow.down.to.line"){move(selection,top:false)}
+                        Button("导出选中",systemImage:"square.and.arrow.up"){export()}
                     }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
-                }.padding(12).background(.regularMaterial)
+                }.readerBatchBar()
             }
             .sheet(item:$editor){rule in OriginalReplaceEditor(rule:rule){new in save(new)}}
             .sheet(isPresented:$manageGroups){OriginalReplaceGroupView(rules:$draft.rules,onChange:{commit()})}
@@ -106,10 +107,10 @@ import UniformTypeIdentifiers
             .alert("网络导入",isPresented:$network){TextField("JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
             .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
             .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"replaceRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-            .confirmationDialog("删除选中规则？",isPresented:$deleting,titleVisibility:.visible){Button("删除",role:.destructive){draft.rules.removeAll{selection.contains($0.id)};selection=[];commit()}}
+            .confirmationDialog("删除选中规则？",isPresented:$deleting,titleVisibility:.visible){Button("删除",systemImage:"trash",role:.destructive){draft.rules.removeAll{selection.contains($0.id)};selection=[];commit()}}
             .alert("帮助",isPresented:$help){Button("确定"){} }message:{Text("替换规则可限制书名或来源 URL、排除范围、作用于标题或正文。当前正则仍限有界语法，超时字段保留用于原版交换。")}
             .alert("替换净化",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
-            .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial)}}
+            .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.readerBatchBar()}}
             .onDisappear{work?.cancel()}
             .task{draft=preferences}
     }
@@ -131,7 +132,7 @@ import UniformTypeIdentifiers
             }.safeAreaInset(edge:.bottom){HStack{
                 Button(importSelection.count==preview.count ? "取消全选":"全选"){importSelection=importSelection.count==preview.count ? []:Set(preview.map(\.id))}
                 Spacer();Text("\(importSelection.count)/\(preview.count)")
-            }.padding().background(.regularMaterial)}
+            }.readerBatchBar()}
         }
     }
     private func setGroup(_ value:String?){group=value;selection=[]}
@@ -220,7 +221,7 @@ import UniformTypeIdentifiers
             List(groups,id:\.self){group in
                 HStack{Text(group);Spacer();Menu{
                     Button("重命名"){selected=group;name=group;editing=true}
-                    Button("删除",role:.destructive){change(group,to:"")}
+                    Button("删除",systemImage:"trash",role:.destructive){change(group,to:"")}
                 }label:{Image(systemName:"ellipsis")}}
             }.navigationTitle("分组管理").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}

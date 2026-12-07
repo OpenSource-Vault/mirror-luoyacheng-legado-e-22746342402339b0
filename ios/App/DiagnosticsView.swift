@@ -25,8 +25,7 @@ private struct DiagnosticFile:FileDocument{
                     Task{file=DiagnosticFile(await DiagnosticsJournal.shared.report());exporting=true}
                 }
                 Button("清空本次日志",role:.destructive){confirm=true}
-                Text("仅记录本次启动后的固定事件代码，最多200条；不含地址、账号、书名、正文、脚本或原始错误。重启后清空。").font(.caption)
-                Text(message).font(.caption)
+                if !message.isEmpty{Text(message).font(.caption)}
             }
             Section("事件（\(entries.count)）"){
                 if entries.isEmpty{Text("暂无事件").foregroundStyle(.secondary)}

@@ -324,7 +324,7 @@ import UniformTypeIdentifiers
 
     private var shelfNavigation:some View{
         shelfList
-            .navigationTitle("书架").readerThemedNavigation()
+            .navigationTitle(selecting ? "书架管理":"书架").readerThemedNavigation(root:!selecting)
             .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选书架")
             .navigationDestination(isPresented:Binding(get:{shelfMenuDestination != nil},set:{if !$0{shelfMenuDestination=nil}})){
                 if shelfMenuDestination=="jobs"{jobList.readerThemedNavigation()}
@@ -333,16 +333,16 @@ import UniformTypeIdentifiers
             }
             .navigationDestination(isPresented:Binding(get:{openingBook != nil},set:{if !$0{openingBook=nil}})){if let openingBook{destination(openingBook)}}
             .toolbar{
-                ToolbarItem(placement:.topBarTrailing){shelfGroupMenu}
-                ToolbarItemGroup(placement:.topBarTrailing){
-                    Button{columns=columns>=3 ? 0:3}label:{Image(systemName:columns>=3 ? "list.bullet":"square.grid.2x2")}.accessibilityLabel("切换书架布局")
-                    NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}.accessibilityLabel("搜索书源")
-                    Button{localChoice=true}label:{Image(systemName:"plus")}.accessibilityLabel("导入本地书籍")
+                if selecting{
+                    ToolbarItem(placement:.cancellationAction){Button("完成"){selecting=false;selection.removeAll()}}
+                    ToolbarItem(placement:.topBarTrailing){Button("调整顺序",systemImage:"arrow.up.arrow.down"){openManualOrder()}.disabled(books.count<2 || books.count>4096)}
+                }else{
+                    ToolbarItem(placement:.topBarTrailing){shelfGroupMenu}
+                    ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}.accessibilityLabel("搜索书源")}
+                    ToolbarItem(placement:.topBarTrailing){shelfMenu}
                 }
-                ToolbarItem(placement:.topBarTrailing){shelfMenu}
             }
     }
-
     private var shelfGroupPresentation:some View{
         shelfNavigation
             .sheet(isPresented:$localChoice,onDismiss:{Task{await reload()}}){LocalBookImportHub(repository:repository)}
@@ -428,10 +428,7 @@ import UniformTypeIdentifiers
                     Picker("检查间隔",selection:$autoRefreshHours){
                         Text("6小时").tag(6);Text("12小时").tag(12);Text("24小时").tag(24)
                     }
-                    Text("开启即授权当前启用书源的前台匿名静态访问，30分钟后需重新确认。不会自动续权、运行 JS 或使用登录会话。每批最多10本，跳过正在下载的书籍。").font(.caption)
-                    Text(autoRefreshStatus).font(.caption)
-                    Button("完成"){autoRefreshSettings=false}
-                }.navigationTitle("自动更新").readerThemedNavigation()}
+                }.navigationTitle("自动更新").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){autoRefreshSettings=false}}}}
     }
     private func updateAutoRefresh(_ enabled:Bool){
         if enabled{
@@ -460,20 +457,6 @@ import UniformTypeIdentifiers
                         Button{selecting=true}label:{Image(systemName:"checklist")}.accessibilityLabel("书架管理")
                     }
                 }.buttonStyle(.plain).font(.subheadline).padding(.horizontal,16).padding(.vertical,8)
-            }
-            if selecting{
-                HStack{
-                    Button(Set(visible.map(\.id)).isSubset(of:selection) && !visible.isEmpty ? "取消全选":"全选"){let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}
-                    Text("\(selection.count)/\(visible.count)").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("分组"){targetGroup=group ?? "";moving=true}.disabled(selection.isEmpty)
-                    Button("删除",role:.destructive){deleting=true}.disabled(selection.isEmpty)
-                    Menu{
-                        Button("允许更新"){setSelectedUpdate(true)}
-                        Button("禁止更新"){setSelectedUpdate(false)}
-                        Button("清除缓存"){clearCacheConfirm=true}
-                    }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
-                }.padding(.horizontal,12).padding(.vertical,8)
             }
             if visible.isEmpty{
                 VStack(spacing:8){
@@ -504,6 +487,26 @@ import UniformTypeIdentifiers
                 }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
             }
         }.background{ReaderPageBackground()}
+        .safeAreaInset(edge:.bottom){if selecting{shelfSelectionBar}}
+    }
+    private var shelfSelectionBar:some View{
+        VStack(spacing:10){
+            HStack{
+                Button{let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection.subtract(ids)}else{selection.formUnion(ids)}}label:{Label(!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选",systemImage:"checklist")}
+                Spacer();Text("已选 \(selection.count) 本").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing:16){
+                Button{targetGroup=group ?? "";moving=true}label:{Label("分组",systemImage:"folder")}.disabled(selection.isEmpty)
+                Spacer();Button(role:.destructive){deleting=true}label:{Label("删除",systemImage:"trash")}.disabled(selection.isEmpty)
+                Spacer();Menu{
+                    Button("允许更新",systemImage:"checkmark.circle"){setSelectedUpdate(true)}
+                    Button("禁止更新",systemImage:"minus.circle"){setSelectedUpdate(false)}
+                    Button("清除缓存",systemImage:"trash"){clearCacheConfirm=true}
+                    Button("更新目录",systemImage:"arrow.clockwise"){batchRefresh=true}
+                    Button("调整顺序",systemImage:"arrow.up.arrow.down"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
+                }label:{Label("更多",systemImage:"ellipsis.circle")}
+            }
+        }.readerBatchBar()
     }
     private var shelfGroupMenu:some View{
         Menu{
@@ -725,7 +728,6 @@ import UniformTypeIdentifiers
                     }
                 }
             }
-            Text("显示仍在书架中的最近500本已读书籍。删除书籍会同时删除对应历史。").font(.caption).foregroundStyle(.secondary)
         }.navigationTitle("阅读历史").readerThemedNavigation()
     }
     private var jobList:some View{
@@ -739,18 +741,17 @@ import UniformTypeIdentifiers
     }
     private var shelfMenu:some View{
         Menu{
-            Button("更新目录"){batchRefresh=true}.disabled(refreshSelection.isEmpty)
-            Button("本地书籍"){localChoice=true}
-            Button(selecting ? "退出管理":"书架管理"){selecting.toggle();selection.removeAll()}
-            Button("缓存/导出"){shelfMenuDestination="jobs"}
-            Button("分组管理"){groupSheet=true}
-            Button("导入原版分组"){androidGroupImport=true}
-            Button("书架布局"){layoutSheet=true}
-            Button("手动调整书籍顺序"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
-            Button("书架 / 书单导入导出",systemImage:"arrow.up.arrow.down.square"){shelfExchange=true}
-            Button("阅读历史"){shelfMenuDestination="history"}
-            Button("自动更新设置"){autoRefreshSettings=true}
-            Button("日志"){shelfMenuDestination="log"}
+            Button("更新目录",systemImage:"arrow.clockwise"){batchRefresh=true}.disabled(refreshSelection.isEmpty)
+            Button("导入书籍",systemImage:"tray.and.arrow.down"){localChoice=true}
+            Button("书架管理",systemImage:"checklist"){selecting=true;selection.removeAll()}
+            Button("缓存/导出",systemImage:"arrow.down.to.line"){shelfMenuDestination="jobs"}
+            Button("分组管理",systemImage:"folder"){groupSheet=true}
+            Button("导入原版分组",systemImage:"folder.badge.plus"){androidGroupImport=true}
+            Button("书架布局",systemImage:"square.grid.2x2"){layoutSheet=true}
+            Button("书架书单",systemImage:"books.vertical"){shelfExchange=true}
+            Button("阅读历史",systemImage:"clock.arrow.circlepath"){shelfMenuDestination="history"}
+            Button("自动更新设置",systemImage:"arrow.trianglehead.clockwise"){autoRefreshSettings=true}
+            Button("日志",systemImage:"list.bullet.rectangle"){shelfMenuDestination="log"}
         }label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
     }
     private func openManualOrder(){

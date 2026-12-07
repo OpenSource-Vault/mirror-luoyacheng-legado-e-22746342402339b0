@@ -1,2 +1,2 @@
-F
-User explicitly requested RC.9 build 33 prerelease. Publish only after same-commit automated tests, native UI and SDK gates, simulator and ARM64 builds, packaging and checksum verification pass. Preserve RC.8.
+E
+Post RC.9 user feedback: root-only tabs, icon menus, glass selection bars, theme navigation; verify only.

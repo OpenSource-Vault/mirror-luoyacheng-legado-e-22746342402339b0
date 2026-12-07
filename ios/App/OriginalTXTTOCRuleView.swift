@@ -29,9 +29,9 @@ import NetworkCore
                     Toggle("",isOn:Binding(get:{rule.enable},set:{value in var next=rule;next.enable=value;save(next)})).labelsHidden().fixedSize()
                     Button{editor=rule}label:{Image(systemName:"pencil")}.buttonStyle(.borderless)
                     Menu{
-                        Button("置顶"){move([rule.id],top:true)}
-                        Button("置底"){move([rule.id],top:false)}
-                        Button("删除",role:.destructive){selection=[rule.id];delete=true}
+                        Button("置顶",systemImage:"arrow.up.to.line"){move([rule.id],top:true)}
+                        Button("置底",systemImage:"arrow.down.to.line"){move([rule.id],top:false)}
+                        Button("删除",systemImage:"trash",role:.destructive){selection=[rule.id];delete=true}
                     }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90))}
                 }
                 if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
@@ -40,11 +40,11 @@ import NetworkCore
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
-                Button("本地导入"){importing=true}
-                Button("网络导入"){address="";network=true}
-                Button("二维码导入"){qr=true}
-                Button("导入默认规则"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
-                Button("帮助"){help=true}
+                Button("本地导入",systemImage:"tray.and.arrow.down"){importing=true}
+                Button("网络导入",systemImage:"globe"){address="";network=true}
+                Button("二维码导入",systemImage:"qrcode"){qr=true}
+                Button("导入默认规则",systemImage:"arrow.down.doc"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
+                Button("帮助",systemImage:"questionmark.circle"){help=true}
             }label:{Image(systemName:"ellipsis")}}
         }
         .safeAreaInset(edge:.bottom){
@@ -52,15 +52,15 @@ import NetworkCore
                 Button(selection.count==rules.count ? "取消全选":"全选"){selection=selection.count==rules.count ? []:Set(rules.map(\.id))}
                 Text("\(selection.count)/\(rules.count)").foregroundStyle(.secondary)
                 Spacer()
-                Button("删除",role:.destructive){delete=true}.disabled(selection.isEmpty)
+                Button("删除",systemImage:"trash",role:.destructive){delete=true}.disabled(selection.isEmpty)
                 Menu{
-                    Button("启用选中"){setEnabled(true)}
-                    Button("禁用选中"){setEnabled(false)}
-                    Button("选中置顶"){move(selection,top:true)}
-                    Button("选中置底"){move(selection,top:false)}
-                    Button("导出选中"){export(rules.filter{selection.contains($0.id)})}
+                    Button("启用选中",systemImage:"checkmark.circle"){setEnabled(true)}
+                    Button("禁用选中",systemImage:"minus.circle"){setEnabled(false)}
+                    Button("选中置顶",systemImage:"arrow.up.to.line"){move(selection,top:true)}
+                    Button("选中置底",systemImage:"arrow.down.to.line"){move(selection,top:false)}
+                    Button("导出选中",systemImage:"square.and.arrow.up"){export(rules.filter{selection.contains($0.id)})}
                 }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
-            }.padding().background(.regularMaterial)
+            }.readerBatchBar()
         }
         .sheet(item:$editor){rule in OriginalTXTTOCEditor(rule:rule){save($0)}}
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText]){result in
@@ -75,10 +75,10 @@ import NetworkCore
         .alert("网络导入",isPresented:$network){TextField("JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
         .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
         .alert("帮助",isPresented:$help){Button("确定"){} }message:{Text("目录规则以正则表达式识别 TXT 章节标题；启用的规则用于新导入书籍自动分章。")}
-        .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial)}}
+        .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.readerBatchBar()}}
         .onDisappear{work?.cancel()}
         .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"txtTocRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-        .confirmationDialog("删除选中规则？",isPresented:$delete,titleVisibility:.visible){Button("删除",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
+        .confirmationDialog("删除选中规则？",isPresented:$delete,titleVisibility:.visible){Button("删除",systemImage:"trash",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
         .alert("TXT 目录规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func importText(_ raw:String){
