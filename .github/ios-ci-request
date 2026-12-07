@@ -1,2 +1,2 @@
-F
-User requested RC.8 build 32 native Liquid Glass preview; release only after existing automated gates pass.
+E
+Native-only UI structural replacement and explicit iOS 26 SDK + linked device binary verification; no release until validated.

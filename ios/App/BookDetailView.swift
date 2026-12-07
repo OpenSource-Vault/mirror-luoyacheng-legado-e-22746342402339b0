@@ -84,7 +84,7 @@ import UniformTypeIdentifiers
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").readerThemedNavigation()
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").readerThemedNavigation()
         .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){
             Menu{detailMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
@@ -108,7 +108,7 @@ import UniformTypeIdentifiers
                 let filtered=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
                 if filtered.isEmpty{ContentUnavailableView("没有匹配章节",systemImage:"magnifyingglass")}
                 ForEach(tocReverse ? Array(filtered.reversed()):filtered,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}
-            }.listStyle(.plain).searchable(text:$tocQuery,prompt:"搜索章节").navigationTitle("目录").readerThemedNavigation().toolbar{
+            }.listStyle(.insetGrouped).searchable(text:$tocQuery,prompt:"搜索章节").navigationTitle("目录").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.topBarTrailing){Button{tocReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("反转目录顺序")}
                 ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
             }
@@ -325,7 +325,8 @@ import UniformTypeIdentifiers
 
     private var shelfNavigation:some View{
         shelfList
-            .navigationTitle("").readerThemedNavigation()
+            .navigationTitle("书架").readerThemedNavigation()
+            .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选书架")
             .navigationDestination(isPresented:Binding(get:{shelfMenuDestination != nil},set:{if !$0{shelfMenuDestination=nil}})){
                 if shelfMenuDestination=="jobs"{jobList.readerThemedNavigation()}
                 else if shelfMenuDestination=="history"{historyList.readerThemedNavigation()}
@@ -333,8 +334,12 @@ import UniformTypeIdentifiers
             }
             .navigationDestination(isPresented:Binding(get:{openingBook != nil},set:{if !$0{openingBook=nil}})){if let openingBook{destination(openingBook)}}
             .toolbar{
-                ToolbarItem(placement:.topBarLeading){shelfHeaderTabs}
-                ToolbarItem(placement:.topBarTrailing){NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}}
+                ToolbarItem(placement:.topBarTrailing){shelfGroupMenu}
+                ToolbarItemGroup(placement:.topBarTrailing){
+                    Button{columns=columns>=3 ? 0:3}label:{Image(systemName:columns>=3 ? "list.bullet":"square.grid.2x2")}.accessibilityLabel("切换书架布局")
+                    NavigationLink{BookSearchView(records:records,repository:repository,transport:transport)}label:{ReaderHeaderIcon(name:"magnifyingglass")}.accessibilityLabel("搜索书源")
+                    Button{localChoice=true}label:{Image(systemName:"plus")}.accessibilityLabel("导入本地书籍")
+                }
                 ToolbarItem(placement:.topBarTrailing){shelfMenu}
             }
     }
@@ -354,7 +359,7 @@ import UniformTypeIdentifiers
                 Picker("排序",selection:$sort){ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(option)}}
                 Button("确定"){layoutSheet=false}
             }.navigationTitle("书架布局").readerThemedNavigation()}.presentationDetents([.medium])}
-            .fullScreenCover(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){shelfGroupDialog
+            .sheet(isPresented:$groupSheet,onDismiss:{groupEditing=false;groupError=nil;deletingGroup=nil}){shelfGroupDialog
             }
             .sheet(isPresented:$androidGroupImport,onDismiss:{Task{await reload()}}){
                 AndroidShelfGroupImportView(repository:repository,onApplied:applyImportedGroupSettings)
@@ -404,23 +409,19 @@ import UniformTypeIdentifiers
             .refreshable{await refreshShelfFromGesture()}
     }
     private var shelfGroupDialog:some View{
-        GeometryReader{geo in
-                    ZStack{
-                        Color.black.opacity(0.60).ignoresSafeArea().onTapGesture{if !groupEditing && !groupMutation{groupSheet=false}}
-                        groupManager.frame(width:min(geo.size.width*0.82,520),height:max(180,geo.size.height-32))
-                        if groupEditing{
-                            Color.black.opacity(0.60).ignoresSafeArea()
-                            groupEditorPanel.frame(width:min(geo.size.width*0.82,520))
-                        }
-                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                }.presentationBackground(.clear).interactiveDismissDisabled(groupMutation)
-                .confirmationDialog("删除分组？",isPresented:Binding(get:{deletingGroup != nil},set:{if !$0{deletingGroup=nil}}),titleVisibility:.visible){
-                    Button("删除分组",role:.destructive){
-                        if let name=deletingGroup{renameGroup(name,to:nil)}
-                        deletingGroup=nil
-                    }
-                    Button("取消",role:.cancel){deletingGroup=nil}
-                }message:{Text("删除分组及其归属，不删除任何书籍、正文或阅读进度。")}
+        NavigationStack{groupManager
+            .navigationTitle("分组管理").readerThemedNavigation()
+            .toolbar{
+                ToolbarItem(placement:.confirmationAction){Button("完成"){groupSheet=false}.disabled(groupMutation)}
+                ToolbarItem(placement:.topBarTrailing){Button{editGroup(nil);groupCoverDraft=Data();groupAliasDraft="";groupOnlyReadDraft=false;groupSortDraft=nil;groupRefreshDraft=true}label:{Image(systemName:"plus")}.accessibilityLabel("添加分组")}
+            }
+        }
+        .sheet(isPresented:$groupEditing){NavigationStack{groupEditorPanel}.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).interactiveDismissDisabled(groupMutation)}
+        .interactiveDismissDisabled(groupMutation)
+        .confirmationDialog("删除分组？",isPresented:Binding(get:{deletingGroup != nil},set:{if !$0{deletingGroup=nil}}),titleVisibility:.visible){
+            Button("删除分组",role:.destructive){if let name=deletingGroup{renameGroup(name,to:nil)};deletingGroup=nil}
+            Button("取消",role:.cancel){deletingGroup=nil}
+        }message:{Text("删除分组及其归属，不删除任何书籍、正文或阅读进度。")}
     }
     private var shelfAutoRefreshDialog:some View{
         NavigationStack{Form{
@@ -499,25 +500,22 @@ import UniformTypeIdentifiers
             }else{
                 List{
                     if !error.isEmpty{Text(error).foregroundStyle(.red)}
-                    ForEach(visible){book in shelfRow(book).listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16)).listRowSeparator(.hidden).listRowBackground(Color.clear)}
-                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    Section{ForEach(visible){book in shelfRow(book)}}
+                }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
             }
         }.background{ReaderPageBackground()}
     }
-    private var shelfHeaderTabs:some View{
-        ScrollView(.horizontal,showsIndicators:false){
-            HStack(spacing:20){
-                groupTab(groupTitle("全部",key:groupKey(nil)),value:nil)
-                ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in systemTab(item)}
-                ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in groupTab(name,value:name)}
-            }.padding(.horizontal,2)
-        }.frame(height:44).frame(maxWidth:230,alignment:.leading)
-    }
-    private func groupTab(_ name:String,value:String?)->some View{
-        Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){systemGroup=nil;group=value}}label:{
-            VStack(spacing:7){Text(name).font(.system(size:16*chrome.fontScale,weight:systemGroup==nil && group==value ? .medium:.regular));Rectangle().fill(systemGroup==nil && group==value ? chrome.accent:.clear).frame(height:2)}
-                .foregroundStyle(chrome.headerInk.opacity(systemGroup==nil && group==value ? 1:0.72)).fixedSize(horizontal:true,vertical:false).padding(.top,8)
-        }.buttonStyle(.plain)
+    private var shelfGroupMenu:some View{
+        Menu{
+            Button{systemGroup=nil;group=nil}label:{if systemGroup==nil && group==nil{Label(groupTitle("全部",key:groupKey(nil)),systemImage:"checkmark")}else{Text(groupTitle("全部",key:groupKey(nil)))}}
+            ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in
+                Button{group=nil;systemGroup=item}label:{if systemGroup==item{Label(groupTitle(item.rawValue,key:item.key),systemImage:"checkmark")}else{Text(groupTitle(item.rawValue,key:item.key))}}
+            }
+            ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in
+                Button{systemGroup=nil;group=name}label:{if systemGroup==nil && group==name{Label(name,systemImage:"checkmark")}else{Text(name)}}
+            }
+            Button("分组管理",systemImage:"folder"){groupSheet=true}
+        }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("书架分组")
     }
     private enum ShelfSystemGroup:String,CaseIterable{
         case local="本地",audio="音频",networkNone="网络未分组",localNone="本地未分组",video="视频",failed="更新失败"
@@ -578,55 +576,36 @@ import UniformTypeIdentifiers
         groupSortDraft=options?.sort;groupRefreshDraft=options?.refresh ?? true;groupCoverDraft=options?.cover ?? Data();groupAliasDraft=options?.alias ?? "";groupOnlyReadDraft=options?.onlyRead ?? false;groupEditing=true
     }
     private var groupManager:some View{
-        VStack(spacing:0){
-            HStack{
-                Text("分组管理").font(.system(size:21*chrome.fontScale,weight:.medium))
-                Spacer()
-                Button{editGroup(nil);groupCoverDraft=Data();groupAliasDraft="";groupOnlyReadDraft=false;groupSortDraft=nil;groupRefreshDraft=true}label:{Image(systemName:"plus").font(.system(size:23)).frame(width:44,height:44)}.accessibilityLabel("添加分组")
-            }.foregroundStyle(chrome.headerInk).padding(.leading,16).padding(.trailing,8).frame(height:56).background(chrome.header)
-            ScrollView{
-                VStack(spacing:0){
-                    groupManagerRow("全部",value:nil,builtin:true)
-                    ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || groupSettings[$0.key] != nil || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
-                    ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}
-                }
+        List{
+            Section{
+                groupManagerRow("全部",value:nil,builtin:true)
+                ForEach(ShelfSystemGroup.allCases.filter{$0 != .video || books.contains(where:$0.matches) || groupSettings[$0.key] != nil || hiddenGroups.contains("show:"+$0.key)},id:\.self){item in systemGroupRow(item)}
             }
-            if !groupEditing,let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(8)}
-            HStack{Spacer();Button("确认"){groupSheet=false}.foregroundStyle(chrome.accent).frame(width:72,height:56).disabled(groupMutation)}
-        }.background(chrome.background).clipShape(RoundedRectangle(cornerRadius:2)).shadow(color:.black.opacity(0.25),radius:15,y:8)
+            Section("自定义分组"){ForEach(groupNames,id:\.self){name in groupManagerRow(name,value:name,builtin:false)}}
+            if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red)}
+        }.listStyle(.insetGrouped)
     }
     private var groupEditorPanel:some View{
-        VStack(alignment:.leading,spacing:0){
-            Text(groupEditor==nil && editingSystemGroup==nil && !editingAll ? "添加分组":"编辑分组")
-                .font(.system(size:21*chrome.fontScale,weight:.medium)).foregroundStyle(chrome.headerInk)
-                .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).frame(height:56).background(chrome.header)
-            HStack(alignment:.center,spacing:10){
+        Form{
+            Section("分组资料"){
                 ReaderOriginalGroupCover(bytes:$groupCoverDraft)
-                VStack(alignment:.leading,spacing:3){
-                    TextField("分组名称",text:editingSystemGroup != nil || editingAll || groupEditor=="" ? $groupAliasDraft:$groupName,prompt:Text("分组名称").foregroundColor(chrome.accent))
-                        .font(.system(size:18*chrome.fontScale)).textFieldStyle(.plain).foregroundStyle(chrome.accent)
-                    Rectangle().fill(Color.secondary).frame(height:1)
-                    HStack{
-                        Text("排序").foregroundStyle(chrome.accent)
-                        Menu{
-                            Button("默认"){groupSortDraft=nil}
-                            ForEach(OriginalShelfSort.allCases,id:\.self){option in Button(option.displayTitle){groupSortDraft=option}}
-                        }label:{
-                            HStack{Text(groupSortDraft?.displayTitle ?? "默认");Spacer(minLength:2);Image(systemName:"arrowtriangle.down.fill").font(.caption2).foregroundStyle(.secondary)}
-                                .foregroundStyle(.primary).padding(.vertical,5)
-                        }
-                    }.font(.system(size:15*chrome.fontScale))
-                    ReaderOriginalCheck(label:"允许下拉刷新",isOn:$groupRefreshDraft)
-                    if groupRefreshDraft && (groupEditor != nil || editingAll || editingSystemGroup != nil){ReaderOriginalCheck(label:"只更新已读",isOn:$groupOnlyReadDraft)}
-                }.frame(maxWidth:.infinity,alignment:.leading)
-            }.padding(8).background(Color.primary.opacity(0.025))
-            if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red).padding(8)}
-            HStack{
-                Spacer()
-                Button("取消"){groupEditing=false}.disabled(groupMutation).frame(width:60,height:56)
-                Button("确认"){confirmGroupEdit()}.disabled(groupMutation).frame(width:60,height:56)
-            }.foregroundStyle(chrome.accent).padding(.trailing,8)
-        }.background(chrome.background).clipShape(RoundedRectangle(cornerRadius:2)).shadow(color:.black.opacity(0.3),radius:12,y:6)
+                TextField("分组名称",text:editingSystemGroup != nil || editingAll || groupEditor=="" ? $groupAliasDraft:$groupName)
+                Picker("排序",selection:$groupSortDraft){
+                    Text("默认").tag(nil as OriginalShelfSort?)
+                    ForEach(OriginalShelfSort.allCases,id:\.self){option in Text(option.displayTitle).tag(Optional(option))}
+                }
+            }
+            Section("更新设置"){
+                Toggle("允许下拉刷新",isOn:$groupRefreshDraft)
+                if groupRefreshDraft && (groupEditor != nil || editingAll || editingSystemGroup != nil){Toggle("只更新已读",isOn:$groupOnlyReadDraft)}
+            }
+            if let groupError{Text(groupError).font(.footnote).foregroundStyle(.red)}
+        }.navigationTitle(groupEditor==nil && editingSystemGroup==nil && !editingAll ? "添加分组":"编辑分组")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.cancellationAction){Button("取消"){groupEditing=false}.disabled(groupMutation)}
+            ToolbarItem(placement:.confirmationAction){Button("保存"){confirmGroupEdit()}.disabled(groupMutation)}
+        }
     }
     private func confirmGroupEdit(){
         let old=groupEditor,new=groupName.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -645,7 +624,6 @@ import UniformTypeIdentifiers
                 if !builtin,let value{Menu{Button("上移"){moveGroup(value,by:-1)};Button("下移"){moveGroup(value,by:1)};Button("删除",role:.destructive){deletingGroup=value}}label:{Image(systemName:"ellipsis").foregroundStyle(.secondary)}.disabled(groupMutation)}
                 ReaderOriginalSwitch(label:"显示 "+title,isOn:Binding(get:{!hiddenGroups.contains(groupKey(value))},set:{groupVisible(value,$0)})).disabled(value==nil)
             }.padding(.horizontal,8).frame(minHeight:64)
-            Rectangle().fill(Color.primary.opacity(0.045)).frame(height:0.5)
         }
     }
     private func systemGroupRow(_ item:ShelfSystemGroup)->some View{
@@ -653,7 +631,7 @@ import UniformTypeIdentifiers
             editGroup(nil);editingSystemGroup=item;groupName=item.rawValue;groupSortDraft=groupSettings[item.key]?.sort;groupRefreshDraft=groupSettings[item.key]?.refresh ?? true;groupCoverDraft=groupSettings[item.key]?.cover ?? Data();groupAliasDraft=groupSettings[item.key]?.alias ?? "";groupOnlyReadDraft=groupSettings[item.key]?.onlyRead ?? false
         }.buttonStyle(.plain).foregroundStyle(.secondary)
         ReaderOriginalSwitch(label:"显示 "+item.rawValue,isOn:Binding(get:{systemGroupVisible(item)},set:{setSystemGroupVisible(item,$0)}))}.padding(.horizontal,8).frame(minHeight:64)
-        Rectangle().fill(Color.primary.opacity(0.07)).frame(height:0.5)}
+        }
     }
     private func groupThumbnail(_ key:String)->some View{
         Group{if let data=groupSettings[key]?.cover,let image=UIImage(data:data){Image(uiImage:image).resizable().scaledToFill()}else{Image(systemName:"folder").foregroundStyle(.secondary)}}.frame(width:32,height:40).clipped()
@@ -820,7 +798,7 @@ import UniformTypeIdentifiers
                 if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}
             }label:{HStack{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle");Text(book.title)}}
         }else{
-            Button{openingBook=book}label:{shelfLabel(book)}.buttonStyle(.plain)
+            NavigationLink{destination(book)}label:{shelfLabel(book)}
                 .contextMenu{Button("书籍详情"){details=book};Button("编辑"){editing=book};if let raw=book.fields["coverUrl"]?.string,!raw.isEmpty,!book.isLocalBook{Button("加载网络封面"){coverTarget=book}.disabled(shelfImageTask != nil)}}
                 .swipeActions{Button("编辑"){editing=book}.tint(.blue)}
         }
@@ -829,11 +807,11 @@ import UniformTypeIdentifiers
         OriginalShelfReader(book:book,repository:repository,records:records,transport:transport,cache:cache)
     }
     private func shelfLabel(_ book:LibraryRecord)->some View{
-        HStack(alignment:.top,spacing:12){
-            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).frame(width:66,height:92)
+        HStack(alignment:.center,spacing:12){
+            OriginalBookCover(book:book,repository:repository,groupCover:groupSettings[activeGroupKey]?.cover,remote:displayedShelfCover(book)).frame(width:54,height:76)
             VStack(alignment:.leading,spacing:5){
                 HStack{
-                    Text(book.title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary).lineLimit(1)
+                    Text(book.title).font(.headline).foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength:3)
                     if showUnread,OriginalShelfReadStatus.unread(book)>0{Text(String(OriginalShelfReadStatus.unread(book))).font(.system(size:12)).foregroundStyle(.white).padding(.horizontal,6).padding(.vertical,2).background(Color.gray.opacity(0.5),in:Capsule())}
                 }

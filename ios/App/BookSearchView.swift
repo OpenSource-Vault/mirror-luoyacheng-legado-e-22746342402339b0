@@ -25,7 +25,6 @@ import SigmaCore
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
     @State private var selected=Set<String>()
-    @FocusState private var searchFocused:Bool
     @State private var allowPOST=false
     @State private var allowScript=true
     @State private var allowLogin=false
@@ -106,10 +105,11 @@ import SigmaCore
                 }
             }
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("搜索")
         .readerThemedNavigation()
+        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"书名、作者")
+        .onSubmit(of:.search){if canStart{start()}else if work==nil && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{scopeSheet=true}}
         .toolbar{
-            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"输入书名或作者",text:$query).focused($searchFocused).onSubmit{if canStart{start()}else{scopeSheet=true}}.disabled(work != nil)}
             ToolbarItem(placement:.topBarTrailing){
                 if work != nil{
                     Button{cancelSearch()}label:{ProgressView(value:Double(outcomes.count),total:Double(max(1,total))).progressViewStyle(.circular).tint(chrome.headerInk)}
@@ -225,7 +225,7 @@ import SigmaCore
             return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
         searchPermissions=permissions
-        searchFocused=false;remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
+        remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         work=Task { @MainActor in

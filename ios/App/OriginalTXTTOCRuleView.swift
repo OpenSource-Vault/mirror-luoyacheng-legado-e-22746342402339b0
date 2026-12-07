@@ -36,7 +36,7 @@ import NetworkCore
                 }
                 if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
             }.padding(.vertical,8)
-        }.listStyle(.plain).navigationTitle("TXT 目录规则").readerThemedNavigation()
+        }.listStyle(.insetGrouped).navigationTitle("TXT 目录规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{

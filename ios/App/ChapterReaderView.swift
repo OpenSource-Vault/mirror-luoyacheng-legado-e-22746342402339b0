@@ -345,7 +345,7 @@ import LocalBookCore
             }}}else{
                 Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url)}.disabled(work != nil)}}
             }
-            }.listStyle(.plain).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
+            }.listStyle(.insetGrouped).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
         }.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)

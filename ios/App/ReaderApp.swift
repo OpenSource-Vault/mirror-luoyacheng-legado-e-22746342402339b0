@@ -42,8 +42,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
     @AppStorage("reader.ccssne.ui.fontScale") private var uiFontScale=1.0
     @AppStorage("reader.ccssne.ui.navShadow") private var navShadow=12.0
-    @AppStorage("reader.ui.liquidGlass") private var liquidGlass=true
-    @AppStorage("reader.ui.floatingTabBar") private var floatingTabBar=true
     @AppStorage("reader.ccssne.ui.immersiveNavigation") private var immersiveNavigation=true
     @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
     @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
@@ -115,7 +113,6 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         if !availableSections.contains(section){section = .shelf}
         if !availableSections.contains(where:{$0.rawValue==defaultHome}){defaultHome=ReaderSection.shelf.rawValue}
     }
-    private var nativeTabBar:Bool{ReaderNativeUI.available && liquidGlass && floatingTabBar}
     private var darkTheme:Bool{appearance == .dark || (appearance == .system && systemScheme == .dark)}
     private var availableSections:[ReaderSection]{ReaderSection.allCases.filter{($0 != .discover || showDiscovery) && ($0 != .feeds || showRss)}}
     private var accentColor:Color{
@@ -128,39 +125,14 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         let r=Double((hex>>16)&255)/255,g=Double((hex>>8)&255)/255,b=Double(hex&255)/255
         func linear(_ value:Double)->Double{value<=0.04045 ? value/12.92:pow((value+0.055)/1.055,2.4)}
         let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
-        let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)
+        let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemGroupedBackground)
         let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
-        return ReaderChrome(background:bg,header:header,headerInk:ReaderNativeUI.available && liquidGlass ? .primary:(dark ? .white:.black),accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:liquidGlass)
-    }
-    private var bottomColor:Color{
-        guard immersiveNavigation,originalColors else{return Color(uiColor:.systemBackground)}
-        return Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBottom:dayBottom) ?? CGColor(gray:0.9,alpha:1))
-    }
-    private var originalBottomBar:some View{
-        HStack(spacing:0){
-            ForEach(availableSections){item in
-                Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.20)){section=item}}label:{
-                    Image(item.icon+(item==section ? "_s":"_e")).renderingMode(.template).resizable().scaledToFit()
-                        .frame(width:25,height:25)
-                        .foregroundStyle(item==section ? chrome.accent:Color.secondary)
-                        .scaleEffect(item==section ? 1.06:1)
-                        .animation(reduceMotion ? nil:.easeInOut(duration:0.20),value:section)
-                        .frame(maxWidth:.infinity).frame(height:50)
-                        .background{
-                            if floatingTabBar && item==section{Capsule().fill(chrome.accent.opacity(0.12)).padding(.horizontal,6).padding(.vertical,5)}
-                        }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityAddTraits(item==section ? .isSelected:[])
-            }
-        }.modifier(ReaderBottomBarSurface(floating:floatingTabBar,tint:bottomColor,transparent:originalColors && (darkTheme ? nightTransparent:dayTransparent)))
+        return ReaderChrome(background:bg,header:header,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:true)
     }
     private var navigation:some View{
         TabView(selection:$section){
             ForEach(availableSections){item in
-                NavigationStack{
-                    destination(item)
-                        .safeAreaInset(edge:.bottom,spacing:0){if !nativeTabBar{originalBottomBar}}
-                        .readerThemedNavigation()
-                }.toolbar(nativeTabBar ? .automatic:.hidden,for:.tabBar)
+                NavigationStack{destination(item)}
                     .tabItem{Label(item.title,systemImage:item.systemIcon)}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
@@ -220,10 +192,26 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:16){
-            Image(icon).renderingMode(.template).resizable().scaledToFit().foregroundStyle(.secondary).frame(width:24,height:24)
+            Image(systemName:profileSymbol(icon)).font(.title3).foregroundStyle(chrome.accent).frame(width:24)
             ReaderSettingsLabel(title:title,subtitle:summary)
             Spacer(minLength:0)
         }.frame(minHeight:50,alignment:.leading)
+    }
+    private func profileSymbol(_ icon:String)->String{
+        switch icon{
+        case "ic_cfg_source":return "books.vertical"
+        case "ic_cfg_replace":return "text.badge.checkmark"
+        case "ic_translate":return "character.book.closed"
+        case "ic_cfg_theme":return "paintpalette"
+        case "ic_cfg_web":return "globe"
+        case "ic_cfg_backup":return "externaldrive"
+        case "ic_cfg_other":return "gearshape"
+        case "ic_bookmark":return "bookmark"
+        case "ic_history":return "clock"
+        case "ic_folder_outline":return "folder"
+        case "ic_cfg_about":return "info.circle"
+        default:return "arrow.backward"
+        }
     }
     private var resourceSection:some View{
         Section("资源管理"){
@@ -291,20 +279,3 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
 }
 
-// Keep the original four navigation items and their independent stacks.
-private struct ReaderBottomBarSurface:ViewModifier{
-    let floating:Bool
-    let tint:Color
-    let transparent:Bool
-    @ViewBuilder func body(content:Content)->some View{
-        if floating{
-            content.padding(4).readerGlass(radius:32,tint:tint)
-                .padding(.horizontal,16).padding(.bottom,4)
-        }else{
-            content.background{
-                if transparent{Color.clear}
-                else{tint.ignoresSafeArea(edges:.bottom)}
-            }
-        }
-    }
-}

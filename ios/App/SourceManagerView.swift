@@ -123,10 +123,10 @@ struct SourceJSONFile:FileDocument {
                                     .buttonStyle(.borderedProminent).accessibilityIdentifier("source.localImport")
                                 Button("网络导入",systemImage:"globe"){networkImport=true}.buttonStyle(.borderless)
                             }.frame(maxWidth:.infinity).padding(.vertical,20)
-                        }.listRowBackground(Color.clear)
+                        }
                     }
-                    if domainGrouping{groupedSections}else{ForEach(visible){source in sourceRow(source)}}
-                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    if domainGrouping{groupedSections}else{Section{ForEach(visible){source in sourceRow(source)}}}
+                }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
             }
         }.background{ReaderPageBackground()}
         .safeAreaInset(edge:.top,spacing:0){if selecting{selectionBar}}
@@ -378,7 +378,7 @@ struct SourceJSONFile:FileDocument {
                 records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(enabled:value))
             }}))
                 .fixedSize()
-            Button{structuredEditor=EditorTarget(original:source)}label:{Image("ic_edit").renderingMode(.template).resizable().scaledToFit().frame(width:20,height:20).foregroundStyle(.primary).frame(width:30,height:36)}.buttonStyle(.borderless).accessibilityLabel("编辑")
+            Button{structuredEditor=EditorTarget(original:source)}label:{Image(systemName:"square.and.pencil").foregroundStyle(.primary).frame(width:30,height:44)}.buttonStyle(.borderless).accessibilityLabel("编辑")
             Menu{
                 NavigationLink("详情"){SourceDetailView(sourceID:source.id,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}
                 if kind == .book{Button(source.discoveryEnabled ? "禁用发现":"启用发现"){perform{records=try await repository.patch(ids:[source.id],patch:SourceMetadataPatch(discoveryEnabled:!source.discoveryEnabled))}}}
@@ -386,10 +386,10 @@ struct SourceJSONFile:FileDocument {
                 if let transport,source.kind == .book{NavigationLink("搜索"){BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)};NavigationLink("检测"){SourceCheckView(records:[source],transport:transport,initialSourceID:source.id)}}
                 Button("删除",role:.destructive){selecting=true;selection=[source.id];deleteConfirmation=true}
             }label:{
-                Image(systemName:"ellipsis").rotationEffect(.degrees(90)).foregroundStyle(.primary).frame(width:28,height:36)
+                Image(systemName:"ellipsis").foregroundStyle(.primary).frame(width:28,height:36)
                     .overlay(alignment:.topTrailing){if source.discoveryEnabled && !(source.fields["exploreUrl"]?.string ?? "").isEmpty{Circle().fill(.green).frame(width:8,height:8)}}
             }.accessibilityLabel("更多")
-        }.frame(minHeight:62).listRowInsets(EdgeInsets(top:2,leading:16,bottom:2,trailing:10)).listRowBackground(Color.clear)
+        }.frame(minHeight:62).listRowInsets(EdgeInsets(top:2,leading:16,bottom:2,trailing:10))
     }
     private func sourceLabel(_ source:SourceDocument)->some View {
         VStack(alignment:.leading,spacing:4) {
@@ -614,7 +614,7 @@ struct SourceJSONFile:FileDocument {
                         Button("删除",role:.destructive){selected=group;remove=true}
                     }label:{Image(systemName:"ellipsis")}
                 }
-            }.listStyle(.plain).navigationTitle("分组管理").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle("分组管理").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
                 .alert("重命名分组",isPresented:$rename){TextField("分组名称",text:$name);Button("确定"){if !name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{apply(.rename(name))}};Button("取消",role:.cancel){}}
                 .confirmationDialog("删除分组？",isPresented:$remove,titleVisibility:.visible){Button("删除",role:.destructive){apply(.remove)};Button("取消",role:.cancel){}}message:{Text("仅移除分组，不删除书源。")}

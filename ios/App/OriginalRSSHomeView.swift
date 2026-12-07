@@ -26,17 +26,17 @@ import WebLoginCore
         source.matchesHomeQuery(keyword)
     }}
     var body:some View{
-        ScrollView{
+        List{
             if visible.isEmpty{Text("RSS 源目前为空！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:4),spacing:20){
+            Section{
                 ForEach(visible){source in
                     NavigationLink{
                         FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialSourceID:source.id)
                     }label:{
-                        VStack(spacing:16){
-                            Group{if let image=icons[iconKey(source)]{Image(uiImage:image).resizable().scaledToFit()}else{Image("image_rss").resizable().scaledToFit()}}.frame(width:52,height:52).padding(2).background(Color.white,in:RoundedRectangle(cornerRadius:12)).clipShape(RoundedRectangle(cornerRadius:12))
-                            Text(source.name).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2,reservesSpace:true)
-                        }.frame(maxWidth:.infinity,minHeight:110,alignment:.top).padding(.vertical,8).padding(.horizontal,3)
+                        HStack(spacing:16){
+                            Group{if let image=icons[iconKey(source)]{Image(uiImage:image).resizable().scaledToFit()}else{Image("image_rss").resizable().scaledToFit()}}.frame(width:36,height:36).clipShape(RoundedRectangle(cornerRadius:8))
+                            Text(source.name).font(.body).foregroundStyle(.primary).lineLimit(2)
+                        }.frame(minHeight:44,alignment:.leading)
                     }.buttonStyle(.plain).contextMenu{
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         Button("编辑"){editing=source}
@@ -48,8 +48,8 @@ import WebLoginCore
                         Button("删除",role:.destructive){deleting=source}
                     }
                 }
-            }.padding(.horizontal,8).padding(.top,8)
-        }.background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
+            }
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
             ToolbarItem(placement:.topBarTrailing){Menu{Button("全部"){keyword=""};ForEach(groupNames,id:\.self){name in Button(name){keyword="group:"+name}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}

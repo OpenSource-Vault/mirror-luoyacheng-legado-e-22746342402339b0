@@ -131,7 +131,6 @@ struct ReaderPageBackground:View{
                 }
             }
         }.ignoresSafeArea(edges:.bottom)
-        .overlay(alignment:.top){if chrome.shadow>0 && !(ReaderNativeUI.available && chrome.liquidGlass){LinearGradient(colors:[.black.opacity(0.13),.clear],startPoint:.top,endPoint:.bottom).frame(height:chrome.shadow).allowsHitTesting(false)}}
         .accessibilityHidden(true)
     }
 }
@@ -159,7 +158,7 @@ private struct ReaderSearchSurface:ViewModifier{
         if reduceTransparency{content.background(Color(uiColor:.secondarySystemBackground),in:Capsule())}
         else{
             #if compiler(>=6.2)
-            if #available(iOS 26.0,*),chrome.liquidGlass{content.glassEffect(.regular,in:Capsule())}
+            if #available(iOS 26.0,*){content.glassEffect(.regular,in:Capsule())}
             else{content.background(.regularMaterial,in:Capsule())}
             #else
             content.background(.regularMaterial,in:Capsule())
@@ -170,7 +169,7 @@ private struct ReaderSearchSurface:ViewModifier{
 struct ReaderHeaderIcon:View{
     let name:String
     @Environment(\.readerChrome) private var chrome
-    var body:some View{Image(systemName:name).font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk).frame(minWidth:28,minHeight:34)}
+    var body:some View{Image(systemName:name)}
 }
 struct ReaderSettingsLabel:View{
     let title:String
@@ -178,9 +177,9 @@ struct ReaderSettingsLabel:View{
     @Environment(\.readerChrome) private var chrome
     var body:some View{
         VStack(alignment:.leading,spacing:6){
-            Text(title).font(.system(size:17*chrome.fontScale)).foregroundStyle(.primary)
-            if !subtitle.isEmpty{Text(subtitle).font(.system(size:14*chrome.fontScale)).foregroundStyle(.secondary)}
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,9)
+            Text(title).font(.body).foregroundStyle(.primary)
+            if !subtitle.isEmpty{Text(subtitle).font(.subheadline).foregroundStyle(.secondary)}
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
     }
 }
 
@@ -197,7 +196,7 @@ private struct ReaderGlassSurface:ViewModifier{
             content.background(Color(uiColor:.systemBackground),in:shape)
         }else{
             #if compiler(>=6.2)
-            if #available(iOS 26.0,*),chrome.liquidGlass{
+            if #available(iOS 26.0,*){
                 if preview{content.glassEffect(.clear,in:shape)}
                 else{content.glassEffect(.regular,in:shape)}
             }else{
@@ -223,7 +222,7 @@ private struct ReaderSheetChrome:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ViewBuilder func body(content:Content)->some View{
-        if ReaderNativeUI.available && chrome.liquidGlass && !reduceTransparency{content}
+        if ReaderNativeUI.available && !reduceTransparency{content}
         else{content.presentationBackground(reduceTransparency ? AnyShapeStyle(chrome.background):AnyShapeStyle(Material.regular))}
     }
 }
@@ -398,12 +397,7 @@ struct ReaderOriginalCheck:View{
     @Binding var isOn:Bool
     @Environment(\.readerChrome) private var chrome
     var body:some View{
-        Button{isOn.toggle()}label:{
-            HStack(spacing:8){
-                Image(systemName:isOn ? "checkmark.square.fill":"square").font(.system(size:20)).foregroundStyle(isOn ? chrome.accent:.secondary)
-                Text(label).foregroundStyle(.primary)
-            }.frame(minHeight:44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(label).accessibilityValue(isOn ? "开启":"关闭")
+        Toggle(label,isOn:$isOn).tint(chrome.accent)
     }
 }
 /// Shared local-only image pipeline. Explicitly typed ImageIO options and
@@ -552,17 +546,8 @@ struct ReaderPopupRow:View{
 private struct ReaderThemedNavigation:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ViewBuilder func body(content:Content)->some View{
-        if ReaderNativeUI.available && chrome.liquidGlass{
-            content.toolbarBackground(.automatic,for:.navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-        }else{
-            let surface=chrome.liquidGlass && !reduceTransparency ? AnyShapeStyle(Material.regular):AnyShapeStyle(chrome.header)
-            content.toolbarBackground(surface,for:.navigationBar)
-                .toolbarBackground(.visible,for:.navigationBar)
-                .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-        }
+    func body(content:Content)->some View{
+        content.navigationBarTitleDisplayMode(.inline)
     }
 }
 extension View{

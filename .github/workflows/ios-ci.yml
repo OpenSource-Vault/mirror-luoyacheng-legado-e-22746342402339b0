@@ -56,6 +56,28 @@ jobs:
             exit 1
           fi
           printf 'stage=%s\ndevice=%s\n' "$STAGE" "$DEVICE" >> "$GITHUB_OUTPUT"
+      - name: Require native Liquid Glass SDK
+        run: |
+          set -euo pipefail
+          selected=""
+          for app in /Applications/Xcode_26*.app; do
+            [[ -d "$app/Contents/Developer" ]] || continue
+            version="$(DEVELOPER_DIR="$app/Contents/Developer" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)"
+            [[ "${version%%.*}" == 26 ]] || continue
+            selected="$app/Contents/Developer"
+          done
+          if [[ -n "$selected" ]]; then
+            sudo xcode-select -s "$selected"
+          fi
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          [[ "${sdk%%.*}" -ge 26 ]] || { echo "iOS 26 SDK is required for native Liquid Glass" >&2; exit 1; }
+          {
+            xcodebuild -version
+            swift --version
+            echo "iPhoneOS SDK: $sdk"
+            echo "Simulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version)"
+          } | tee native-ui-sdk.log
+          cat native-ui-sdk.log >> "$GITHUB_STEP_SUMMARY"
       - name: Bridge contract inventory
         run: |
           set -o pipefail
@@ -80,6 +102,17 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/reader-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee device-build.log
+      - name: Verify device binary uses native UI SDK
+        if: steps.options.outputs.device == 'true'
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app"
+          xcrun vtool -show-build "$app/Reader" | tee native-ui-binary.log
+          awk '$1 == "sdk" {split($2,v,"."); if(v[1]>=26) ok=1} END {exit !ok}' native-ui-binary.log
+          if /usr/libexec/PlistBuddy -c 'Print UIDesignRequiresCompatibility' "$app/Info.plist" 2>/dev/null | grep -qi true; then
+            echo "Legacy UI compatibility mode is prohibited" >&2
+            exit 1
+          fi
       - name: Archive unsigned Stage E builder
         if: steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
         env:

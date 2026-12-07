@@ -33,7 +33,7 @@ import NetworkCore
                     Button{selection=[rule.id];deleting=true}label:{Image("ic_outline_delete").renderingMode(.template).frame(width:36,height:36)}.buttonStyle(.borderless)
                 }.padding(.vertical,4)
             }.onMove{from,to in var next=rules;next.move(fromOffsets:from,toOffset:to);persist(next.enumerated().map{index,item in var rule=item;rule.sortNumber=index;return rule})}
-        }.listStyle(.plain).navigationTitle("字典规则").readerThemedNavigation()
+        }.listStyle(.insetGrouped).navigationTitle("字典规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalDictionaryRule(sortNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{

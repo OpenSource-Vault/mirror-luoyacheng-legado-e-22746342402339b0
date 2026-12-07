@@ -30,8 +30,6 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.ccssne.theme.enabled") private var originalColors=true
     @AppStorage("reader.ccssne.ui.fontScale") private var fontScale=1.0
     @AppStorage("reader.ccssne.ui.navShadow") private var navShadow=12.0
-    @AppStorage("reader.ui.liquidGlass") private var liquidGlass=true
-    @AppStorage("reader.ui.floatingTabBar") private var floatingTabBar=true
     @AppStorage("reader.ccssne.ui.immersiveNavigation") private var themedBottom=true
     @AppStorage("reader.ccssne.day.image") private var dayImage=Data()
     @AppStorage("reader.ccssne.night.image") private var nightImage=Data()
@@ -64,10 +62,7 @@ struct AppearanceSettingsView:View{
                     }.buttonStyle(.plain)
                     Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
                     Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
-                    HStack{ReaderSettingsLabel(title:"沉浸式导航栏",subtitle:"兼容底栏使用主题色；原生悬浮栏由系统适配");ReaderOriginalSwitch(label:"沉浸式导航栏",isOn:$themedBottom)}
-                    HStack{ReaderSettingsLabel(title:"液态玻璃",subtitle:"优先原生系统玻璃；旧系统使用 Material");ReaderOriginalSwitch(label:"液态玻璃",isOn:$liquidGlass)}
-                    HStack{ReaderSettingsLabel(title:"悬浮底部导航栏",subtitle:"支持时使用系统悬浮 TabView；关闭后使用兼容固定栏");ReaderOriginalSwitch(label:"悬浮底部导航栏",isOn:$floatingTabBar)}
-                    Button{shadowEditor=true}label:{ReaderSettingsLabel(title:"导航栏阴影",subtitle:"兼容模式阴影：\(Int(navShadow))；原生玻璃使用系统边缘效果")}.buttonStyle(.plain)
+                    Label("系统原生导航与液态玻璃",systemImage:"sparkles").foregroundStyle(.secondary)
                     Button{fontEditor=true}label:{ReaderSettingsLabel(title:"字体大小",subtitle:"当前字体大小：\(fontScale.formatted(.number.precision(.fractionLength(1...2))))")}.buttonStyle(.plain)
                     Button{coverEditor=true}label:{ReaderSettingsLabel(title:"封面设置",subtitle:"通用封面规则及默认封面样式")}.buttonStyle(.plain)
                     Button{themeList=true}label:{ReaderSettingsLabel(title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
@@ -77,7 +72,6 @@ struct AppearanceSettingsView:View{
                     color("主色调","白天，主色调",$dayPrimary)
                     color("强调色","白天，强调色",$dayAccent)
                     color("背景色","白天，背景色",$dayBackground)
-                    color("底部操作栏颜色","白天，底栏色",$dayBottom)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择白天背景图片",bytes:Binding(get:{dayImage},set:{dayImage=$0;dayPath=""}))
                     if !dayPath.isEmpty && dayImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
                     Button{beginSave(night:false)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存白天配色及本地背景以供调用和分享")}.buttonStyle(.plain)
@@ -88,7 +82,6 @@ struct AppearanceSettingsView:View{
                     color("主色调","夜间，主色调",$nightPrimary)
                     color("强调色","夜间，强调色",$nightAccent)
                     color("背景色","夜间，背景色",$nightBackground)
-                    color("底部操作栏颜色","夜间，底栏色",$nightBottom)
                     ReaderThemeImageRow(title:"背景图片",subtitle:"选择夜间背景图片",bytes:Binding(get:{nightImage},set:{nightImage=$0;nightPath=""}))
                     if !nightPath.isEmpty && nightImage.isEmpty{Text("原版背景路径已保留，请选择本地图片；不自动访问外部地址。").font(.footnote).foregroundStyle(.secondary)}
                     Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色及本地背景以供调用和分享")}.buttonStyle(.plain)
@@ -97,16 +90,14 @@ struct AppearanceSettingsView:View{
                 settingsBlock("更多主题选项"){
                     Toggle("使用原版日夜配色",isOn:$originalColors)
                     blurRow($dayBlur)
-                    Toggle("白天透明底部导航栏",isOn:$dayTransparent)
                     blurRow($nightBlur)
-                    Toggle("夜间透明底部导航栏",isOn:$nightTransparent)
                     Button("恢复白天默认"){dayPrimary="795548";dayAccent="E53935";dayBackground="F5F5F5";dayBottom="EEEEEE";dayImage=Data();dayPath="";dayBlur=0;dayTransparent=false}
                     Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data();nightPath="";nightBlur=0;nightTransparent=false}
                     Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
                 }
                 settingsBlock("iOS 平台"){
                     ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
-                    ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
+                    ReaderSettingsLabel(title:"系统导航",subtitle:"原生导航栏与底栏由 iOS 管理；保留旧主题字段供导入导出，不再绘制旧界面。")
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
                 }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("主题设置").readerThemedNavigation()

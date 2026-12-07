@@ -32,8 +32,8 @@ import WebLoginCore
         source.matchesHomeQuery(keyword)
     }}
     var body:some View{
-        ScrollView{
-            LazyVStack(spacing:12){
+        List{
+            Section{
                 if shown.isEmpty{Text("当前没有发现源！").foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.top,100)}
                 ForEach(shown){source in
                     Button{
@@ -46,7 +46,7 @@ import WebLoginCore
                             Spacer()
                             if selectedID==source.id,work != nil{ProgressView()}
                             Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
-                        }.padding(.horizontal,10).frame(minHeight:34).background(Color.primary.opacity(0.065),in:RoundedRectangle(cornerRadius:6))
+                        }.frame(minHeight:44)
                     }.buttonStyle(.plain).contextMenu{
                         Button("编辑"){editing=source}
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
@@ -70,14 +70,14 @@ import WebLoginCore
                                 }label:{
                                     Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
                                         .padding(.horizontal,12).padding(.vertical,7)
-                                        .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:3))
+                                        .background(Color(uiColor:.tertiarySystemFill),in:Capsule())
                                 }.buttonStyle(.plain)
                             }
                         }.padding(10)
                     }
                 }
-            }.padding(.horizontal,16).padding(.vertical,12)
-        }.background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
+            }
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
         .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
@@ -168,7 +168,7 @@ import WebLoginCore
             if loadedPage != nil,!hits.isEmpty,!reachedEnd,!pageFailed,work==nil{
                 Color.clear.frame(height:1).id(loadedPage).onAppear{scheduleNextPage()}
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
                 Button{grid.toggle()}label:{ReaderHeaderIcon(name:grid ? "list.bullet":"square.grid.2x2")}.accessibilityLabel(grid ? "切换列表":"切换网格")

@@ -55,7 +55,7 @@ import UniformTypeIdentifiers
                         }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)}
                     }.padding(.vertical,4)
                 }
-            }.listStyle(.plain).navigationTitle("替换净化").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle("替换净化").readerThemedNavigation()
             .toolbar{
                 if presentedAsSheet{ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
@@ -125,7 +125,7 @@ import UniformTypeIdentifiers
                         HStack{Image(systemName:importSelection.contains(rule.id) ? "checkmark.square.fill":"square");VStack(alignment:.leading){Text(rule.name.isEmpty ? rule.pattern:rule.name);Text(draft.rules.contains{$0.exportID==rule.exportID} ? "已存在":"新增").font(.caption).foregroundStyle(.secondary)};Spacer()}
                     }.buttonStyle(.plain)
                 }
-            }.listStyle(.plain).navigationTitle("导入替换规则").readerThemedNavigation().toolbar{
+            }.listStyle(.insetGrouped).navigationTitle("导入替换规则").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){previewOpen=false}}
                 ToolbarItem(placement:.confirmationAction){Button("确定"){applyImport()}.disabled(importSelection.isEmpty)}
             }.safeAreaInset(edge:.bottom){HStack{

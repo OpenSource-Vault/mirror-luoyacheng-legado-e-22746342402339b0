@@ -63,9 +63,9 @@ import NetworkCore
             if layoutMode==2 && initialFilter != "favorite"{
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:10){
                     ForEach(visible){article in articleLink(article)}
-                }.listRowSeparator(.hidden)
+                }
             }else{ForEach(visible){article in articleLink(article)}}
-        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).readerThemedNavigation().listStyle(.plain)
+        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).readerThemedNavigation().listStyle(.insetGrouped)
         .searchable(text:$keyword,prompt:"搜索已保存文章")
         .toolbar{
             if initialFilter=="favorite"{
@@ -121,7 +121,7 @@ import NetworkCore
                 }label:{VStack(spacing:6){Text(category.title.isEmpty ? "全部":category.title).lineLimit(1);Rectangle().fill(selectedCategory?.id==category.id ? Color.accentColor:.clear).frame(height:2)}}
                 .buttonStyle(.plain)
             }}.padding(.vertical,6)
-        }.listRowSeparator(.hidden)
+        }
     }
     private func loadCategories(prompt:Bool){
         guard let selected else{categories=[];categoryID=nil;return}
