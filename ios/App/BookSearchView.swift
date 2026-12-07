@@ -21,6 +21,10 @@ import SigmaCore
     @State private var query=""
     @AppStorage("reader.ccssne.searchHistory") private var historyData=Data()
     @State private var scopeSheet=false
+    @State private var advancedSheet=false
+    @State private var scopeMode=0
+    @State private var draftGroups=Set<String>()
+    @State private var draftSource:String?
     @State private var sourceFilter=""
     @State private var showLog=false
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
@@ -64,7 +68,7 @@ import SigmaCore
                 Section{ContentUnavailableView("暂无可搜索书源",systemImage:"books.vertical",description:Text("请在我的 → 书源管理中导入并启用当前类型的 HTTPS 书源。"))}
             }
             if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
-                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}.disabled(history.isEmpty)};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{scopeSheet=true}}label:{Label(term,systemImage:"clock")}}}
+                Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}.disabled(history.isEmpty)};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{openScope()}}label:{Label(term,systemImage:"clock")}}}
             }
             if !executedQuery.isEmpty{Section{
                 if !status.isEmpty{
@@ -112,14 +116,14 @@ import SigmaCore
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("搜索")
         .readerThemedNavigation()
         .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"书名、作者")
-        .onSubmit(of:.search){if canStart{start()}else if work==nil && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{scopeSheet=true}}
+        .onSubmit(of:.search){if canStart{start()}else if work==nil && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{openScope()}}
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
                 if work != nil{
                     Button{cancelSearch()}label:{ProgressView(value:Double(outcomes.count),total:Double(max(1,total))).progressViewStyle(.circular).tint(chrome.headerInk)}
                         .accessibilityLabel("停止搜索")
                 }else{
-                    Button{if canStart{start()}else{scopeSheet=true}}label:{ReaderHeaderIcon(name:"magnifyingglass")}
+                    Button{if canStart{start()}else{openScope()}}label:{ReaderHeaderIcon(name:"magnifyingglass")}
                         .accessibilityLabel("搜索 \(chosen.count) 个已选书源")
                 }
             }
@@ -149,42 +153,8 @@ import SigmaCore
             if let id=initialSourceID{if eligible.contains(where:{$0.id==id}){selected.insert(id)}}
             else{selected=Set(eligible.map(\.id))}
         }
-        .sheet(isPresented:$scopeSheet){
-            NavigationStack{
-                List{
-            Section("分组或书源") {
-                if switchFrom==nil && initialSourceID==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
-                Button("选择全部（当前类型）"){selected=Set(eligible.map(\.id))}.disabled(work != nil)
-                ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in Button(name){selected=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))}.disabled(work != nil)}
-                NavigationLink("选择书源（\(chosen.count)）") {
-                    List(eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}){source in
-                        Button {
-                            if selected.contains(source.id){selected.remove(source.id)}
-                            else{selected.insert(source.id)}
-                        }label:{
-                            HStack {
-                                VStack(alignment:.leading){Text(source.name);Text(URL(string:source.url).flatMap{HTTPSOrigin($0)}?.display ?? "").font(.caption).foregroundStyle(.secondary)}
-                                Spacer()
-                                Image(systemName:selected.contains(source.id) ? "checkmark.circle.fill" : "circle")
-                            }
-                        }.buttonStyle(.plain)
-                    }.listStyle(.insetGrouped).searchable(text:$sourceFilter,prompt:"名称、地址、分组").navigationTitle("选择书源").readerThemedNavigation()
-                    .onDisappear{sourceFilter=""}
-                }.disabled(work != nil)
-                Toggle("精确匹配书名或作者",isOn:$exact)
-                Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
-                Toggle("允许 JS 书源规则",isOn:$allowScript).disabled(work != nil)
-                Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
-                Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
-                Toggle("使用已选来源的登录会话",isOn:$allowLogin).disabled(work != nil)
-                if work != nil { Button("取消搜索",role:.cancel){cancelSearch()} }
-                else {Button("搜索"){scopeSheet=false;start()}.disabled(!canStart)}
-                Text("搜索会向已选的启用书源发送关键词并加载同源封面。默认匿名 HTTPS，JS 仅限隔离计算。POST、脚本联网、登录和变量保存为可选高级权限。仅选择可信且有权访问的来源。").font(.caption).foregroundStyle(.secondary)
-            }
-                }.navigationTitle("搜索范围与高级设置").readerThemedNavigation()
-                    .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){scopeSheet=false}}}
-            }
-        }
+        .sheet(isPresented:$scopeSheet){scopePicker}
+        .sheet(isPresented:$advancedSheet){advancedSettings}
         .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
             let ids=Set(current.map(\.id));selected.formIntersection(ids)
@@ -200,7 +170,7 @@ import SigmaCore
     }
     @ViewBuilder private var searchMenuItems:some View{
         Toggle("精准搜索",isOn:$exact)
-        Button("多分组/书源（\(chosen.count)）"){scopeSheet=true}
+        Button("多分组/书源（\(chosen.count)）",systemImage:"rectangle.3.group"){openScope()}.disabled(work != nil)
         Button{selected=Set(eligible.map(\.id))}label:{if !eligible.isEmpty && chosen.count==eligible.count{Label("全部书源",systemImage:"checkmark")}else{Text("全部书源")}}.disabled(work != nil)
         ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
             let ids=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))
@@ -209,8 +179,76 @@ import SigmaCore
         Menu("排序",systemImage:"arrow.up.arrow.down"){
             Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
         }
-        Button("高级设置",systemImage:"gearshape"){scopeSheet=true}
+        Button("高级设置",systemImage:"gearshape"){advancedSheet=true}
         Button("日志",systemImage:"list.bullet.rectangle"){showLog=true}
+    }
+    private var availableGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
+    private var filteredSources:[SourceDocument]{eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}}
+    private func openScope(){
+        guard work==nil else{return}
+        draftSource=chosen.count==1 ? chosen.first?.id:nil
+        draftGroups=Set(availableGroups.filter{group in
+            let ids=Set(eligible.filter{$0.groups.contains(group)}.map(\.id))
+            return !ids.isEmpty && ids.isSubset(of:selected)
+        })
+        if selected==Set(eligible.map(\.id)){draftGroups=[];draftSource=nil}
+        scopeMode=draftSource==nil ? 0:1;sourceFilter="";scopeSheet=true
+    }
+    private var scopePicker:some View{
+        NavigationStack{
+            List{
+                Section{Picker("搜索范围",selection:$scopeMode){Text("分组").tag(0);Text("书源").tag(1)}.pickerStyle(.segmented)}
+                if scopeMode==0{
+                    Section{
+                        ForEach(availableGroups,id:\.self){name in
+                            Toggle(isOn:Binding(get:{draftGroups.contains(name)},set:{value in if value{draftGroups.insert(name)}else{draftGroups.remove(name)}})){Text(name)}
+                        }
+                        if availableGroups.isEmpty{Text("暂无分组").foregroundStyle(.secondary)}
+                    }
+                }else{
+                    Section{
+                        ForEach(filteredSources){source in
+                            Button{draftSource=source.id}label:{
+                                HStack{VStack(alignment:.leading){Text(source.name).foregroundStyle(.primary);Text(source.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)};Spacer();Image(systemName:draftSource==source.id ? "checkmark.circle.fill":"circle")}
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }.listStyle(.insetGrouped).navigationTitle("多分组/书源").readerThemedNavigation()
+                .modifier(ReaderScopeSearch(enabled:scopeMode==1,keyword:$sourceFilter))
+                .toolbar{
+                    ToolbarItem(placement:.cancellationAction){Button("取消"){scopeSheet=false}}
+                    ToolbarItem(placement:.confirmationAction){Button("确定"){applyScope()}}
+                }
+                .safeAreaInset(edge:.bottom){Button("全部书源",systemImage:"books.vertical"){selected=Set(eligible.map(\.id));scopeSheet=false}.readerGlassButton().padding(.bottom,8)}
+        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+    }
+    private func applyScope(){
+        if scopeMode==0{
+            selected=draftGroups.isEmpty ? Set(eligible.map(\.id)):Set(eligible.filter{!draftGroups.isDisjoint(with:$0.groups)}.map(\.id))
+        }else{
+            selected=draftSource.map{Set([$0])} ?? Set(eligible.map(\.id))
+        }
+        selected.formIntersection(Set(eligible.map(\.id)));scopeSheet=false
+    }
+    private var advancedSettings:some View{
+        NavigationStack{
+            List{
+                Section{
+                    if switchFrom==nil && initialSourceID==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
+                    Toggle("精确匹配书名或作者",isOn:$exact)
+                    Toggle("允许已选来源使用 POST",isOn:$allowPOST).disabled(work != nil)
+                    Toggle("允许 JS 书源规则",isOn:$allowScript).disabled(work != nil)
+                    Toggle("保存书源脚本变量",isOn:$persistVariables).disabled(work != nil || !allowScript)
+                    Toggle("允许 JS 规则访问同源网络",isOn:$allowScriptNetwork).disabled(work != nil || !allowScript)
+                    Toggle("使用已选来源的登录会话",isOn:$allowLogin).disabled(work != nil)
+                    if work != nil{Button("取消搜索",role:.cancel){cancelSearch()}}
+                    else{Button("搜索"){advancedSheet=false;start()}.disabled(!canStart)}
+                    Text("搜索会向已选的启用书源发送关键词并加载同源封面。默认匿名 HTTPS，JS 仅限隔离计算。POST、脚本联网、登录和变量保存为可选高级权限。仅选择可信且有权访问的来源。").font(.caption).foregroundStyle(.secondary)
+                }
+            }.listStyle(.insetGrouped).navigationTitle("高级设置").readerThemedNavigation()
+                .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){advancedSheet=false}}}
+        }
     }
     private func cancelSearch(){
         stopCoverLoading=true;work?.cancel();covers.cancel()
@@ -287,5 +325,14 @@ import SigmaCore
             candidates=SearchGrouping.readableEditions(group,sources:records,permissions:permissions,issuer:transport.authorizationStore)
             initialized=true
         }
+    }
+}
+
+private struct ReaderScopeSearch:ViewModifier{
+    let enabled:Bool
+    @Binding var keyword:String
+    @ViewBuilder func body(content:Content)->some View{
+        if enabled{content.searchable(text:$keyword,prompt:"搜索书源")}
+        else{content}
     }
 }

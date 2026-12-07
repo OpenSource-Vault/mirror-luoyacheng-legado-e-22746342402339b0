@@ -16,7 +16,9 @@ private struct BackupFile:FileDocument{
     func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:data)}
 }
 @MainActor struct BackupSettingsView:View{
+    enum Page{case home,local,dav,more}
     let repository:SourceRepository
+    var page:Page = .home
     let onRestored:([SourceDocument])->Void
     @State private var file:BackupFile?
     @State private var exporting=false
@@ -38,22 +40,39 @@ private struct BackupFile:FileDocument{
     @State private var confirmUpload=false
     @State private var client=WebDAVClient()
     var body:some View{
+        if page == .home{
+            List{
+                Section{
+                    NavigationLink{BackupSettingsView(repository:repository,page:.local,onRestored:onRestored)}label:{Label("本地备份",systemImage:"externaldrive")}
+                    NavigationLink{BackupSettingsView(repository:repository,page:.dav,onRestored:onRestored)}label:{Label("WebDAV",systemImage:"icloud")}
+                    NavigationLink{BackupSettingsView(repository:repository,page:.more,onRestored:onRestored)}label:{Label("更多",systemImage:"ellipsis.circle")}
+                }
+            }.listStyle(.insetGrouped).navigationTitle("备份与恢复").readerThemedNavigation()
+        }else{detail}
+    }
+    private var detail:some View{
         Form{
-            Section("本地备份"){
-                Toggle("加密导出和 WebDAV 上传",isOn:$encryptExports).disabled(busy)
-                SecureField("备份密码（至少12 UTF-8 字节）",text:$encryptionPassword).textContentType(.password).disabled(busy)
-                Text("AES-256-GCM；密码不会保存，忘记密码无法恢复。加密密码与 WebDAV 密码独立。").font(.caption)
-                Button("导出数据库逻辑备份"){run{try await export()}}.disabled(busy)
-                Button("选择备份文件"){importing=true}.disabled(busy)
-                Button("导出最近恢复前安全副本"){run{let raw=try await repository.safetyBackup();file=BackupFile(try await protectedData(raw));exporting=true}}.disabled(busy)
-                Text("备份含书源原始字段（可能有密钥）、书架、正文、图片、离线任务、订阅和收藏。可选密码加密；不含 Keychain、脚本状态、应用外观和临时缓存。最大 96 MiB 文件 / 64 MiB 数据。").font(.caption)
+            if page == .local{
+                Section{
+                    Button("导出备份",systemImage:"square.and.arrow.up"){run{try await export()}}.disabled(busy)
+                    Button("恢复备份",systemImage:"tray.and.arrow.down"){importing=true}.disabled(busy)
+                }
+                encryptionSection
+            }else if page == .dav{
+                davSection
+                encryptionSection
+            }else{
+                Section{
+                    Button("导出恢复前安全副本",systemImage:"externaldrive.badge.checkmark"){run{let raw=try await repository.safetyBackup();file=BackupFile(try await protectedData(raw));exporting=true}}.disabled(busy)
+                    NavigationLink("设置迁移"){ReaderSettingsTransferView()}
+                }
+                encryptionSection
             }
-            davSection
             if encryptedPending != nil{Section("加密备份"){Button("使用上方密码解密并预览"){run{guard let data=encryptedPending else{return};try await prepare(data,decrypt:true)}}.disabled(busy);Button("取消解密"){encryptedPending=nil}}}
             if let preview{previewSection(preview)}
             if busy{ProgressView();Button("取消操作",role:.cancel){work?.cancel()}}
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("备份与恢复").readerThemedNavigation()
+        }.navigationTitle(page == .local ? "本地备份":page == .dav ? "WebDAV":"更多").readerThemedNavigation()
         .fileExporter(isPresented:$exporting,document:file,contentType:.data,defaultFilename:"阅读-\(UUID().uuidString.prefix(8)).readerbackup"){result in
             file=nil
             if case .success=result{message="已导出备份"}else{message="导出取消或失败"}
@@ -75,6 +94,12 @@ private struct BackupFile:FileDocument{
         }message:{Text("确认信任服务器。书源内可能含私密字段，不上传已有登录会话；不会主动覆盖已有文件。")}
         .onDisappear{work?.cancel();password="";username="";encryptionPassword="";encryptedPending=nil}
     }
+    private var encryptionSection:some View{
+        Section("备份密码"){
+            Toggle("加密导出",isOn:$encryptExports).disabled(busy)
+            if encryptExports || encryptedPending != nil{SecureField("密码（至少12 UTF-8 字节）",text:$encryptionPassword).textContentType(.password).disabled(busy)}
+        }
+    }
     private var davSection:some View{
         Section("WebDAV（手动）"){
             TextField("HTTPS 完整 .readerbackup 文件地址",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -92,7 +117,6 @@ private struct BackupFile:FileDocument{
             }}
             Button("上传新备份并回读校验"){confirmUpload=true}
             Button("下载备份并预览"){run{let data=try await client.download(endpoint());try await prepare(data)}}
-            Text("需支持 HTTPS GET/HEAD/PUT 及 If-None-Match；目录列表使用 PROPFIND。请使用新文件名；不保存凭据，无自动同步、目录创建或文件覆盖。").font(.caption)
         }.disabled(busy)
     }
     private func previewSection(_ value:BackupPreview)->some View{

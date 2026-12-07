@@ -31,6 +31,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("reader.ui.language") private var language="zh-Hans"
     @AppStorage("reader.ruleTasks.v1") private var taskData=Data()
     @AppStorage("reader.ruleTasks.paused.v1") private var tasksPaused=false
     @AppStorage("reader.ruleTasks.background.v1") private var backgroundTasks=false
@@ -82,6 +83,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         navigation
             .id(generation)
             .environment(\.readerChrome,chrome)
+            .environment(\.locale,Locale(identifier:language))
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
             .task{if !started{started=true;section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
@@ -133,7 +135,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         TabView(selection:$section){
             ForEach(availableSections){item in
                 NavigationStack{destination(item)}
-                    .tabItem{Label(item.title,systemImage:item.systemIcon)}.tag(item)
+                    .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
     }
@@ -163,10 +165,11 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","ic_cfg_backup")}
                 NavigationLink{AppearanceSettingsView(appearance:$appearance,accent:$accent)}label:{preference("主题设置","与界面/颜色相关的一些设置","ic_cfg_theme")}
                 NavigationLink{List{
+                    Section{Picker("语言",selection:$language){Text("简体中文").tag("zh-Hans");Text("繁體中文").tag("zh-Hant");Text("English").tag("en")}}
                     Section("主界面"){
                         Toggle("显示发现",isOn:$showDiscovery)
                         Toggle("显示订阅",isOn:$showRss)
-                        Picker("默认主页",selection:$defaultHome){ForEach(availableSections){item in Text(item.title).tag(item.rawValue)}}
+                        Picker("默认主页",selection:$defaultHome){ForEach(availableSections){item in Text(LocalizedStringKey(item.title)).tag(item.rawValue)}}
                         Toggle("自动刷新书架",isOn:Binding(get:{UserDefaults.standard.bool(forKey:"reader.shelf.autoRefresh.enabled")},set:{UserDefaults.standard.set($0,forKey:"reader.shelf.autoRefresh.enabled")}))
                     }
                     NavigationLink("规则订阅"){RuleSubscriptionView(repository:repository){sources=$0}}

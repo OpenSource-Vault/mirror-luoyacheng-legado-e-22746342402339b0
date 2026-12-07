@@ -147,8 +147,8 @@ struct ReaderSettingsLabel:View{
     @ScaledMetric(relativeTo:.subheadline) private var subtitleSize:CGFloat=15
     var body:some View{
         VStack(alignment:.leading,spacing:6){
-            Text(title).font(.system(size:titleSize*CGFloat(chrome.fontScale))).foregroundStyle(.primary)
-            if !subtitle.isEmpty{Text(subtitle).font(.system(size:subtitleSize*CGFloat(chrome.fontScale))).foregroundStyle(.secondary)}
+            Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale))).foregroundStyle(.primary)
+            if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.system(size:subtitleSize*CGFloat(chrome.fontScale))).foregroundStyle(.secondary)}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
     }
 }
