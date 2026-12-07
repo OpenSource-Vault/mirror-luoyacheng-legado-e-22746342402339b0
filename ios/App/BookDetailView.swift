@@ -20,7 +20,6 @@ import UniformTypeIdentifiers
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument)->Void)?=nil
     var initialPermission:SearchPermission?=nil
     var onInitialFailure:(()->Void)?=nil
-    @State private var detailMenu=false
     @State private var showDetailLog=false
     @State private var activePermission:SearchPermission?
     @State private var switchIndex:Int?=nil
@@ -42,7 +41,6 @@ import UniformTypeIdentifiers
     @State private var detailOptions=false
     @State private var pendingAction=0
     @Environment(\.readerChrome) private var chrome
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detailCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
@@ -89,9 +87,8 @@ import UniformTypeIdentifiers
         }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").readerThemedNavigation()
         .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){
-            Button{detailMenu.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("更多")
+            Menu{detailMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
         }}
-        .overlay{if detailMenu{detailMenuPanel}}.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:detailMenu)
         .navigationDestination(isPresented:$showDetailLog){DiagnosticsView().readerThemedNavigation()}
         .safeAreaInset(edge:.bottom){
             if switchFrom==nil{
@@ -134,17 +131,15 @@ import UniformTypeIdentifiers
             Button("加载"){loadCover(explicit:true)}
         }message:{Text(coverConsent)}
         .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
-        .onDisappear{work?.cancel();coverWork?.cancel();detailMenu=false}
+        .onDisappear{work?.cancel();coverWork?.cancel()}
     }
-    private var detailMenuPanel:some View{
-        ReaderOriginalPopup(count:detail?.book.tocURL == nil ? 5:6,close:{detailMenu=false}){
-            ShareLink(item:hit.bookURL){ReaderPopupRow(title:"分享书籍链接",icon:"square.and.arrow.up")}.buttonStyle(.plain)
-            Button{detailMenu=false;pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}label:{ReaderPopupRow(title:"刷新",icon:"arrow.clockwise")}.buttonStyle(.plain).disabled(work != nil)
-            Button{detailMenu=false;detailOptions.toggle()}label:{ReaderPopupRow(title:"高级设置",icon:"gearshape")}.buttonStyle(.plain)
-            Button{detailMenu=false;UIPasteboard.general.string=hit.bookURL.absoluteString}label:{ReaderPopupRow(title:"复制书籍链接")}.buttonStyle(.plain)
-            if let url=detail?.book.tocURL{Button{detailMenu=false;UIPasteboard.general.string=url}label:{ReaderPopupRow(title:"复制目录链接")}.buttonStyle(.plain)}
-            Button{detailMenu=false;showDetailLog=true}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
-        }
+    @ViewBuilder private var detailMenuItems:some View{
+        ShareLink(item:hit.bookURL){Label("分享书籍链接",systemImage:"square.and.arrow.up")}
+        Button("刷新",systemImage:"arrow.clockwise"){pendingAction=0;load(allowScript:true,allowPOST:allowPOST)}.disabled(work != nil)
+        Button("高级设置",systemImage:"gearshape"){detailOptions.toggle()}
+        Button("复制书籍链接"){UIPasteboard.general.string=hit.bookURL.absoluteString}
+        if let url=detail?.book.tocURL{Button("复制目录链接"){UIPasteboard.general.string=url}}
+        Button("日志"){showDetailLog=true}
     }
     private func permission(allowScript:Bool=false,allowLogin:Bool=false,allowPOST:Bool=false)throws->SearchPermission {
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}

@@ -15,7 +15,6 @@ import WebLoginCore
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
     @State private var keyword=""
-    @State private var groupPopup=false
     private var groupNames:[String]{SourceQuery.groups(in:sources.filter{$0.kind == .rss && $0.enabled},kind:.rss)}
     @State private var editing:SourceDocument?
     @State private var deleting:SourceDocument?
@@ -51,22 +50,12 @@ import WebLoginCore
                 }
             }.padding(.horizontal,8).padding(.top,8)
         }.background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation()
-        .overlay{
-            if groupPopup{
-                ReaderOriginalPopup(count:groupNames.count+1,close:{groupPopup=false}){
-                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部")}.buttonStyle(.plain)
-                    ForEach(groupNames,id:\.self){name in
-                        Button{keyword="group:"+name;groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
         .toolbar{
-            ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"订阅",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
-            ToolbarItem(placement:.topBarTrailing){Button{groupPopup.toggle()}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.tint(chrome.headerInk).accessibilityLabel("订阅分组")}
+            ToolbarItem(placement:.topBarTrailing){Menu{Button("全部"){keyword=""};ForEach(groupNames,id:\.self){name in Button(name){keyword="group:"+name}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}
             ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}}
         }
+        .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
         .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{
             try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
@@ -74,7 +63,7 @@ import WebLoginCore
         };deleting=nil}}}message:{Text("删除订阅源及该源已保存的文章、已读记录与收藏："+(deleting?.name ?? ""))}
         .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text(iconConsent)}
         .onChange(of:groupNames){_,names in if keyword.hasPrefix("group:"),!names.contains(String(keyword.dropFirst(6))){keyword=""}}
-        .onDisappear{iconTask?.cancel();groupPopup=false}
+        .onDisappear{iconTask?.cancel()}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func iconKey(_ source:SourceDocument)->String{source.id+"\u{1f}"+(source.fields["sourceIcon"]?.string ?? "")}

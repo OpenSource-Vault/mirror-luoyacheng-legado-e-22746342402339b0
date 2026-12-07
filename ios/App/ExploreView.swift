@@ -11,7 +11,6 @@ import WebLoginCore
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing:SourceDocument?
     @State private var searching:SourceDocument?
     @State private var loggingIn:SourceDocument?
@@ -28,7 +27,6 @@ import WebLoginCore
     private var categories:[ExploreCategory]{selected == nil ? []:dynamic}
     private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
     @State private var keyword=""
-    @State private var groupPopup=false
     private var discoveryGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var shown:[SourceDocument]{eligible.filter{source in
         source.matchesHomeQuery(keyword)
@@ -80,21 +78,13 @@ import WebLoginCore
                 }
             }.padding(.horizontal,16).padding(.vertical,12)
         }.background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation()
-        .overlay{
-            if groupPopup{
-                ReaderOriginalPopup(count:discoveryGroups.count+1,close:{groupPopup=false}){
-                    Button{keyword="";groupPopup=false}label:{ReaderPopupRow(title:"全部",centered:true)}.buttonStyle(.plain)
-                    ForEach(discoveryGroups,id:\.self){name in
-                        Button{keyword="group:"+name;groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:groupPopup)
         .toolbar{
             ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"筛选发现源",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){
-                Button{groupPopup.toggle()}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.tint(chrome.headerInk).accessibilityLabel("发现源分组")
+                Menu{
+                    Button("全部"){keyword=""}
+                    ForEach(discoveryGroups,id:\.self){name in Button(name){keyword="group:"+name}}
+                }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("发现源分组")
             }
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.book,original:source,repository:repository){records=$0}}
@@ -108,7 +98,7 @@ import WebLoginCore
         .onChange(of:keyword){_,_ in
             if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
         }
-        .onDisappear{if work != nil{cancelCategories()};groupPopup=false}
+        .onDisappear{if work != nil{cancelCategories()}}
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
     private func cancelCategories(){

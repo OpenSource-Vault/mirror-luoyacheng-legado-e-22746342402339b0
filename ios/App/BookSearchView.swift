@@ -21,8 +21,6 @@ import SigmaCore
     @State private var query=""
     @AppStorage("reader.ccssne.searchHistory") private var historyData=Data()
     @State private var scopeSheet=false
-    @State private var searchPopup=false
-    @State private var searchSortPopup=false
     @State private var showLog=false
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
@@ -45,7 +43,6 @@ import SigmaCore
     @State private var status=""
     @StateObject private var covers=ReaderResultCoverCache()
     @Environment(\.readerChrome) private var chrome
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var primaryHits:[SearchHit]{groups.map(\.primary)}
     private var groups:[SearchGroup] {
         let candidates=hits.filter{hit in
@@ -123,15 +120,9 @@ import SigmaCore
                 }
             }
             ToolbarItem(placement:.topBarTrailing){
-                Button{searchSortPopup=false;searchPopup.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("搜索选项")
+                Menu{searchMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("搜索选项")
             }
         }
-        .overlay{
-            if searchPopup{searchMenu}
-            else if searchSortPopup{sortMenu}
-        }
-        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:searchPopup)
-        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:searchSortPopup)
         .sheet(item:$editionGroup){group in
             NavigationStack{
                 List(group.editions){hit in
@@ -200,28 +191,21 @@ import SigmaCore
         }
         .onAppear{pageActive=true;loadAvailableCovers()}
         .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
-        .onDisappear{pageActive=false;work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}
+        .onDisappear{pageActive=false;work?.cancel();covers.cancel()}
     }
-    private var searchMenu:some View{
-        ReaderOriginalPopup(count:6+SourceQuery.groups(in:eligible,kind:.book).count,close:{searchPopup=false}){
-            Button{exact.toggle();searchPopup=false}label:{ReaderPopupRow(title:"精准搜索",checked:exact)}.buttonStyle(.plain)
-            Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"多分组/书源（\(chosen.count)）")}.buttonStyle(.plain)
-            Button{selected=Set(eligible.map(\.id));searchPopup=false}label:{ReaderPopupRow(title:"全部书源",checked:!eligible.isEmpty && chosen.count==eligible.count)}.buttonStyle(.plain).disabled(work != nil)
-            ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
-                let ids=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))
-                Button{selected=ids;searchPopup=false}label:{ReaderPopupRow(title:name,checked:!ids.isEmpty && selected==ids)}.buttonStyle(.plain).disabled(work != nil)
-            }
-            Button{searchPopup=false;searchSortPopup=true}label:{ReaderPopupRow(title:"排序",icon:"arrow.up.arrow.down")}.buttonStyle(.plain)
-            Button{scopeSheet=true;searchPopup=false}label:{ReaderPopupRow(title:"高级设置",icon:"gearshape")}.buttonStyle(.plain)
-            Button{showLog=true;searchPopup=false}label:{ReaderPopupRow(title:"日志")}.buttonStyle(.plain)
+    @ViewBuilder private var searchMenuItems:some View{
+        Toggle("精准搜索",isOn:$exact)
+        Button("多分组/书源（\(chosen.count)）"){scopeSheet=true}
+        Button{selected=Set(eligible.map(\.id))}label:{if !eligible.isEmpty && chosen.count==eligible.count{Label("全部书源",systemImage:"checkmark")}else{Text("全部书源")}}.disabled(work != nil)
+        ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
+            let ids=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))
+            Button{selected=ids}label:{if !ids.isEmpty && selected==ids{Label(name,systemImage:"checkmark")}else{Text(name)}}.disabled(work != nil)
         }
-    }
-    private var sortMenu:some View{
-        ReaderOriginalPopup(count:3,close:{searchSortPopup=false}){
-            Button{sort = .relevance;searchSortPopup=false}label:{ReaderPopupRow(title:"相关度",checked:sort == .relevance)}.buttonStyle(.plain)
-            Button{sort = .sourceCount;searchSortPopup=false}label:{ReaderPopupRow(title:"来源数",checked:sort == .sourceCount)}.buttonStyle(.plain)
-            Button{sort = .title;searchSortPopup=false}label:{ReaderPopupRow(title:"书名",checked:sort == .title)}.buttonStyle(.plain)
+        Menu("排序",systemImage:"arrow.up.arrow.down"){
+            Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
         }
+        Button("高级设置",systemImage:"gearshape"){scopeSheet=true}
+        Button("日志",systemImage:"list.bullet.rectangle"){showLog=true}
     }
     private func cancelSearch(){
         stopCoverLoading=true;work?.cancel();covers.cancel()

@@ -20,6 +20,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     case shelf,discover,feeds,profile
     var id:String{rawValue}
     var title:String{switch self{case .shelf:return "书架";case .discover:return "发现";case .feeds:return "订阅";case .profile:return "我的"}}
+    var systemIcon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .feeds:return "newspaper";case .profile:return "person.crop.circle"}}
     var icon:String{switch self{case .shelf:return "ic_bottom_books";case .discover:return "ic_bottom_explore";case .feeds:return "ic_bottom_rss_feed";case .profile:return "ic_bottom_person"}}
 }
 @MainActor struct RootView:View{
@@ -92,7 +93,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 Button("确定"){status=nil}
             }message:{Text(status ?? "")}
             .onOpenURL{url in
-                if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=target}
+                if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=availableSections.contains(target) ? target:.shelf}
                 else if url.isFileURL,["json","txt"].contains(url.pathExtension.lowercased()){
                     openedSourceFile=SourceImportFile(url:url)
                 }
@@ -105,11 +106,16 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .onChange(of:taskData){_,_ in RuleTaskRunner.shared.schedule()}
             .onChange(of:tasksPaused){_,_ in RuleTaskRunner.shared.schedule()}
             .onChange(of:backgroundTasks){_,_ in RuleTaskRunner.shared.schedule()}
-            .onChange(of:showDiscovery){_,_ in if !availableSections.contains(section){section = .shelf}}
-            .onChange(of:showRss){_,_ in if !availableSections.contains(section){section = .shelf}}
+            .onChange(of:showDiscovery){_,_ in normalizeHome()}
+            .onChange(of:showRss){_,_ in normalizeHome()}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
     }
+    private func normalizeHome(){
+        if !availableSections.contains(section){section = .shelf}
+        if !availableSections.contains(where:{$0.rawValue==defaultHome}){defaultHome=ReaderSection.shelf.rawValue}
+    }
+    private var nativeTabBar:Bool{ReaderNativeUI.available && liquidGlass && floatingTabBar}
     private var darkTheme:Bool{appearance == .dark || (appearance == .system && systemScheme == .dark)}
     private var availableSections:[ReaderSection]{ReaderSection.allCases.filter{($0 != .discover || showDiscovery) && ($0 != .feeds || showRss)}}
     private var accentColor:Color{
@@ -124,7 +130,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
         let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemBackground)
         let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
-        return ReaderChrome(background:bg,header:header,headerInk:dark ? .white:.black,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:liquidGlass)
+        return ReaderChrome(background:bg,header:header,headerInk:ReaderNativeUI.available && liquidGlass ? .primary:(dark ? .white:.black),accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:liquidGlass)
     }
     private var bottomColor:Color{
         guard immersiveNavigation,originalColors else{return Color(uiColor:.systemBackground)}
@@ -152,11 +158,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             ForEach(availableSections){item in
                 NavigationStack{
                     destination(item)
-                        .modifier(ReaderTabEntrance(active:item==section))
-                        .safeAreaInset(edge:.bottom,spacing:0){originalBottomBar}
+                        .safeAreaInset(edge:.bottom,spacing:0){if !nativeTabBar{originalBottomBar}}
                         .readerThemedNavigation()
-                }.toolbar(.hidden,for:.tabBar)
-                    .tabItem{Label(item.title,systemImage:"book")}.tag(item)
+                }.toolbar(nativeTabBar ? .automatic:.hidden,for:.tabBar)
+                    .tabItem{Label(item.title,systemImage:item.systemIcon)}.tag(item)
             }
         }.environment(\.readerChrome,chrome)
     }
@@ -200,7 +205,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                     NavigationLink("离线规则调试"){RuleDebugView()}
                     NavigationLink("离线脚本调试"){ScriptDebugView()}
                     Toggle("暂停全部自动任务",isOn:$tasksPaused)
-                }.listStyle(.plain).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").readerThemedNavigation()}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
+                }.listStyle(.insetGrouped).font(.system(size:17*chrome.fontScale)).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("其它设置").readerThemedNavigation()}label:{preference("其它设置","与功能相关的一些设置","ic_cfg_other")}
             }
             Section("其它"){
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
@@ -209,16 +214,16 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{List{LabeledContent("阅读",value:versionLabel);NavigationLink("兼容范围"){CompatibilityView()}}.navigationTitle("关于").readerThemedNavigation()}label:{preference("关于","","ic_cfg_about")}
                 Button{section = .shelf}label:{preference("退出","","ic_exit")}.buttonStyle(.plain).accessibilityHint("iOS 不允许程序主动退出；返回书架")
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
         .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){NavigationLink{CompatibilityView()}label:{ReaderHeaderIcon(name:"questionmark.circle")}}}
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
-        HStack(spacing:20){
+        HStack(spacing:16){
             Image(icon).renderingMode(.template).resizable().scaledToFit().foregroundStyle(.secondary).frame(width:24,height:24)
             ReaderSettingsLabel(title:title,subtitle:summary)
             Spacer(minLength:0)
-        }.frame(minHeight:summary.isEmpty ? 44:64,alignment:.leading).listRowSeparator(.hidden).listRowBackground(Color.clear)
+        }.frame(minHeight:50,alignment:.leading)
     }
     private var resourceSection:some View{
         Section("资源管理"){

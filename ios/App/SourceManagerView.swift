@@ -60,11 +60,8 @@ struct SourceJSONFile:FileDocument {
     @State private var collapsed=Set<String>()
     @State private var onlyScript=false
     @State private var advancedFilters=false
-    @State private var mainPopup=false
-    @State private var groupPopup=false
     @State private var showHelp=false
     @State private var showCompatibility=false
-    @State private var sortPopup=false
     private var sourceGroupNames:[String]{SourceQuery.groups(in:records,kind:kind)}
     @AppStorage(SourceCheckHistory.key) private var historyData=Data()
     @State private var checkFilter="全部"
@@ -269,66 +266,48 @@ struct SourceJSONFile:FileDocument {
         .onChange(of:visible.map(\.id)){_,ids in selection.formIntersection(Set(ids))}
         .navigationDestination(isPresented:$showHelp){CompatibilityView().readerThemedNavigation()}
         .navigationDestination(isPresented:$showCompatibility){SourceCompatibilityView(sources:kindRecords).readerThemedNavigation()}
-        .overlay{
-            if mainPopup{
-                ReaderOriginalPopup(count:kind == .book ? 12:10,close:{mainPopup=false}){
-                    Button{mainPopup=false;structuredEditor=EditorTarget(original:nil)}label:{ReaderPopupRow(title:kind == .book ? "新建书源":"新建订阅源",icon:"plus")}.buttonStyle(.plain)
-                    Button{mainPopup=false;importing=true}label:{ReaderPopupRow(title:"本地导入",icon:"square.and.arrow.down")}.buttonStyle(.plain).accessibilityIdentifier("source.menu.localImport")
-                    Button{mainPopup=false;networkImport=true}label:{ReaderPopupRow(title:"网络导入",icon:"square.and.arrow.down")}.buttonStyle(.plain)
-                    Button{mainPopup=false;qrImport=true}label:{ReaderPopupRow(title:"二维码导入",icon:"qrcode")}.buttonStyle(.plain)
-                    Button{domainGrouping.toggle();mainPopup=false}label:{ReaderPopupRow(title:"按域名分组显示",checked:domainGrouping)}.buttonStyle(.plain)
-                    Button{mainPopup=false;showHelp=true}label:{ReaderPopupRow(title:"帮助",icon:"questionmark.circle")}.buttonStyle(.plain)
-                    Button{mainPopup=false;textImport=true}label:{ReaderPopupRow(title:"粘贴导入")}.buttonStyle(.plain)
-                    Button{mainPopup=false;passphraseImport=true}label:{ReaderPopupRow(title:"分享口令")}.buttonStyle(.plain)
-                    Button{mainPopup=false;selecting.toggle();selection.removeAll()}label:{ReaderPopupRow(title:selecting ? "退出选择":"批量选择")}.buttonStyle(.plain)
-                    Button{mainPopup=false;exportConfirmation=true}label:{ReaderPopupRow(title:"导出")}.buttonStyle(.plain).disabled(targets.isEmpty)
-                    if kind == .book{
-                        Button{mainPopup=false;scriptImport=true}label:{ReaderPopupRow(title:"导入独立脚本")}.buttonStyle(.plain)
-                        Button{mainPopup=false;showCompatibility=true}label:{ReaderPopupRow(title:"书源兼容性检查")}.buttonStyle(.plain)
-                    }
-                }
-            }else if sortPopup{
-                ReaderOriginalPopup(count:8,close:{sortPopup=false}){
-                    Button{descending.toggle();sortPopup=false}label:{ReaderPopupRow(title:"倒序",checked:descending)}.buttonStyle(.plain)
-                    Button{sort = .priority;domainSort="manual";sortPopup=false}label:{ReaderPopupRow(title:"手动排序")}.buttonStyle(.plain)
-                    Button{sort = .priority;domainSort="weight";sortPopup=false}label:{ReaderPopupRow(title:"智能排序")}.buttonStyle(.plain)
-                    Button{sort = .name;domainSort="manual";sortPopup=false}label:{ReaderPopupRow(title:"名称排序")}.buttonStyle(.plain)
-                    Button{domainSort="url";sortPopup=false}label:{ReaderPopupRow(title:"地址排序")}.buttonStyle(.plain)
-                    Button{domainSort="time";sortPopup=false}label:{ReaderPopupRow(title:"更新时间排序")}.buttonStyle(.plain)
-                    Button{domainSort="response";sortPopup=false}label:{ReaderPopupRow(title:"响应时间排序")}.buttonStyle(.plain)
-                    Button{domainSort="enabled";sortPopup=false}label:{ReaderPopupRow(title:"是否启用")}.buttonStyle(.plain)
-                }
-            }else if groupPopup{
-                ReaderOriginalPopup(count:(kind == .book ? 8:6)+sourceGroupNames.count,close:{groupPopup=false}){
-                    Button{selectGroup();groupPopup=false}label:{ReaderPopupRow(title:"全部",centered:true)}.buttonStyle(.plain)
-                    Button{groupPopup=false;manageGroups=true}label:{ReaderPopupRow(title:"分组管理")}.buttonStyle(.plain)
-                    Button{selectGroup(enabled:.enabled);groupPopup=false}label:{ReaderPopupRow(title:"已启用")}.buttonStyle(.plain)
-                    Button{selectGroup(enabled:.disabled);groupPopup=false}label:{ReaderPopupRow(title:"未启用")}.buttonStyle(.plain)
-                    Button{selectGroup(login:true);groupPopup=false}label:{ReaderPopupRow(title:"需要登录")}.buttonStyle(.plain)
-                    Button{selectGroup(.ungrouped);groupPopup=false}label:{ReaderPopupRow(title:"未分组")}.buttonStyle(.plain)
-                    if kind == .book{
-                        Button{selectGroup(discovery:1);groupPopup=false}label:{ReaderPopupRow(title:"启用发现")}.buttonStyle(.plain)
-                        Button{selectGroup(discovery:2);groupPopup=false}label:{ReaderPopupRow(title:"未启用发现")}.buttonStyle(.plain)
-                    }
-                    ForEach(sourceGroupNames,id:\.self){name in Button{selectGroup(.named(name));groupPopup=false}label:{ReaderPopupRow(title:name)}.buttonStyle(.plain)}
-                }
-            }
-        }
+        .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:kind == .book ? "搜索书源":"搜索订阅源")
         .toolbar {
-            ToolbarItem(placement:.principal){
-                ReaderHeaderSearch(placeholder:kind == .book ? "搜索书源":"搜索订阅源",text:$keyword)
+            ToolbarItem(placement:.topBarTrailing){
+                Menu{
+                    Toggle("倒序",isOn:$descending)
+                    Button("手动排序"){sort = .priority;domainSort="manual"}
+                    Button("智能排序"){sort = .priority;domainSort="weight"}
+                    Button("名称排序"){sort = .name;domainSort="manual"}
+                    Button("地址排序"){domainSort="url"}
+                    Button("更新时间排序"){domainSort="time"}
+                    Button("响应时间排序"){domainSort="response"}
+                    Button("是否启用"){domainSort="enabled"}
+                }label:{ReaderHeaderIcon(name:"arrow.up.arrow.down")}.accessibilityLabel("排序")
             }
             ToolbarItem(placement:.topBarTrailing){
-                Button{mainPopup=false;groupPopup=false;sortPopup.toggle()}label:{ReaderHeaderIcon(name:"arrow.up.arrow.down")}.tint(chrome.headerInk).accessibilityLabel("排序")
+                Menu{
+                    Button("全部"){selectGroup()}
+                    Button("分组管理"){manageGroups=true}
+                    Button("已启用"){selectGroup(enabled:.enabled)}
+                    Button("未启用"){selectGroup(enabled:.disabled)}
+                    Button("需要登录"){selectGroup(login:true)}
+                    Button("未分组"){selectGroup(.ungrouped)}
+                    if kind == .book{Button("启用发现"){selectGroup(discovery:1)};Button("未启用发现"){selectGroup(discovery:2)}}
+                    ForEach(sourceGroupNames,id:\.self){name in Button(name){selectGroup(.named(name))}}
+                }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("分组")
             }
             ToolbarItem(placement:.topBarTrailing){
-                Button{mainPopup=false;sortPopup=false;groupPopup.toggle()}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.tint(chrome.headerInk).accessibilityLabel("分组")
-            }
-            ToolbarItem(placement:.topBarTrailing){
-                Button{groupPopup=false;sortPopup=false;mainPopup.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.tint(chrome.headerInk).accessibilityLabel("更多")
+                Menu{
+                    Button(kind == .book ? "新建书源":"新建订阅源",systemImage:"plus"){structuredEditor=EditorTarget(original:nil)}
+                    Button("本地导入",systemImage:"square.and.arrow.down"){importing=true}.accessibilityIdentifier("source.menu.localImport")
+                    Button("网络导入"){networkImport=true}
+                    Button("二维码导入",systemImage:"qrcode"){qrImport=true}
+                    Toggle("按域名分组显示",isOn:$domainGrouping)
+                    Button("帮助",systemImage:"questionmark.circle"){showHelp=true}
+                    Button("粘贴导入"){textImport=true}
+                    Button("分享口令"){passphraseImport=true}
+                    Button(selecting ? "退出选择":"批量选择"){selecting.toggle();selection.removeAll()}
+                    Button("导出"){exportConfirmation=true}.disabled(targets.isEmpty)
+                    if kind == .book{Button("导入独立脚本"){scriptImport=true};Button("书源兼容性检查"){showCompatibility=true}}
+                }label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
             }
         }.disabled(busy)
-        .onDisappear{mainPopup=false;groupPopup=false;sortPopup=false}
         .overlay{if busy{ProgressView("处理中…").padding(20).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
     }
     private var editorPresentation:some View {

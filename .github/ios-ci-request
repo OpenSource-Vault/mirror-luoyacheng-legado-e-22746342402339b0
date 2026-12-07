@@ -1,2 +1,2 @@
 E
-P0-B and P1-P5 consolidated implementation: all Swift tests, simulator and ARM64; no release before verification.
+Native-first Liquid Glass UI standard and simple fixes; Swift tests, simulator, unsigned ARM64; no release.

@@ -55,8 +55,7 @@ struct AppearanceSettingsView:View{
     private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom,transparentNavBar:dayTransparent,backgroundImgPath:dayPath.isEmpty ? nil:dayPath,backgroundImgBlur:dayBlur,backgroundJPEG:dayImage.isEmpty ? nil:dayImage)}
     private var currentNight:OriginalAppTheme{.init(name:"夜间",night:true,primary:nightPrimary,accent:nightAccent,background:nightBackground,bottom:nightBottom,transparentNavBar:nightTransparent,backgroundImgPath:nightPath.isEmpty ? nil:nightPath,backgroundImgBlur:nightBlur,backgroundJPEG:nightImage.isEmpty ? nil:nightImage)}
     var body:some View{
-        ScrollView{
-            VStack(alignment:.leading,spacing:0){
+        List{
                 settingsBlock{
                     NavigationLink{
                         ReaderAlternateIconSettingsView()
@@ -66,9 +65,9 @@ struct AppearanceSettingsView:View{
                     Button{startupInfo=true}label:{ReaderSettingsLabel(title:"启动界面样式",subtitle:"iOS 启动屏图片及显示方式")}.buttonStyle(.plain)
                     Button{statusInfo=true}label:{ReaderSettingsLabel(title:"沉浸式状态栏",subtitle:"状态栏随当前主题显示")}.buttonStyle(.plain)
                     HStack{ReaderSettingsLabel(title:"沉浸式导航栏",subtitle:"导航栏使用主题色");ReaderOriginalSwitch(label:"沉浸式导航栏",isOn:$themedBottom)}
-                    HStack{ReaderSettingsLabel(title:"液态玻璃",subtitle:"统一菜单、导航栏与阅读工具；旧系统使用磨砂");ReaderOriginalSwitch(label:"液态玻璃",isOn:$liquidGlass)}
-                    HStack{ReaderSettingsLabel(title:"悬浮底部导航栏",subtitle:"关闭后恢复原版固定导航栏");ReaderOriginalSwitch(label:"悬浮底部导航栏",isOn:$floatingTabBar)}
-                    Button{shadowEditor=true}label:{ReaderSettingsLabel(title:"导航栏阴影",subtitle:"当前阴影大小（elevation）：\(Int(navShadow))")}.buttonStyle(.plain)
+                    HStack{ReaderSettingsLabel(title:"液态玻璃",subtitle:"优先原生系统玻璃；旧系统使用 Material");ReaderOriginalSwitch(label:"液态玻璃",isOn:$liquidGlass)}
+                    HStack{ReaderSettingsLabel(title:"悬浮底部导航栏",subtitle:"支持时使用系统悬浮 TabView；关闭后使用兼容固定栏");ReaderOriginalSwitch(label:"悬浮底部导航栏",isOn:$floatingTabBar)}
+                    Button{shadowEditor=true}label:{ReaderSettingsLabel(title:"导航栏阴影",subtitle:"兼容模式阴影：\(Int(navShadow))；原生玻璃使用系统边缘效果")}.buttonStyle(.plain)
                     Button{fontEditor=true}label:{ReaderSettingsLabel(title:"字体大小",subtitle:"当前字体大小：\(fontScale.formatted(.number.precision(.fractionLength(1...2))))")}.buttonStyle(.plain)
                     Button{coverEditor=true}label:{ReaderSettingsLabel(title:"封面设置",subtitle:"通用封面规则及默认封面样式")}.buttonStyle(.plain)
                     Button{themeList=true}label:{ReaderSettingsLabel(title:"主题列表",subtitle:"使用、保存、导入或分享主题")}.buttonStyle(.plain)
@@ -95,8 +94,7 @@ struct AppearanceSettingsView:View{
                     Button{beginSave(night:true)}label:{ReaderSettingsLabel(title:"保存主题配置",subtitle:"保存夜间配色及本地背景以供调用和分享")}.buttonStyle(.plain)
                     }
                 }
-                sectionTitle("更多主题选项")
-                settingsBlock{
+                settingsBlock("更多主题选项"){
                     Toggle("使用原版日夜配色",isOn:$originalColors)
                     blurRow($dayBlur)
                     Toggle("白天透明底部导航栏",isOn:$dayTransparent)
@@ -106,22 +104,20 @@ struct AppearanceSettingsView:View{
                     Button("恢复夜间默认"){nightPrimary="546E7A";nightAccent="D84315";nightBackground="212121";nightBottom="303030";nightImage=Data();nightPath="";nightBlur=0;nightTransparent=false}
                     Button{preferences=ReadingPreferences.decode(data);cleanup=CleanupPreferences.decode(cleanupData);reading=true}label:{ReaderSettingsLabel(title:"阅读界面",subtitle:"正文排版、字体和阅读背景")}.buttonStyle(.plain)
                 }
-                sectionTitle("iOS 平台")
-                settingsBlock{
+                settingsBlock("iOS 平台"){
                     ReaderSettingsLabel(title:"启动界面",subtitle:"系统启动屏使用内置阅读图标及系统日夜背景；应用内主题在启动后恢复。")
                     ReaderSettingsLabel(title:"状态栏",subtitle:"随主题自动选择深浅文字；不提供 Android 式独立透明状态栏。")
                     Text("背景图片可随 iOS 主题 JSON 导入导出；Android 路径原样保留但不会自动访问。默认封面仅保存在本机。").font(.footnote).foregroundStyle(.secondary)
                 }
-            }.padding(.bottom,20)
-        }.background{ReaderPageBackground()}.navigationTitle("主题设置").readerThemedNavigation()
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("主题设置").readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             Button("跟随系统"){appearance = .system}
             Button("白天"){appearance = .light}
             Button("夜间"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
-        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);ReaderNumberRow(title:"阴影大小",value:$navShadow,range:0...24);Button("确认"){shadowEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.height(190)])}
-        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.height(190)])}
-        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.medium])}
+        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);ReaderNumberRow(title:"阴影大小",value:$navShadow,range:0...24);Button("确认"){shadowEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(190)])}
+        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.height(190)])}
+        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).readerSheetChrome().presentationDragIndicator(.visible).presentationDetents([.medium])}
         .alert("启动界面样式",isPresented:$startupInfo){Button("确定"){}}message:{Text("iOS 系统启动屏由应用构建时配置，无法像 Android 一样在运行时更换。")}
         .alert("沉浸式状态栏",isPresented:$statusInfo){Button("确定"){}}message:{Text("iOS 状态栏由系统管理，文字与背景随主题适配，不提供独立透明开关。")}
         .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme)}
@@ -131,14 +127,8 @@ struct AppearanceSettingsView:View{
         .onChange(of:cleanup){_,value in if let bytes=try? JSONEncoder().encode(value){cleanupData=bytes}}
         .onChange(of:preferences){_,value in if let bytes=try? JSONEncoder().encode(value.validated){data=bytes}}
     }
-    private func settingsBlock<Content:View>(@ViewBuilder content:()->Content)->some View{
-        VStack(alignment:.leading,spacing:5,content:content).padding(.horizontal,16).padding(.vertical,8)
-            .frame(maxWidth:.infinity,alignment:.leading)
-    }
-    private func sectionTitle(_ title:String)->some View{
-        Text(title).font(.system(size:15*chrome.fontScale,weight:.medium)).foregroundStyle(chrome.accent)
-            .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,12)
-            .background(Color.primary.opacity(0.035))
+    private func settingsBlock<Content:View>(_ title:String="",@ViewBuilder content:()->Content)->some View{
+        Section{content()}header:{if !title.isEmpty{Text(title)}}
     }
     private func beginSave(night:Bool){saveNight=night;themeName="";naming=true}
     private func saveTheme(){
@@ -155,7 +145,7 @@ struct AppearanceSettingsView:View{
         if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;nightImage=theme.backgroundJPEG ?? Data();nightPath=theme.backgroundImgPath ?? "";nightBlur=theme.backgroundImgBlur ?? 0;nightTransparent=theme.transparentNavBar ?? false;appearance = .dark}
         else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;dayImage=theme.backgroundJPEG ?? Data();dayPath=theme.backgroundImgPath ?? "";dayBlur=theme.backgroundImgBlur ?? 0;dayTransparent=theme.transparentNavBar ?? false;appearance = .light}
     }
-    private func blurRow(_ value:Binding<Int>)->some View{VStack(alignment:.leading,spacing:4){ReaderSettingsLabel(title:"背景图片模糊度",subtitle:"当前：\(value.wrappedValue)");Slider(value:Binding(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0)}),in:0...100,step:1).accessibilityLabel("背景图片模糊度")}}
+    private func blurRow(_ value:Binding<Int>)->some View{ReaderNumberRow(title:"背景图片模糊度",value:Binding(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0)}),range:0...100)}
     private func color(_ title:String,_ subtitle:String,_ hex:Binding<String>)->some View{
         ColorPicker(selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
             let c=UIColor(value);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0

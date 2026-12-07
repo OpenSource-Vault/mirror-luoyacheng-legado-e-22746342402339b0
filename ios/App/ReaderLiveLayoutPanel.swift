@@ -68,8 +68,7 @@ struct ReaderLiveLayoutPanel:View{
                         .frame(maxHeight:min(geo.size.height*0.46,400))
                 }
                 .readerGlass(radius:22,preview:translucent || adjusting)
-                .animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:translucent || adjusting)
-                .shadow(color:.black.opacity(translucent ? 0:0.12),radius:10,y:3)
+                .animation(reduceMotion ? nil:.smooth(duration:0.28),value:translucent || adjusting)
                 .padding(8)
                 .accessibilityAction(.escape){onClose()}
             }
@@ -151,7 +150,7 @@ struct ReaderLiveLayoutPanel:View{
         switch theme{case .system:return "系统";case .paper:return "纯白";case .sepia:return "米黄";case .green:return "护眼";case .dark:return "夜间";case .custom:return "自定义"}
     }
     private func navigate(_ index:Int){
-        withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){section=index}
+        withAnimation(reduceMotion ? nil:.smooth(duration:0.28)){section=index}
     }
     private func link(_ index:Int,_ symbol:String)->some View{
         Button{navigate(index)}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)
