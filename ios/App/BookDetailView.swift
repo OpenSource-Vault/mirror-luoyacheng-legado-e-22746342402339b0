@@ -92,15 +92,14 @@ import UniformTypeIdentifiers
         .navigationDestination(isPresented:$showDetailLog){DiagnosticsView().readerThemedNavigation()}
         .safeAreaInset(edge:.bottom){
             if switchFrom==nil{
-                HStack(spacing:0){
+                HStack(spacing:12){
                     Button(saved ? "已加入书架":"加入书架"){
                         if let detail{save(detail)}else{pendingAction=1;load(allowScript:true,allowPOST:allowPOST)}
-                    }.frame(maxWidth:.infinity).disabled(saved || work != nil)
-                    Divider().frame(height:30)
+                    }.frame(maxWidth:.infinity).readerGlassButton().disabled(saved || work != nil)
                     Button("阅读"){
                         if let detail{if saved{openReading=true}else{save(detail,read:true)}}else{pendingAction=2;load(allowScript:true,allowPOST:allowPOST)}
-                    }.frame(maxWidth:.infinity).disabled(work != nil)
-                }.frame(height:50).readerGlass(radius:26).padding(.horizontal,12).padding(.bottom,4)
+                    }.frame(maxWidth:.infinity).readerGlassProminentButton().disabled(work != nil)
+                }.controlSize(.large).readerGlassGroup().padding(.horizontal,16).padding(.bottom,4)
             }
         }
         .sheet(isPresented:$showTOC){if let detail{NavigationStack{

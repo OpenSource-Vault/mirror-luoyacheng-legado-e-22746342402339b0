@@ -27,10 +27,9 @@ struct ReaderNumberRow:View{
     private func adjust(_ delta:Double){value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}
     private func button(_ symbol:String,delta:Double)->some View{
         Button{adjust(delta)}label:{
-            Image(systemName:symbol).font(.system(size:13,weight:.semibold)).frame(width:36,height:36)
-                .padding(4).contentShape(Rectangle())
-                .background(Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).disabled(delta<0 ? value<=range.lowerBound:value>=range.upperBound).accessibilityLabel((delta<0 ? "减少":"增加")+title)
+            Image(systemName:symbol).font(.subheadline.weight(.semibold)).frame(minWidth:24,minHeight:24)
+                .contentShape(Rectangle())
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.regular).disabled(delta<0 ? value<=range.lowerBound:value>=range.upperBound).accessibilityLabel((delta<0 ? "减少":"增加")+title)
     }
 }
 
@@ -153,6 +152,6 @@ struct ReaderLiveLayoutPanel:View{
         withAnimation(reduceMotion ? nil:.smooth(duration:0.28)){section=index}
     }
     private func link(_ index:Int,_ symbol:String)->some View{
-        Button{navigate(index)}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption)}}.buttonStyle(.plain).padding(.vertical,5)
+        Button{navigate(index)}label:{HStack{Image(systemName:symbol).frame(width:20);Text(names[index]);Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}.frame(minHeight:32)}.buttonStyle(.borderless)
     }
 }

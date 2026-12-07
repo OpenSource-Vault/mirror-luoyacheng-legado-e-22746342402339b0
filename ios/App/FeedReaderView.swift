@@ -53,8 +53,37 @@ import NetworkCore
             (keyword.isEmpty || a.title.localizedCaseInsensitiveContains(keyword) || a.body.localizedCaseInsensitiveContains(keyword))
         }
     }
-    var body:some View{
-        List{
+    var body:some View{lifecycleContent}
+    private var lifecycleContent:some View{
+        presentationContent
+        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0));loadCategories(prompt:false)};Task{await reload();if !initialPrompt,selected?.enabled==true,selectedCategory != nil,visible.isEmpty{initialPrompt=true;confirmation=true}}}
+        .onChange(of:sources){_,_ in
+            if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
+            if let group,initialFilter != "favorite",!groups.contains(group){self.group=nil}
+            loadCategories(prompt:false);Task{await reload()}
+        }
+        .onDisappear{work?.cancel()}
+    }
+    private var presentationContent:some View{
+        navigationContent
+        .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
+        .alert("移动收藏分组",isPresented:$favoriteMoveOpen){TextField("分组名称",text:$favoriteGroupName);Button("保存"){if let item=movingFavorite{moveFavorite(item)}};Button("取消",role:.cancel){movingFavorite=nil}}
+        .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
+        .sheet(isPresented:$adding){addView}
+        .confirmationDialog("允许离线 JS 计算订阅分类？",isPresented:$categoryConfirm,titleVisibility:.visible){Button("加载分类"){loadDynamicCategories()}}message:{Text("只执行分类脚本，不允许脚本联网。")}
+        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("静态规则刷新"){refresh()};Button("允许离线 JS 解析"){refresh(allowScript:true)}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；JS 仅解析响应，不授权脚本网络、登录或持久状态。任一页失败保留旧数据。")}
+        .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
+        .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
+    }
+    private var navigationContent:some View{
+        List{feedRows}
+            .listStyle(.insetGrouped)
+            .navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅"))
+            .readerThemedNavigation()
+            .searchable(text:$keyword,prompt:"搜索已保存文章")
+            .toolbar{feedToolbar}
+    }
+    @ViewBuilder private var feedRows:some View{
             if initialSourceID != nil,!categories.isEmpty,categories.count>1{categoryTabs}
             if initialSourceID != nil,categories.isEmpty,let selected,OriginalFeedCategory.usesScript(selected){Button("加载动态分类"){categoryConfirm=true}.disabled(work != nil)}
             if initialSourceID==nil && initialFilter != "favorite"{filters}
@@ -65,9 +94,8 @@ import NetworkCore
                     ForEach(visible){article in articleLink(article)}
                 }
             }else{ForEach(visible){article in articleLink(article)}}
-        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).readerThemedNavigation().listStyle(.insetGrouped)
-        .searchable(text:$keyword,prompt:"搜索已保存文章")
-        .toolbar{
+    }
+    @ToolbarContentBuilder private var feedToolbar:some ToolbarContent{
             if initialFilter=="favorite"{
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("全部"){group=nil}
@@ -95,33 +123,20 @@ import NetworkCore
                 }label:{Image(systemName:"plus")}}
             }
         }
-        .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
-        .alert("移动收藏分组",isPresented:$favoriteMoveOpen){TextField("分组名称",text:$favoriteGroupName);Button("保存"){if let item=movingFavorite{moveFavorite(item)}};Button("取消",role:.cancel){movingFavorite=nil}}
-        .confirmationDialog("取消指定范围的收藏？",isPresented:$favoriteClear,titleVisibility:.visible){Button("取消收藏",role:.destructive){clearFavorites()}}
-        .sheet(isPresented:$adding){addView}
-        .confirmationDialog("允许离线 JS 计算订阅分类？",isPresented:$categoryConfirm,titleVisibility:.visible){Button("加载分类"){loadDynamicCategories()}}message:{Text("只执行分类脚本，不允许脚本联网。")}
-        .confirmationDialog("刷新所选可信订阅源？",isPresented:$confirmation,titleVisibility:.visible){Button("静态规则刷新"){refresh()};Button("允许离线 JS 解析"){refresh(allowScript:true)}}message:{Text("匿名同源 HTTPS 请求，最多4页、200篇；JS 仅解析响应，不授权脚本网络、登录或持久状态。任一页失败保留旧数据。")}
-        .confirmationDialog("刷新当前分类前5个已启用订阅源？",isPresented:$batchConfirmation,titleVisibility:.visible){Button("刷新"){refreshBatch()}}message:{Text("依次刷新，每源独立提交；失败保留该源旧数据，可取消剩余请求。")}
-        .confirmationDialog("清除该源未收藏文章？",isPresented:$clearing,titleVisibility:.visible){Button("清除",role:.destructive){clear()}}
-        .onAppear{if !initialized{initialized=true;sourceID=initialSourceID;filter=initialFilter;layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0));loadCategories(prompt:false)};Task{await reload();if !initialPrompt,selected?.enabled==true,selectedCategory != nil,visible.isEmpty{initialPrompt=true;confirmation=true}}}
-        .onChange(of:sources){_,_ in
-            if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
-            if let group,initialFilter != "favorite",!groups.contains(group){self.group=nil}
-            loadCategories(prompt:false);Task{await reload()}
-        }
-        .onDisappear{work?.cancel()}
-    }
     private var categoryTabs:some View{
-        ScrollView(.horizontal,showsIndicators:false){
-            HStack(spacing:20){ForEach(categories){category in
+        Menu{
+            ForEach(categories){category in
                 Button{
                     guard work==nil else{return}
                     categoryID=category.id
                     if visible.isEmpty{confirmation=true}
-                }label:{VStack(spacing:6){Text(category.title.isEmpty ? "全部":category.title).lineLimit(1);Rectangle().fill(selectedCategory?.id==category.id ? Color.accentColor:.clear).frame(height:2)}}
-                .buttonStyle(.plain)
-            }}.padding(.vertical,6)
-        }
+                }label:{
+                    if selectedCategory?.id==category.id{Label(category.title.isEmpty ? "全部":category.title,systemImage:"checkmark")}
+                    else{Text(category.title.isEmpty ? "全部":category.title)}
+                }
+            }
+        }label:{LabeledContent("文章分类",value:selectedCategory?.title.isEmpty == false ? (selectedCategory?.title ?? "全部"):"全部")}
+        .disabled(work != nil)
     }
     private func loadCategories(prompt:Bool){
         guard let selected else{categories=[];categoryID=nil;return}

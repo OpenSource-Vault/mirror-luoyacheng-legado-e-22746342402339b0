@@ -1,2 +1,2 @@
 E
-Native UI cleanup: remove dead self-drawn popup/search/tab transitions, native import presentation and Dynamic Type; retain import logic and themes.
+Fix Xcode 26 RSS type-check timeout; native glass action styles and compact controls; verify simulator and device binary.

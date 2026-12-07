@@ -1,0 +1,3 @@
+# Native UI follow-up
+
+Prior run 47772912341: Xcode 26.3, Swift 6.2.4, iOS SDK 26.2, unit tests and project generation passed; simulator failed in FeedReaderView.swift:56 (type-check timeout), device and binary validation skipped. Split RSS view into navigation, presentation, lifecycle, rows and toolbar; replace category underline strip with native menu. Use native glass/glassProminent and GlassEffectContainer for detail action buttons; compact native bordered number buttons inside existing live layout glass, no duplicated per-button glass inside panels. Preserve all actions, permission checks, stored data, reader live preview and old-system Material fallback. Not a release or real-device acceptance claim.

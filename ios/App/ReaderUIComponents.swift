@@ -186,8 +186,39 @@ extension View{
         modifier(ReaderGlassSurface(radius:radius,tint:tint,preview:preview))
     }
     func readerSheetChrome()->some View{modifier(ReaderSheetChrome())}
+    func readerGlassButton()->some View{modifier(ReaderGlassButtonStyle())}
+    func readerGlassProminentButton()->some View{modifier(ReaderGlassButtonStyle(prominent:true))}
+    func readerGlassGroup()->some View{modifier(ReaderGlassGroup())}
 }
 
+/// Use system interaction and fusion only for separate floating action buttons.
+private struct ReaderGlassButtonStyle:ViewModifier{
+    var prominent=false
+    @ViewBuilder func body(content:Content)->some View{
+        #if compiler(>=6.2)
+        if #available(iOS 26.0,*){
+            if prominent{content.buttonStyle(.glassProminent)}
+            else{content.buttonStyle(.glass)}
+        }else{
+            if prominent{content.buttonStyle(.borderedProminent)}
+            else{content.buttonStyle(.bordered)}
+        }
+        #else
+        if prominent{content.buttonStyle(.borderedProminent)}
+        else{content.buttonStyle(.bordered)}
+        #endif
+    }
+}
+private struct ReaderGlassGroup:ViewModifier{
+    @ViewBuilder func body(content:Content)->some View{
+        #if compiler(>=6.2)
+        if #available(iOS 26.0,*){GlassEffectContainer(spacing:12){content}}
+        else{content}
+        #else
+        content
+        #endif
+    }
+}
 private struct ReaderSheetChrome:ViewModifier{
     @Environment(\.readerChrome) private var chrome
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
