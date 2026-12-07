@@ -58,8 +58,8 @@ final class ScriptIntegrationTests:XCTestCase {
     func testNestedCSSDOMHandlesAndUnsupportedMethod()async throws{
         let session=SourceScriptSession(sourceID:"dom",sharedScope:true)
         let context=SourceScriptContext(result:.string("<div id='p'><a href='/a'>A</a><a href='/b'>B</a></div>"))
-        let result=try await session.evaluate("globalThis.saved=java.getElement('@CSS:a'); [saved.parent().id(),saved.nextElementSibling().text(),java.getElements('@CSS:a').size(),typeof Packages]",context:context)
-        XCTAssertEqual(result,.array([.string("p"),.string("B"),.integer(2),.string("undefined")]))
+        let result=try await session.evaluate("globalThis.saved=java.getElement('@CSS:a'); [saved.parent().id(),saved.nextElementSibling().text(),java.getElements('@CSS:a').size(),typeof Packages.java.util.ArrayList,typeof Packages.java.io,typeof Packages.java.net,typeof Packages.java.lang.Class]",context:context)
+        XCTAssertEqual(result,.array([.string("p"),.string("B"),.integer(2),.string("function"),.string("undefined"),.string("undefined"),.string("undefined")]))
         do{_=try await session.evaluate("saved.parent()",context:context);XCTFail("cross-evaluation handle")}catch{}
         do{_=try await session.evaluate("Jsoup.parse(result).remove()",context:context);XCTFail("unregistered method")}catch{}
         do{_=try await session.evaluate("Jsoup.parse(result).select(':unknown(a)')",context:context);XCTFail("unsupported CSS")}catch{}

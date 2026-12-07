@@ -1,2 +1,2 @@
 E
-Source engine follow-up: hand off exact source switch permission, bounded chapter prefetch, optional cover-rule isolation and regression tests. No release.
+Compatibility follow-up consolidated: maintain privileged namespace negative tests with allowlisted Java classes, switch authorization handoff and prefetch. No release.
