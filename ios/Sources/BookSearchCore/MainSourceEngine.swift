@@ -21,6 +21,16 @@ struct AuthorizedScriptTransport:ScriptHTTPTransport {
     }
 }
 public enum MainSourceEngine {
+    /// Ordinary rules keep the cacheable anonymous path. Network-dependent
+    /// scripts use the existing bounded, exact-origin bridge.
+    public static func needsNetwork(_ source:SourceDocument,contentOnly:Bool=false)->Bool{
+        if isMain(source){return true}
+        let keys=contentOnly ? ["ruleContent","jsLib","header"]:Array(source.fields.keys)
+        let values=keys.compactMap{source.fields[$0]}
+        guard let data=try? JSONEncoder().encode(values) else{return false}
+        let text=String(decoding:data,as:UTF8.self).lowercased()
+        return ["java.ajax","java.connect","java.get(","java.post(","java.getresponse","java.ajaxall","java.getstring","http.get(","http.post(","fetch("].contains{ text.contains($0) }
+    }
     public static func isMain(_ source:SourceDocument)->Bool{
         !(source.fields["mainJs"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }

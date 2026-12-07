@@ -283,8 +283,9 @@ import SigmaCore
         let permissions=Dictionary(uniqueKeysWithValues:sources.compactMap{source -> (String,SearchPermission)? in
             guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{return nil}
             let authenticated=login && ((try? LoginPolicy.session(for:source)) != nil)
-            guard let lease=try? transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:scriptNetwork,allowLogin:authenticated,approvedImageCDN:origin) else{return nil}
-            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:scriptNetwork,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
+            let network=scriptNetwork && MainSourceEngine.needsNetwork(source) && !authenticated
+            guard let lease=try? transport.authorize(sourceID:source.id,origin:origin,allowPOST:post,allowScriptNetwork:network,allowLogin:authenticated,approvedImageCDN:origin) else{return nil}
+            return (source.id,SearchPermission(sourceID:source.id,origin:origin,allowPOST:post,allowScript:script,allowLogin:authenticated,allowScriptNetwork:network,scriptStorage:script && persistVariables ? repository.scriptStorage:nil,authorization:lease))
         })
         searchPermissions=permissions
         remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()

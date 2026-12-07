@@ -66,7 +66,7 @@ import OfflineCore
         guard work==nil,let source else{return}
         let replace=newTask,first=wholeBook ? 1:start,last=wholeBook ? chapters.count:end
         let allowBatch=BatchChapterLoader.size(for:source) != nil
-        let script=true,post = !allowBatch,network=true
+        let script=true,post = !allowBatch,network=allowBatch || MainSourceEngine.needsNetwork(source,contentOnly:true)
         if replace {guard first>=1,last>=first,last<=chapters.count else{message="章节范围无效";return}}
         work=Task{@MainActor in
             defer{work=nil}

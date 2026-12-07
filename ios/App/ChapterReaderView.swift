@@ -341,6 +341,7 @@ import LocalBookCore
     private func directorySheet<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$directory){NavigationStack{
+            ScrollViewReader{proxy in
             List{
             Section{Picker("目录或书签",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented)}
             if directoryTab==1{Section("书签"){ForEach((currentBook?.readingBookmarks ?? []).filter{directoryQuery.isEmpty || $0.position.chapterTitle.localizedCaseInsensitiveContains(directoryQuery) || $0.note.localizedCaseInsensitiveContains(directoryQuery)}){item in
@@ -350,14 +351,17 @@ import LocalBookCore
                         Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
                     }
             }}}else{
-                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:(currentBook ?? book).completedChapterURLs.contains(item.url))}.disabled(work != nil)}}
+                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:(currentBook ?? book).completedChapterURLs.contains(item.url))}.disabled(work != nil).id(item.url)}}
             }
-            }.listStyle(.plain).tint(.primary).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
+            }.listStyle(.plain).tint(.primary)
+            .onAppear{if let key=chapter?.url,directoryTab==0,directoryQuery.isEmpty{Task{@MainActor in await Task.yield();proxy.scrollTo(key,anchor:.center)}}}
+            .searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
             .navigationTitle(directoryTab==1 ? "书签":"目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.disabled(directoryTab==1).accessibilityLabel("反转目录顺序")};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
                 Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
                 Button("取消",role:.cancel){editingBookmark=nil}
+            }
             }
         }}
 
@@ -395,10 +399,11 @@ import LocalBookCore
                         guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                         readerLease=permission.authorization
                         allowPOST=permission.allowPOST;allowLogin=permission.allowLogin
-                        allowScriptNetwork=permission.allowScriptNetwork;persistVariables=permission.scriptStorage != nil
+                        allowScriptNetwork=permission.allowScriptNetwork && MainSourceEngine.needsNetwork(source,contentOnly:true);persistVariables=permission.scriptStorage != nil
                         grantedScript=permission.allowScript
                     }else{
-                        readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,purpose:.detail)
+                        allowScriptNetwork=MainSourceEngine.needsNetwork(source,contentOnly:true)
+                        readerLease=try transport.authorize(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,purpose:.detail)
                         grantedScript=true
                     }
                     grantedNetwork=true;grantedPOST=allowPOST

@@ -113,13 +113,6 @@ import WebLoginCore
         guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{
             message="书源地址不是受支持的 HTTPS 地址，无法加载分类。";return
         }
-        if !ExploreCategory.usesScript(source){
-            do{
-                dynamic=try ExploreCategory.categories(source)
-                if dynamic.isEmpty{message="没有可用的分类：分类为空、格式不受支持或地址不在书源允许的域名内。"}
-            }catch{message="分类规则解析失败："+error.localizedDescription}
-            return
-        }
         work=Task{@MainActor in
             defer{if categoryRequestID==requestID{work=nil}}
             do{
@@ -238,7 +231,7 @@ import WebLoginCore
         guard work==nil else{return}
         pageFailed=false
         let current=page,post=allowPOST,login=allowLogin,script=allowScript || allowFieldScripts || MainSourceEngine.isMain(source)
-        let network=allowScriptNetwork && script
+        let network=allowScriptNetwork && script && MainSourceEngine.needsNetwork(source)
         work=Task{@MainActor in
             defer{work=nil}
             do{

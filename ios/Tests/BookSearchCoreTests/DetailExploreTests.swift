@@ -74,6 +74,15 @@ final class DetailExploreTests:XCTestCase {
         XCTAssertThrowsError(try BookDetailPlan(source:src,book:restored,permission:base))
         XCTAssertThrowsError(try RuleRequestAddress.request(url:hit.bookURL,rule:#"https://other.test/detail,{"method":"POST"}"#,source:src,permission:grant))
     }
+    func testAutomaticNetworkPolicyDistinguishesOrdinaryAndNetworkRules()throws{
+        let ordinary=try source(["ruleContent":["content":"$.body"]])
+        XCTAssertFalse(MainSourceEngine.needsNetwork(ordinary,contentOnly:true))
+        let network=try source(["ruleContent":["content":"@js:java.ajax(result)"]])
+        XCTAssertTrue(MainSourceEngine.needsNetwork(network,contentOnly:true))
+        let searchOnly=try source(["ruleSearch":["name":"@js:java.ajax(result)"],"ruleContent":["content":"$.body"]])
+        XCTAssertTrue(MainSourceEngine.needsNetwork(searchOnly))
+        XCTAssertFalse(MainSourceEngine.needsNetwork(searchOnly,contentOnly:true))
+    }
     func testExploreStaticFormats()throws{
         let source=try source()
         let categories=try ExploreCategory.categories(source)
