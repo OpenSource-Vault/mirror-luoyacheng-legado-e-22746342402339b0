@@ -265,7 +265,7 @@ import LocalBookCore
     private func settingsSheets<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$brightnessSheet){
-            NavigationStack{Form{HStack{Image(systemName:"sun.min");Slider(value:$readerBrightness,in:0.1...1);Image(systemName:"sun.max")};Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
+            NavigationStack{Form{ReaderNumberRow(title:"亮度",value:$readerBrightness,range:0.1...1,step:0.05);Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
         }
         .sheet(isPresented:$sourceAdvancedSheet){
             NavigationStack{Form{
@@ -275,7 +275,7 @@ import LocalBookCore
                 if let source,(try? LoginPolicy.session(for:source)) != nil{Toggle("使用此来源的登录会话",isOn:$allowLogin)}
             }.disabled(work != nil).navigationTitle("书源高级设置").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){sourceAdvancedSheet=false}}}}
         }
-        .sheet(isPresented:$autoPanel){NavigationStack{Form{VStack(alignment:.leading){Text("自动翻页速度：\(Int(preferences.controls.interval)) 秒");Slider(value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),in:5...120,step:1)};Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
+        .sheet(isPresented:$autoPanel){NavigationStack{Form{ReaderNumberRow(title:"翻页间隔（秒）",value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),range:5...120);Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
 
@@ -336,7 +336,7 @@ import LocalBookCore
         .sheet(isPresented:$directory){NavigationStack{VStack(spacing:0){
             Picker("目录",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented).padding(8)
             List{
-            if directoryTab==1{Section("书签"){ForEach(currentBook?.readingBookmarks ?? []){item in
+            if directoryTab==1{Section("书签"){ForEach((currentBook?.readingBookmarks ?? []).filter{directoryQuery.isEmpty || $0.position.chapterTitle.localizedCaseInsensitiveContains(directoryQuery) || $0.note.localizedCaseInsensitiveContains(directoryQuery)}){item in
                 Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
                     .swipeActions{
                         Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}
@@ -345,7 +345,7 @@ import LocalBookCore
             }}}else{
                 Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url)}.disabled(work != nil)}}
             }
-            }.listStyle(.plain).searchable(text:$directoryQuery,prompt:"搜索目录")
+            }.listStyle(.plain).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
         }.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
             .alert("编辑书签备注",isPresented:$noteEditor){
                 TextField("备注",text:$editingNote)
@@ -561,7 +561,7 @@ import LocalBookCore
                 }
                 message=cached==nil ? (source==nil && !book.isLocalBook ? "该章节未下载，且书源不可用":"正文尚未加载，可重试或换源"):(book.isLocalBook ? "":"已读取本地缓存")
                 applyCleanup()
-            }catch is CancellationError{message=""}
+            }catch is CancellationError{message="已取消，可重试"}
             catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+error.localizedDescription+"。可重试或换源。"}
         }
     }

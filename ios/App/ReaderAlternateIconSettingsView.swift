@@ -26,7 +26,7 @@ import UIKit
                 }
             }.padding(20)
             if !UIApplication.shared.supportsAlternateIcons{Text("当前系统或安装方式不支持备用图标切换。").foregroundStyle(.secondary).padding()}
-        }.background{ReaderPageBackground()}.navigationTitle("应用图标").navigationBarTitleDisplayMode(.inline)
+        }.background{ReaderPageBackground()}.navigationTitle("应用图标").readerThemedNavigation()
         .onAppear{reconcile()}
         .onChange(of:scenePhase){_,phase in if phase == .active,!changing{reconcile()}}
         .alert("应用图标",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}

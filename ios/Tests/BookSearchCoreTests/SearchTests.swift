@@ -141,6 +141,21 @@ final class SearchTests:XCTestCase {
         XCTAssertEqual(result.count,5);XCTAssertEqual(result.filter{$0.error != nil}.count,1)
         XCTAssertEqual(result.flatMap(\.hits).count,4);XCTAssertEqual(stats.0,5);XCTAssertLessThanOrEqual(stats.1,3)
     }
+    func testCancellationDuringOutcomeStopsAdditionalDelivery()async throws{
+        let sources=try (0..<5).map{try source(host:"cancel\($0).example.test")}
+        let permissions=try Dictionary(uniqueKeysWithValues:sources.map{($0.id,try permission($0))})
+        let fixture=SearchFixture(),collector=Collector()
+        let task=Task{
+            try await SearchCoordinator(transport:fixture).search(sources:sources,keyword:"x",permissions:permissions){outcome in
+                await collector.add(outcome)
+                withUnsafeCurrentTask{$0?.cancel()}
+            }
+        }
+        do{try await task.value;XCTFail("expected cancellation")}catch is CancellationError{}
+        let outcomes=await collector.get(),stats=await fixture.stats()
+        XCTAssertEqual(outcomes.count,1)
+        XCTAssertLessThanOrEqual(stats.0,3)
+    }
     func testRealTransportRejectsNilForeignExpiredAndRevokedLease()async throws{
         let source=try source(),base=try permission(source)
         let request=SourceRequest(url:URL(string:source.url)!)

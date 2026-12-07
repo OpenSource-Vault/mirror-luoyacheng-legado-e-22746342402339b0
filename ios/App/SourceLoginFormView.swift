@@ -43,7 +43,7 @@ import WebLoginCore
                     if let error=errors[key]{Text(error).font(.caption).foregroundStyle(.red)}
                 }.disabled(busy)
             }
-        }.navigationTitle("登录表单预览")
+        }.navigationTitle("登录表单预览").readerThemedNavigation()
             .confirmationDialog("允许离线运行书源登录表单脚本？",isPresented:$confirm,titleVisibility:.visible){Button("允许预览"){render()}}
             .onDisappear{work?.cancel();form=[:];state=[:];errors=[:];rows=[]}
     }

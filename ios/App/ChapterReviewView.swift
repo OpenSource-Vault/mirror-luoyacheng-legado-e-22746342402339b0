@@ -39,7 +39,7 @@ import BookSearchCore
                 Section("来源返回的评论（\(comments.count)）"){
                     ForEach(Array(comments.enumerated()),id:\.offset){_,text in Text(text)}
                 }
-            }.navigationTitle("章节与段落评论")
+            }.navigationTitle("章节与段落评论").readerThemedNavigation()
             .confirmationDialog("访问可信书源评论接口？",isPresented:$confirm,titleVisibility:.visible){Button("读取"){load()}}
         }.onDisappear{work?.cancel()}
     }

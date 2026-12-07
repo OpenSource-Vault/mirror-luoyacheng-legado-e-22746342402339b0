@@ -46,7 +46,7 @@ import SigmaCore
                         }
                     }
                 }
-            }.navigationTitle("摘录与笔记")
+            }.navigationTitle("摘录与笔记").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
                 .sheet(isPresented:$showDictionary){DictionaryReference(term:lookup)}
                 .alert("编辑摘录笔记",isPresented:$editing){

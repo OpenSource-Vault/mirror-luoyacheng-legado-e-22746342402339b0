@@ -119,9 +119,9 @@ struct AppearanceSettingsView:View{
             Button("白天"){appearance = .light}
             Button("夜间"){appearance = .dark}
         }label:{Text("主题模式").font(.system(size:16,weight:.medium)).foregroundStyle(chrome.headerInk)}.tint(chrome.headerInk)}}
-        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);ReaderNumberRow(title:"阴影大小",value:$navShadow,range:0...24);Button("确认"){shadowEditor=false}}.padding(24).presentationDetents([.height(190)])}
-        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).presentationDetents([.height(190)])}
-        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).presentationDetents([.medium])}
+        .sheet(isPresented:$shadowEditor){VStack(spacing:16){Text("导航栏阴影").font(.headline);ReaderNumberRow(title:"阴影大小",value:$navShadow,range:0...24);Button("确认"){shadowEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.height(190)])}
+        .sheet(isPresented:$fontEditor){VStack(spacing:16){Text("字体大小").font(.headline);ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05);Button("确认"){fontEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.height(190)])}
+        .sheet(isPresented:$coverEditor){VStack(spacing:16){ReaderThemeImageRow(title:"默认封面",subtitle:"选择本地图片",bytes:$defaultCover);Button("确认"){coverEditor=false}}.padding(24).readerSheetChrome().presentationDetents([.medium])}
         .alert("启动界面样式",isPresented:$startupInfo){Button("确定"){}}message:{Text("iOS 系统启动屏由应用构建时配置，无法像 Android 一样在运行时更换。")}
         .alert("沉浸式状态栏",isPresented:$statusInfo){Button("确定"){}}message:{Text("iOS 状态栏由系统管理，文字与背景随主题适配，不提供独立透明开关。")}
         .sheet(isPresented:$themeList){OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme)}
@@ -226,6 +226,6 @@ struct CompatibilityView:View{
                 Text("自动化测试及模拟器编译不代表真机体验或实际来源可用性。")
                 Text("许可证：GPL-3.0；保留上游名称及图标归属。")
             }
-        }.navigationTitle("兼容范围")
+        }.navigationTitle("兼容范围").readerThemedNavigation()
     }
 }

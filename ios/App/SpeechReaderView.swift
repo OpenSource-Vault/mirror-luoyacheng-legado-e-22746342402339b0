@@ -145,7 +145,7 @@ import MediaPlayer
                 Text(speech.status).font(.caption)
                 Text("朗读当前章节的显示正文；语音依赖设备系统语音，跟随系统朗读范围，按有限间隔保存阅读位置。关闭此界面停止朗读。").font(.caption)
             }
-        }.navigationTitle("语音朗读").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
+        }.navigationTitle("语音朗读").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
         .sheet(isPresented:$online){HTTPSpeechView(text:selectedText,start:max(start,began ? speech.offset:start),onPosition:onPosition)}
         .sheet(isPresented:$speechSettings){
             NavigationStack{Form{
@@ -167,7 +167,7 @@ import MediaPlayer
                     }
                     ReaderNumberRow(title:"语速",value:$speed,range:0.5...2,step:0.05)
                 }
-            }.disabled(speech.running).navigationTitle("朗读设置").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){speechSettings=false}}}}
+            }.disabled(speech.running).navigationTitle("朗读设置").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){speechSettings=false}}}}
         }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in
             if let type=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,type==AVAudioSession.InterruptionType.began.rawValue{speech.stop()}

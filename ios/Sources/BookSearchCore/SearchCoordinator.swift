@@ -166,6 +166,7 @@ public struct SearchCoordinator:Sendable {
             while let outcome=try await group.next(){
                 try Task.checkCancellation()
                 await onOutcome(outcome)
+                try Task.checkCancellation()
                 if index<sources.count{add(sources[index]);index+=1}
             }
         }

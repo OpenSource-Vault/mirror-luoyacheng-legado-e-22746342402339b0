@@ -27,6 +27,6 @@ struct ScriptDebugView: View {
                 if work != nil { Button("取消",role:.cancel) { work?.cancel() } }
             } footer: { Text("仅手动运行纯数据脚本；不联网、不读取文件、不自动执行导入的书源。") }
             Section("结果") { Text(result).textSelection(.enabled) }
-        }.navigationTitle("脚本调试").onDisappear { work?.cancel() }
+        }.navigationTitle("脚本调试").readerThemedNavigation().onDisappear { work?.cancel() }
     }
 }

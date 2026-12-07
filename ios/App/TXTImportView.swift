@@ -58,7 +58,7 @@ import StorageCore
                 }
                 if busy{ProgressView()}
                 if !message.isEmpty{Text(message).font(.caption)}
-            }.navigationTitle("导入本地 TXT")
+            }.navigationTitle("导入本地 TXT").readerThemedNavigation()
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
             .fileImporter(isPresented:$picking,allowedContentTypes:[.plainText]){result in
                 busy=true;preview=nil;bytes=nil

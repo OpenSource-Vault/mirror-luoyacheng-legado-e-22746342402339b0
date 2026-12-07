@@ -72,7 +72,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
                 }.padding(.vertical,4).listRowBackground(Color.clear)
                 }
             }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}
-            .navigationTitle(activePreview.kind.map{$0 == .rss ? "导入订阅源":"导入书源"} ?? "导入来源").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(activePreview.kind.map{$0 == .rss ? "导入订阅源":"导入书源"} ?? "导入来源").readerThemedNavigation()
             .toolbarBackground(chrome.header,for:.navigationBar).toolbarBackground(.visible,for:.navigationBar)
             .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .toolbar{
@@ -164,7 +164,7 @@ struct ImportPreviewTarget:Identifiable {let id=UUID();let preview:OriginalSourc
         NavigationStack{
             TextEditor(text:$raw).font(.system(.footnote,design:.monospaced))
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(8).navigationTitle(row.incoming.name).navigationBarTitleDisplayMode(.inline)
+                .padding(8).navigationTitle(row.incoming.name).readerThemedNavigation()
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
                     ToolbarItem(placement:.confirmationAction){Button("保存"){

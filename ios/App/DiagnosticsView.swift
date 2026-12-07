@@ -34,7 +34,7 @@ private struct DiagnosticFile:FileDocument{
                     VStack(alignment:.leading,spacing:4){Text(entry.event.rawValue);Text(entry.date,style:.time).font(.caption).foregroundStyle(.secondary)}
                 }
             }
-        }.navigationTitle("诊断日志")
+        }.navigationTitle("诊断日志").readerThemedNavigation()
         .task{await reload()}
         .confirmationDialog("清空本次日志？",isPresented:$confirm){Button("清空",role:.destructive){Task{await DiagnosticsJournal.shared.clear();await reload()}}}
         .fileExporter(isPresented:$exporting,document:file,contentType:.plainText,defaultFilename:"reader-diagnostics"){result in

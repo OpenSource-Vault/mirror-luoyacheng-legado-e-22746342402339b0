@@ -197,6 +197,15 @@ extension View{
     func readerGlass(radius:CGFloat=22,tint:Color = Color(uiColor:.systemBackground),preview:Bool=false)->some View{
         modifier(ReaderGlassSurface(radius:radius,tint:tint,preview:preview))
     }
+    func readerSheetChrome()->some View{modifier(ReaderSheetChrome())}
+}
+
+private struct ReaderSheetChrome:ViewModifier{
+    @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content:Content)->some View{
+        content.presentationBackground(chrome.liquidGlass && !reduceTransparency ? AnyShapeStyle(Material.regular):AnyShapeStyle(chrome.background))
+    }
 }
 
 // Explicitly requested anonymous source image. No URLSession/AsyncImage bypass.
@@ -313,15 +322,18 @@ struct ReaderResultBookCover:View{
         work=Task{@MainActor in
             defer{
                 if generation==requestID{
-                    if Task.isCancelled,!status.isEmpty{status="封面加载已取消"}
+                    if Task.isCancelled{
+                        attempted.subtract(selected.map(\.key).filter{entries[$0]==nil})
+                        status="封面加载已取消"
+                    }
                     busy=false;work=nil
                 }
             }
             // Verify persisted source snapshots before issuing any grants.
             // Issue all grants once for the confirmed batch, never mint a
             // replacement after a later fetch failure or revocation.
-            guard let current=try? await repository.load() else{status="无法核对书源";return}
-            guard !Task.isCancelled else{return}
+            guard let current=try? await repository.load() else{if generation==requestID{status="无法核对书源"};return}
+            guard !Task.isCancelled,generation==requestID else{return}
             let grants=selected.compactMap{item -> (Candidate,SourceAuthorizationLease)? in
                 guard current.contains(item.source),
                       let permission=permissions[item.source.id],permission.isReusable(for:item.source,issuer:transport.authorizationStore),

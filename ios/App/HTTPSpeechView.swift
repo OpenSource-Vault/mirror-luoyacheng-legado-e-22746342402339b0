@@ -48,7 +48,7 @@ import NetworkCore
                 else{Button("确认后朗读下一批"){confirmation=true}.disabled(endpoint.isEmpty || (nextOffset ?? start)>=text.utf16.count)}
                 Text(status).font(.caption)
             }
-        }.navigationTitle("HTTP 在线朗读").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
+        }.navigationTitle("HTTP 在线朗读").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
         .confirmationDialog("将正文发送至自定义朗读服务？",isPresented:$confirmation,titleVisibility:.visible){Button("确认发送并朗读"){load()}}message:{Text("本次最多12个片段，每段400个 UTF-16 单位。只请求指定 HTTPS 主机。")}
         }.onDisappear{work?.cancel();player?.stop()}
     }

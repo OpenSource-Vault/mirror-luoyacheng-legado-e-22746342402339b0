@@ -32,7 +32,7 @@ import NetworkCore
                     Text("口令仅编码已存在的链接，不上传本地书源，不加密地址；有效期不是服务器访问控制。请勿分享含私密令牌的链接。").font(.caption)
                 }
                 if !message.isEmpty{Text(message).font(.caption)}
-            }.navigationTitle("分享口令")
+            }.navigationTitle("分享口令").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
                 .onChange(of:raw){_,_ in decoded=nil}
                 .onChange(of:address){_,_ in output=""}

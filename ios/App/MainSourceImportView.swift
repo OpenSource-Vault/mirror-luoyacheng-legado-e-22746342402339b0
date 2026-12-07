@@ -36,7 +36,7 @@ import NetworkCore
                         Button("确认保存（停用）"){save(preview)}.disabled(busy)
                     }
                 }
-            }.navigationTitle("导入 JS 书源")
+            }.navigationTitle("导入 JS 书源").readerThemedNavigation()
                 .onChange(of:raw){_,_ in preview=nil}
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
                 .fileImporter(isPresented:$picking,allowedContentTypes:[UTType(filenameExtension:"js") ?? .plainText]){result in

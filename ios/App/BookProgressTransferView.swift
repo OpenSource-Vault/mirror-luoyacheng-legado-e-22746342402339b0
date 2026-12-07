@@ -62,7 +62,7 @@ private struct ProgressDocument:FileDocument{
             }
             if busy{Button("取消",role:.cancel){task?.cancel()}}
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("阅读进度迁移")
+        }.navigationTitle("阅读进度迁移").readerThemedNavigation()
         .fileExporter(isPresented:$exporting,document:document,contentType:.data,defaultFilename:"阅读进度.readerprogress"){_ in document=nil}
         .fileImporter(isPresented:$importing,allowedContentTypes:[.data]){result in
             run{

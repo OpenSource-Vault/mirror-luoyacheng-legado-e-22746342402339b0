@@ -36,7 +36,7 @@ import DiagnosticsCore
             Button("重新统计"){Task{await refresh()}}.disabled(busy)
             if busy{ProgressView()}
             Text(message).font(.caption)
-        }.navigationTitle("存储空间")
+        }.navigationTitle("存储空间").readerThemedNavigation()
         .task{await refresh()}
         .confirmationDialog("清除正文与漫画临时缓存？",isPresented:$confirm,titleVisibility:.visible){
             Button("清除",role:.destructive){Task{await clear()}}

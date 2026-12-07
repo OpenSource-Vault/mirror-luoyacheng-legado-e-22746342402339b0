@@ -68,7 +68,7 @@ import ContentCore
             if rollbackAvailable{Button("恢复最近被覆盖的来源定义"){rollbackConfirm=true}.disabled(saving || work != nil)}
             if !rollbackData.isEmpty{Button("撤销最近替换规则更新"){rollbackReplacement()}.disabled(saving || work != nil)}
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("规则订阅")
+        }.navigationTitle("规则订阅").readerThemedNavigation()
         .confirmationDialog("恢复上次覆盖的来源定义？",isPresented:$rollbackConfirm,titleVisibility:.visible){Button("恢复"){restoreSources()}}message:{Text("保留新添加的来源，不删除文章、收藏或其他关联数据。若来源已再次修改则拒绝恢复。") }
         .task{address=bookAddress;do{catalog=try RuleSubscriptionCatalog.decode(catalogData);rollbackAvailable=try await repository.hasSubscriptionRollback()}catch{message="订阅配置或恢复记录无法读取"}}
         .onChange(of:type){_,_ in reset()}

@@ -45,7 +45,7 @@ private actor ShelfHitCollector{
                 if work != nil{ProgressView();Button("取消",role:.cancel){work?.cancel()}}
                 if !status.isEmpty{Text(status).font(.caption)}
                 ForEach(Array(results.enumerated()),id:\.offset){item in Text(item.element).font(.caption)}
-            }.navigationTitle("导入书架").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("导入书架").readerThemedNavigation()
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){work?.cancel();dismiss()}}}
             .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText]){result in
                 do{let url=try result.get(),access=url.startAccessingSecurityScopedResource();defer{if access{url.stopAccessingSecurityScopedResource()}}
@@ -157,7 +157,7 @@ private actor ShelfHitCollector{
                 }
                 if busy{ProgressView()}
                 if !status.isEmpty{Text(status).font(.caption)}
-            }.navigationTitle("导入原版分组").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("导入原版分组").readerThemedNavigation()
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
             .fileImporter(isPresented:$picking,allowedContentTypes:[.json,.plainText]){result in
                 do{

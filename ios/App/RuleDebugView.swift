@@ -27,6 +27,6 @@ struct RuleDebugView: View {
                 if busy { ProgressView() }
             } footer: { Text("只解析手动提供的内容，不联网、不执行脚本。当前规则引擎为兼容子集。") }
             Section("输出") { Text(output).textSelection(.enabled) }
-        }.navigationTitle("规则调试")
+        }.navigationTitle("规则调试").readerThemedNavigation()
     }
 }

@@ -74,7 +74,7 @@ private struct LocatedMatch:Identifiable{
                         VStack(alignment:.leading){Text(item.position.chapterTitle).font(.headline);Text(item.snippet).font(.subheadline).foregroundStyle(.secondary)}
                     }.disabled(work != nil)
                 }
-            }.navigationTitle("正文搜索与导出")
+            }.navigationTitle("正文搜索与导出").readerThemedNavigation()
                 .confirmationDialog("授权访问此批正文？",isPresented:$confirmOnline,titleVisibility:.visible){
                     Button("搜索"){startSearch(online:true)}
                 }

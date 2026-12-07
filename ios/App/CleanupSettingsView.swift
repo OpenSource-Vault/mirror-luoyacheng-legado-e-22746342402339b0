@@ -55,7 +55,7 @@ import UniformTypeIdentifiers
                         }label:{Image(systemName:"ellipsis").rotationEffect(.degrees(90)).frame(width:30,height:36)}
                     }.padding(.vertical,4)
                 }
-            }.listStyle(.plain).navigationTitle("替换净化").navigationBarTitleDisplayMode(.inline)
+            }.listStyle(.plain).navigationTitle("替换净化").readerThemedNavigation()
             .toolbar{
                 if presentedAsSheet{ToolbarItem(placement:.cancellationAction){Button("返回"){dismiss()}}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
@@ -125,7 +125,7 @@ import UniformTypeIdentifiers
                         HStack{Image(systemName:importSelection.contains(rule.id) ? "checkmark.square.fill":"square");VStack(alignment:.leading){Text(rule.name.isEmpty ? rule.pattern:rule.name);Text(draft.rules.contains{$0.exportID==rule.exportID} ? "已存在":"新增").font(.caption).foregroundStyle(.secondary)};Spacer()}
                     }.buttonStyle(.plain)
                 }
-            }.listStyle(.plain).navigationTitle("导入替换规则").toolbar{
+            }.listStyle(.plain).navigationTitle("导入替换规则").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){previewOpen=false}}
                 ToolbarItem(placement:.confirmationAction){Button("确定"){applyImport()}.disabled(importSelection.isEmpty)}
             }.safeAreaInset(edge:.bottom){HStack{
@@ -199,7 +199,7 @@ import UniformTypeIdentifiers
                 TextField("排除范围",text:Binding(get:{rule.excludedScope ?? ""},set:{rule.excludedScope=$0}))
                 TextField("超时时间（毫秒）",value:Binding(get:{rule.timeoutMillisecond ?? 3000},set:{rule.timeoutMillisecond=$0}),format:.number).keyboardType(.numberPad)
                 if !rule.valid{Text("请填写有效规则；当前只支持有界正则。").font(.caption).foregroundStyle(.secondary)}
-            }.navigationTitle("编辑替换规则").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("编辑替换规则").readerThemedNavigation()
             .toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){Button("保存"){onSave(rule);dismiss()}.disabled(!rule.valid)}
@@ -222,7 +222,7 @@ import UniformTypeIdentifiers
                     Button("重命名"){selected=group;name=group;editing=true}
                     Button("删除",role:.destructive){change(group,to:"")}
                 }label:{Image(systemName:"ellipsis")}}
-            }.navigationTitle("分组管理").toolbar{
+            }.navigationTitle("分组管理").readerThemedNavigation().toolbar{
                 ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}
                 ToolbarItem(placement:.confirmationAction){Button{selected=nil;name="";editing=true}label:{Image(systemName:"plus")}}
             }

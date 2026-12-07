@@ -39,7 +39,7 @@ import BookSearchCore
                     if !report.needsReview{Text("所检查字段未发现已知差异；仍需实际验证").font(.caption)}
                 }
             }
-        }.navigationTitle("书源兼容性检查").searchable(text:$keyword)
+        }.navigationTitle("书源兼容性检查").readerThemedNavigation().searchable(text:$keyword)
             .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"source-compatibility-redacted"){result in if case .failure(let error)=result{message=error.localizedDescription}}
             .onDisappear{work?.cancel()}
     }

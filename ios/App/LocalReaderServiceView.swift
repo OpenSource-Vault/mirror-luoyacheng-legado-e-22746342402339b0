@@ -108,7 +108,7 @@ import SigmaCore
                 ForEach(books){book in Toggle(book.title,isOn:Binding(get:{selectedBooks.contains(book.id)},set:{value in if value,selectedBooks.count<20{selectedBooks.insert(book.id)}else if !value{selectedBooks.remove(book.id)}}))}
             }
             }
-        }.navigationTitle("Web 服务")
+        }.navigationTitle("Web 服务").readerThemedNavigation()
         .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次授权 \(selected.count) 条来源、\(selectedBooks.count) 本书籍的完整定义和目录。当前章正文授权：\(shareContent ? "是":"否")。持有临时令牌的本机客户端可读取。")}
         .task{visible=true;if let docs=try? await repository.load(){candidates=Array(docs.prefix(500))};if let values=try? await repository.libraryBooks(){books=Array(values.prefix(500))}}
         .onChange(of:scene){_,value in if value != .active{service.stop()}}

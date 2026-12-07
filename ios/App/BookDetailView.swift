@@ -37,9 +37,12 @@ import UniformTypeIdentifiers
     @State private var saved=false
     @State private var openReading=false
     @State private var showTOC=false
+    @State private var tocQuery=""
+    @State private var tocReverse=false
     @State private var detailOptions=false
     @State private var pendingAction=0
     @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var detailCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
     @State private var allowLogin=false
     @State private var allowScriptNetwork=false
@@ -83,12 +86,12 @@ import UniformTypeIdentifiers
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").readerThemedNavigation()
         .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){
             Button{detailMenu.toggle()}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90))}.accessibilityLabel("更多")
         }}
-        .overlay{if detailMenu{detailMenuPanel}}
+        .overlay{if detailMenu{detailMenuPanel}}.animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:detailMenu)
         .navigationDestination(isPresented:$showDetailLog){DiagnosticsView().readerThemedNavigation()}
         .safeAreaInset(edge:.bottom){
             if switchFrom==nil{
@@ -103,7 +106,16 @@ import UniformTypeIdentifiers
                 }.frame(height:50).readerGlass(radius:26).padding(.horizontal,12).padding(.bottom,4)
             }
         }
-        .sheet(isPresented:$showTOC){if let detail{NavigationStack{List(detail.chapters,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}.navigationTitle("目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}}}}}
+        .sheet(isPresented:$showTOC){if let detail{NavigationStack{
+            List{
+                let filtered=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
+                if filtered.isEmpty{ContentUnavailableView("没有匹配章节",systemImage:"magnifyingglass")}
+                ForEach(tocReverse ? Array(filtered.reversed()):filtered,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}
+            }.listStyle(.plain).searchable(text:$tocQuery,prompt:"搜索章节").navigationTitle("目录").readerThemedNavigation().toolbar{
+                ToolbarItem(placement:.topBarTrailing){Button{tocReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("反转目录顺序")}
+                ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
+            }
+        }.onAppear{tocQuery=""}}}
         .navigationDestination(isPresented:$openReading){if let detail{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission)}}
         .task{
             guard !initialLoad else{return};initialLoad=true
@@ -156,13 +168,16 @@ import UniformTypeIdentifiers
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:granted)
                 let loaded=try await plan.load(using:transport)
                 try Task.checkCancellation()
-                detail=loaded;switchIndex=nil
-                if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{saved=true}
-                loadCover()
+                var alreadySaved=false
+                var suggested:Int?
+                if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{alreadySaved=true}
                 if let old=switchFrom {
                     let oldChapters=try await repository.libraryChapters(bookID:old.id)
-                    switchIndex=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
+                    suggested=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
                 }
+                guard try await repository.load().contains(source),granted.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
+                try Task.checkCancellation()
+                detail=loaded;switchIndex=suggested;saved=alreadySaved;loadCover()
                 status="详情及目录已加载"
                 let action=pendingAction;pendingAction=0
                 if switchFrom==nil,action != 0{
@@ -170,7 +185,7 @@ import UniformTypeIdentifiers
                     else{handedOff=true;work=nil;save(loaded,read:action==2)}
                 }
             }catch is CancellationError{pendingAction=0;status="已取消"}catch{
-                if Task.isCancelled{return}
+                if Task.isCancelled{pendingAction=0;status="已取消";return}
                 pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"
                 if reuse,detail==nil{onInitialFailure?()}
             }
@@ -743,7 +758,7 @@ import UniformTypeIdentifiers
                 }
             }
             Text("显示仍在书架中的最近500本已读书籍。删除书籍会同时删除对应历史。").font(.caption).foregroundStyle(.secondary)
-        }.navigationTitle("阅读历史")
+        }.navigationTitle("阅读历史").readerThemedNavigation()
     }
     private var jobList:some View{
         List{
@@ -752,7 +767,7 @@ import UniformTypeIdentifiers
                     NavigationLink(book.title){destination(book)}
                 }
             }
-        }.navigationTitle("下载任务")
+        }.navigationTitle("下载任务").readerThemedNavigation()
     }
     private var shelfMenu:some View{
         Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)){shelfPopup.toggle()}}label:{ReaderHeaderIcon(name:"ellipsis").rotationEffect(.degrees(90)).accessibilityLabel("更多")}.tint(chrome.headerInk)

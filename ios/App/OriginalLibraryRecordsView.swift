@@ -32,7 +32,7 @@ import StorageCore
                 Text("目前仅显示已保存的阅读进度，原版阅读时长统计尚未实现。").font(.footnote).foregroundStyle(.secondary)
             }
             if failed{Text("读取失败")}
-        }.listStyle(.plain).navigationTitle(bookmarks ? "书签":"阅读记录").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).navigationTitle(bookmarks ? "书签":"阅读记录").readerThemedNavigation()
         .task{do{books=try await repository.libraryBooks()}catch{failed=true}}
     }
     private func remove(_ mark:ReadingBookmark,from book:LibraryRecord){

@@ -38,7 +38,7 @@ import StorageCore
                         }label:{
                             HStack{Text(source.name);Spacer();Image(systemName:selected.contains(source.id) ? "checkmark.circle.fill":"circle")}
                         }.disabled(!selected.contains(source.id) && selected.count>=12)
-                    }.navigationTitle("选择书源")
+                    }.navigationTitle("选择书源").readerThemedNavigation()
                 }
                 TextField("输入测试书名",text:$keyword)
                 Toggle("继续检测首条结果详情与目录",isOn:$includeDetail)
@@ -55,7 +55,7 @@ import StorageCore
                 ForEach(Array(reports.enumerated()),id:\.offset){item in Text(item.element).font(.caption)}
                 Text("按顺序检测最多 12 个明确选择的书源；JS 字段需要授权，不自动修改启用状态。空结果不证明失效。正文检测完整加载第一个未标记付费/卷名的章节及其分页，不写缓存，不验证自动登录。检测通过不等于与 Android 原版等效。").font(.caption)
             }
-        }.navigationTitle("书源检测")
+        }.navigationTitle("书源检测").readerThemedNavigation()
         .task{if !initialized{initialized=true;if let id=initialSourceID,sources.contains(where:{$0.id==id}){selected.insert(id)}}}
         .confirmationDialog("向所选可信网站逐一发送测试关键词？",isPresented:$confirm,titleVisibility:.visible){Button("检测"){run()}}
         .onDisappear{work?.cancel()}

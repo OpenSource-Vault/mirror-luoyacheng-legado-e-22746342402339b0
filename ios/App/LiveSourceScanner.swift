@@ -19,7 +19,7 @@ import AVFoundation
                         delivered=true;onCode(code)
                     } onError:{message="无法启动摄像头扫描";authorized=false}
                 }else{ContentUnavailableView("扫码",systemImage:"qrcode.viewfinder",description:Text(message.isEmpty ? "正在检查相机权限":message))}
-            }.navigationTitle("扫描书源二维码")
+            }.navigationTitle("扫描书源二维码").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
                 .task{
                     guard DataScannerViewController.isSupported else{message="此设备不支持实时扫描，请使用相册导入";return}

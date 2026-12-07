@@ -66,7 +66,7 @@ import VideoCore
                 Text(message).font(.caption)
                 Text("同源完整 MP4/MOV，最多 24 MiB；支持静态副文字幕或定时评论，同源读取，亦可本地导入，HLS 入口支持同源未加密 MPEG-TS 点播；不支持直播、DRM 或付费内容。").font(.caption).foregroundStyle(.secondary)
             }.padding()
-        }.navigationTitle("视频")
+        }.navigationTitle("视频").readerThemedNavigation()
         .confirmationDialog("访问可信视频书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}
         .confirmationDialog("访问可信 HLS 点播源？",isPresented:$confirmStream,titleVisibility:.visible){Button("加载 HLS"){load(streaming:true)};Button("允许 POST 并加载 HLS"){load(streaming:true,allowPOST:true)}}message:{Text("仅同源 HTTPS 未加密 TS 片段，按需下载，通过本机临时代理播放。不会传递登录凭证。")}
         .task{

@@ -27,7 +27,7 @@ import WebLoginCore
             if approved,!pending{fields}
             if pending{confirmationSection}
             if !message.isEmpty{Section{Text(message).font(.caption)}}
-        }.navigationTitle("脚本登录")
+        }.navigationTitle("脚本登录").readerThemedNavigation()
             .confirmationDialog("信任此书源并允许同源登录请求？",isPresented:$confirmStart,titleVisibility:.visible){
                 Button("允许访问 "+policy.origin.display){start()}
             }

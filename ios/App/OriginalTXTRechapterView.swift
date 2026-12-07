@@ -34,7 +34,7 @@ import StorageCore
             Text("原始文件不变。相同正文按字符位置迁移书签及摘录；存在正文修改、无法验证的书签或跨新章节的摘录时拒绝替换。编码改变或无法确认进度时从开头阅读。").font(.caption)
             if busy{ProgressView()}
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("TXT 目录规则").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
+        }.navigationTitle("TXT 目录规则").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
         .confirmationDialog("更新本书目录？",isPresented:$confirm,titleVisibility:.visible){Button("更新"){save()}}
         .onChange(of:encoding){_,_ in preview=nil}.onChange(of:chosen){_,_ in preview=nil}
         .task{encoding=TXTEncoding(rawValue:book.fields["readerTXTEncoding"]?.string ?? "") ?? .automatic

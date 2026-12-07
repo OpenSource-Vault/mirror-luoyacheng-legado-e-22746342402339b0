@@ -34,7 +34,7 @@ import BookSearchCore
                     Text(status).font(.caption)
                 }
                 Section("结果"){ForEach(Array(results.enumerated()),id:\.offset){item in Text(item.element)}}
-            }.navigationTitle("批量更新")
+            }.navigationTitle("批量更新").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
                 .confirmationDialog("允许访问所选书源？",isPresented:$confirm,titleVisibility:.visible){Button("开始更新"){start()}}
         }.onDisappear{work?.cancel()}

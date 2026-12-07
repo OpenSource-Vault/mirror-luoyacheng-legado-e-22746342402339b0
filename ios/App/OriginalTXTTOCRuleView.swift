@@ -36,7 +36,7 @@ import NetworkCore
                 }
                 if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
             }.padding(.vertical,8)
-        }.listStyle(.plain).navigationTitle("TXT 目录规则").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).navigationTitle("TXT 目录规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
@@ -126,7 +126,7 @@ import NetworkCore
                     }catch{result=error.localizedDescription}
                 }
                 if !result.isEmpty{Text(result).textSelection(.enabled)}
-            }.navigationTitle("编辑目录规则").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("编辑目录规则").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}};ToolbarItem(placement:.confirmationAction){Button("保存"){onSave(rule);dismiss()}.disabled(rule.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)}}
         }
     }

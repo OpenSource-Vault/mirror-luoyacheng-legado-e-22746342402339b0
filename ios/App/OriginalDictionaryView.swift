@@ -33,7 +33,7 @@ import NetworkCore
                     Button{selection=[rule.id];deleting=true}label:{Image("ic_outline_delete").renderingMode(.template).frame(width:36,height:36)}.buttonStyle(.borderless)
                 }.padding(.vertical,4)
             }.onMove{from,to in var next=rules;next.move(fromOffsets:from,toOffset:to);persist(next.enumerated().map{index,item in var rule=item;rule.sortNumber=index;return rule})}
-        }.listStyle(.plain).navigationTitle("字典规则").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.plain).navigationTitle("字典规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalDictionaryRule(sortNumber:rules.count)}label:{Image(systemName:"plus")}}
             ToolbarItem(placement:.topBarTrailing){Menu{
@@ -108,7 +108,7 @@ import NetworkCore
                 TextField("名称",text:$rule.name)
                 Section("URL 规则"){TextEditor(text:$rule.urlRule).frame(minHeight:90).autocorrectionDisabled().textInputAutocapitalization(.never)}
                 Section("显示规则"){TextEditor(text:$rule.showRule).frame(minHeight:130).autocorrectionDisabled().textInputAutocapitalization(.never)}
-            }.navigationTitle("字典规则").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle("字典规则").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}};ToolbarItem(placement:.confirmationAction){Button("保存"){if onSave(rule){dismiss()}}.disabled(rule.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || rule.urlRule.isEmpty)}}
         }
     }
@@ -131,7 +131,7 @@ import NetworkCore
                 if loading{ProgressView().padding()}
                 ScrollView{Text(result).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}
                 if rules.isEmpty{Text("没有启用的字典规则").foregroundStyle(.secondary).padding()}
-            }.navigationTitle(word).navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(word).readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
                 .task{if current==nil{current=rules.first?.id}}
                 .task(id:current){await lookup()}
@@ -167,7 +167,7 @@ import NetworkCore
     var body:some View{
         NavigationStack{
             OriginalSelectablePage(text:text,selected:$selected)
-                .padding(8).navigationTitle("选择文字").navigationBarTitleDisplayMode(.inline)
+                .padding(8).navigationTitle("选择文字").readerThemedNavigation()
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                     ToolbarItem(placement:.confirmationAction){Button("字典"){lookup=true}.disabled(selected.isEmpty)}

@@ -17,12 +17,20 @@ struct ReaderNumberRow:View{
                 .font(.system(size:14,weight:.medium,design:.monospaced)).frame(minWidth:40)
             button("plus",delta:step)
         }.padding(.vertical,3)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
+        .accessibilityAdjustableAction{direction in
+            switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
+        }
     }
+    private func adjust(_ delta:Double){value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}
     private func button(_ symbol:String,delta:Double)->some View{
-        Button{value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}label:{
-            Image(systemName:symbol).font(.system(size:13,weight:.semibold)).frame(width:36,height:40)
+        Button{adjust(delta)}label:{
+            Image(systemName:symbol).font(.system(size:13,weight:.semibold)).frame(width:36,height:36)
+                .padding(4).contentShape(Rectangle())
                 .background(Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
-        }.buttonStyle(.plain).accessibilityLabel((delta<0 ? "减少":"增加")+title)
+        }.buttonStyle(.plain).disabled(delta<0 ? value<=range.lowerBound:value>=range.upperBound).accessibilityLabel((delta<0 ? "减少":"增加")+title)
     }
 }
 
@@ -52,7 +60,7 @@ struct ReaderLiveLayoutPanel:View{
                         Text(names[section]).font(.headline)
                         Spacer()
                         Button{translucent.toggle()}label:{Image(systemName:translucent ? "eye.fill":"eye")}
-                            .accessibilityLabel("透视正文")
+                            .accessibilityLabel(translucent ? "恢复面板背景":"透视正文")
                         Button("完成",action:onClose)
                     }.font(.subheadline).padding(12)
                     Divider()
@@ -63,6 +71,7 @@ struct ReaderLiveLayoutPanel:View{
                 .animation(reduceMotion ? nil:.easeInOut(duration:0.16),value:translucent || adjusting)
                 .shadow(color:.black.opacity(translucent ? 0:0.12),radius:10,y:3)
                 .padding(8)
+                .accessibilityAction(.escape){onClose()}
             }
         }
         .onChange(of:preferences){_,_ in
@@ -115,7 +124,7 @@ struct ReaderLiveLayoutPanel:View{
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:8){
                 ForEach(Array(ReaderTheme.allCases.enumerated()),id:\.offset){index,theme in
                     Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
-                        VStack(spacing:4){Text(String(index+1)).font(.subheadline.weight(.medium));Text(themeName(theme)).font(.caption2)}
+                        VStack(spacing:4){Text(String(index+1)).font(.caption.weight(.medium));Text(themeName(theme)).font(.caption2)}
                             .frame(maxWidth:.infinity,minHeight:44)
                             .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
                             .overlay{RoundedRectangle(cornerRadius:8).strokeBorder(preferences.theme==theme ? Color.primary:Color.clear,lineWidth:1.5)}

@@ -33,7 +33,7 @@ import WebLoginCore
                 Button("清除手动令牌",role:.destructive){clear()}.disabled(busy || !configured)
             }
             if !message.isEmpty{Section{Text(message).font(.caption)}}
-        }.navigationTitle("手动认证令牌")
+        }.navigationTitle("手动认证令牌").readerThemedNavigation()
             .task{do{configured=try await registry.hasManualCredential(for:policy)}catch{message="无法读取配置状态"}}
             .confirmationDialog("允许该来源使用令牌？",isPresented:$confirm,titleVisibility:.visible){Button("保存"){save()}}
             .onDisappear{secret="";trusted=false}

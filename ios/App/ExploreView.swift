@@ -11,6 +11,7 @@ import WebLoginCore
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing:SourceDocument?
     @State private var searching:SourceDocument?
     @State private var loggingIn:SourceDocument?
@@ -59,7 +60,7 @@ import WebLoginCore
                     }
                     if selectedID==source.id{
                         if categories.isEmpty{
-                            if work != nil{ProgressView().padding(8)}
+                            if work != nil{HStack{ProgressView();Button("取消",role:.cancel){cancelCategories()}}.buttonStyle(.borderless).padding(8)}
                             else if !message.isEmpty{Button("重试"){prepare()}.padding(8)}
                         }
                         if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
@@ -67,7 +68,7 @@ import WebLoginCore
                             ForEach(categories){item in
                                 NavigationLink{
                                     CategoryBooksView(source:source,category:item,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
-                                        .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+                                        .navigationTitle(item.title).readerThemedNavigation()
                                 }label:{
                                     Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
                                         .padding(.horizontal,12).padding(.vertical,7)
@@ -89,6 +90,7 @@ import WebLoginCore
                 }
             }
         }
+        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:groupPopup)
         .toolbar{
             ToolbarItem(placement:.principal){ReaderHeaderSearch(placeholder:"筛选发现源",text:$keyword)}
             ToolbarItem(placement:.topBarTrailing){
@@ -106,9 +108,12 @@ import WebLoginCore
         .onChange(of:keyword){_,_ in
             if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
         }
-        .onDisappear{work?.cancel()}
+        .onDisappear{if work != nil{cancelCategories()};groupPopup=false}
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
+    private func cancelCategories(){
+        categoryRequestID=UUID();work?.cancel();work=nil;message="分类加载已取消，可重试"
+    }
     private func prepare(network:Bool=false){
         guard let source=selected else{return}
         work?.cancel()
@@ -272,6 +277,8 @@ import WebLoginCore
                     let plan=try await SearchPlan.prepareDiscovery(source:source,category:category,page:current,permission:permission,allowScript:script,transport:transport)
                     result=try await plan.parseOnline(await transport.fetch(plan),transport:transport)
                 }
+                try Task.checkCancellation()
+                guard try await repository.load().contains(source),permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try Task.checkCancellation()
                 let previous=hits.count
                 if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result;reachedEnd=result.isEmpty}

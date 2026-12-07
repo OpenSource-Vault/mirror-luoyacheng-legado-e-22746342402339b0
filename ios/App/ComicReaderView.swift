@@ -40,7 +40,7 @@ import StorageCore
     var body:some View{
         VStack(spacing:8){
             Picker("阅读方式",selection:$vertical){Text("纵向滚动").tag(true);Text("横向翻页").tag(false)}.pickerStyle(.segmented).padding(.horizontal)
-            HStack{Image(systemName:"magnifyingglass");Slider(value:$zoom,in:1...3,step:0.25);Text("\(zoom.formatted())×").font(.caption);Button("重置"){zoom=1}}.padding(.horizontal)
+            HStack{ReaderNumberRow(title:"缩放倍率",value:$zoom,range:1...3,step:0.25);Button("重置"){zoom=1}}.padding(.horizontal)
             Button(cdnAddress.isEmpty ? "设置可选图片 CDN":"图片 CDN 已设置"){cdnSheet=true}.font(.caption).disabled(work != nil)
             if total>0{ProgressView(value:Double(images.count),total:Double(total)).padding(.horizontal)}
             reader
@@ -53,10 +53,10 @@ import StorageCore
                 Spacer()
                 Button("下一章"){change(1)}.disabled(position+1>=chapters.count || work != nil)
             }.padding()
-        }.navigationTitle(chapter?.title ?? "漫画").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle(chapter?.title ?? "漫画").readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){Button("清除漫画缓存"){clearConfirm=true}.disabled(work != nil)}}
         .confirmationDialog("访问可信漫画书源？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}message:{Text("读取同源 HTTPS 图片及手动指定的匿名 CDN，单章最多40页，每张响应512 KiB。不执行脚本或访问标记付费章节。")}
-        .sheet(isPresented:$cdnSheet){NavigationStack{Form{TextField("https://cdn.example.com",text:$cdnAddress).textInputAutocapitalization(.never).autocorrectionDisabled();Text("仅允许明确指定的 HTTPS 图片主机，不转发书源 Cookie、授权头或其他凭据；留空关闭。").font(.caption);Button("完成"){cdnSheet=false}}.navigationTitle("图片 CDN")}}
+        .sheet(isPresented:$cdnSheet){NavigationStack{Form{TextField("https://cdn.example.com",text:$cdnAddress).textInputAutocapitalization(.never).autocorrectionDisabled();Text("仅允许明确指定的 HTTPS 图片主机，不转发书源 Cookie、授权头或其他凭据；留空关闭。").font(.caption);Button("完成"){cdnSheet=false}}.navigationTitle("图片 CDN").readerThemedNavigation()}}
         .confirmationDialog("清除漫画临时缓存？",isPresented:$clearConfirm,titleVisibility:.visible){Button("清除",role:.destructive){Task{do{try await cache.clear();status="漫画缓存已清除"}catch{status="清除失败"}}}}
         .task{
             guard !initialized else{return};initialized=true

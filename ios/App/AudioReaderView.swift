@@ -132,7 +132,7 @@ import VideoCore
             }
             Text(message).font(.caption)
             Text("同源完整音频文件，最多 8 MiB。不支持流媒体或付费内容。").font(.caption).foregroundStyle(.secondary)
-        }.padding().navigationTitle("听书")
+        }.padding().navigationTitle("听书").readerThemedNavigation()
         .confirmationDialog("访问可信书源并加载音频？",isPresented:$confirm,titleVisibility:.visible){Button("加载"){load()};Button("允许 POST 并加载"){load(allowPOST:true)}}
         .task{
             guard !initialized else{return};initialized=true

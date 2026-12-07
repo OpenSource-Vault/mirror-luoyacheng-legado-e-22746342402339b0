@@ -61,7 +61,7 @@ import StorageCore
                     }
                 }
                 Text("只编辑数据，不执行规则。未修改字段保持原值；复杂对象可按 JSON 编辑。").font(.caption)
-            }.disabled(busy).navigationTitle(original == nil ? "新建来源":"书源字段编辑")
+            }.disabled(busy).navigationTitle(original == nil ? "新建来源":"书源字段编辑").readerThemedNavigation()
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}.disabled(busy)}
                     ToolbarItem(placement:.confirmationAction){Button("保存"){save()}.disabled(busy)}
@@ -122,7 +122,7 @@ import StorageCore
                 Toggle("按 JSON 值编辑",isOn:$jsonMode)
                 TextEditor(text:$raw).font(.system(.body,design:.monospaced)).frame(minHeight:200).autocorrectionDisabled().textInputAutocapitalization(.never)
                 Button("移除此字段",role:.destructive){onSave(nil);dismiss()}
-            }.navigationTitle(key).navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(key).readerThemedNavigation()
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){dismiss()}}
                     ToolbarItem(placement:.confirmationAction){Button("应用"){

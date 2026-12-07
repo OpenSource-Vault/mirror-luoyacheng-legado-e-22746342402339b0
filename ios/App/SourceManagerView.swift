@@ -346,7 +346,7 @@ struct SourceJSONFile:FileDocument {
         .sheet(isPresented:$networkImport,onDismiss:finishSheetImport) { NetworkSourceImportView(repository:repository,originalKind:kind){result in receiveSheetImport(result)} }
         .sheet(isPresented:$passphraseImport,onDismiss:finishSheetImport){SourcePassphraseView(repository:repository,kind:kind){result in receiveSheetImport(result)}}
         .sheet(isPresented:$manageGroups){OriginalSourceGroupManager(kind:kind,records:$records,repository:repository)}
-        .sheet(isPresented:$sharing,onDismiss:{if let shareURL{try? FileManager.default.removeItem(at:shareURL.deletingLastPathComponent())};shareURL=nil}){if let shareURL{NavigationStack{ShareLink(item:shareURL).padding().navigationTitle("分享选中书源")}}}
+        .sheet(isPresented:$sharing,onDismiss:{if let shareURL{try? FileManager.default.removeItem(at:shareURL.deletingLastPathComponent())};shareURL=nil}){if let shareURL{NavigationStack{ShareLink(item:shareURL).padding().navigationTitle("分享选中书源").readerThemedNavigation()}}}
     }
     private var filePresentation:some View {
         importPresentation

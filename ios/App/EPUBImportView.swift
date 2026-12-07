@@ -37,7 +37,7 @@ import StorageCore
                 }
                 if busy{ProgressView()}
                 if !message.isEmpty{Text(message).font(.caption)}
-            }.navigationTitle("导入 EPUB")
+            }.navigationTitle("导入 EPUB").readerThemedNavigation()
             .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}.disabled(busy)}}
             .fileImporter(isPresented:$picking,allowedContentTypes:[UTType(filenameExtension:"epub") ?? .data]){result in
                 busy=true;preview=nil;message=""
@@ -83,6 +83,6 @@ import StorageCore
     var body:some View{
         NavigationStack{ScrollView{LazyVStack(spacing:16){
             ForEach(assets,id:\.self){LocalAssetImage(bookID:bookID,asset:$0,repository:repository)}
-        }.padding()}.navigationTitle("章节插图").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
+        }.padding()}.navigationTitle("章节插图").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
     }
 }

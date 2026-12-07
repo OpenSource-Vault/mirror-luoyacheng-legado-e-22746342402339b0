@@ -65,7 +65,7 @@ import NetworkCore
                     ForEach(visible){article in articleLink(article)}
                 }.listRowSeparator(.hidden)
             }else{ForEach(visible){article in articleLink(article)}}
-        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).navigationBarTitleDisplayMode(.inline).listStyle(.plain)
+        }.navigationTitle(showHistory ? "阅读记录":selected?.name ?? (filter=="favorite" ? "收藏":"订阅")).readerThemedNavigation().listStyle(.plain)
         .searchable(text:$keyword,prompt:"搜索已保存文章")
         .toolbar{
             if initialFilter=="favorite"{
@@ -200,7 +200,7 @@ import NetworkCore
             TextField("https://example.com/feed.xml",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled()
             Text("仅保存地址，确认刷新后才联网。删除订阅源会同时删除该源收藏与文章。").font(.caption)
             Button("添加"){add()}.disabled(address.isEmpty)
-        }.navigationTitle("添加订阅").toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){adding=false}}}}
+        }.navigationTitle("添加订阅").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){adding=false}}}}
     }
     private func add(){
         let url=address.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -293,7 +293,7 @@ import NetworkCore
                 if let link=article.link,let url=FeedArticle.externalURL(link){Link("打开原文（外部浏览器）",destination:url)}
                 Text(message).font(.caption)
             }.padding()
-        }.navigationTitle("文章")
+        }.navigationTitle("文章").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{confirmRefresh=true}label:{Image(systemName:"arrow.clockwise")}.disabled(!canLoadContent || work != nil)}
             ToolbarItem(placement:.topBarTrailing){Button{favorite()}label:{Image(systemName:article.favorite ? "star.fill":"star")}}

@@ -72,7 +72,7 @@ private struct ReaderSettingsArchive:Codable,Equatable{
                 }
             }
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("设置迁移")
+        }.navigationTitle("设置迁移").readerThemedNavigation()
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"阅读-设置.json"){_ in document=nil}
         .fileImporter(isPresented:$importing,allowedContentTypes:[.json]){result in
             do{

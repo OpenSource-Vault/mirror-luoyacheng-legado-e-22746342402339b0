@@ -53,7 +53,7 @@ private struct BackupFile:FileDocument{
             if let preview{previewSection(preview)}
             if busy{ProgressView();Button("取消操作",role:.cancel){work?.cancel()}}
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("备份与恢复")
+        }.navigationTitle("备份与恢复").readerThemedNavigation()
         .fileExporter(isPresented:$exporting,document:file,contentType:.data,defaultFilename:"阅读-\(UUID().uuidString.prefix(8)).readerbackup"){result in
             file=nil
             if case .success=result{message="已导出备份"}else{message="导出取消或失败"}

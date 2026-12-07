@@ -1,2 +1,2 @@
 E
-P0-P5 second pass: theme-aware popup, nested chrome, cancellation and search diagnostics; tests and unsigned builds only.
+P0-B and P1-P5 consolidated implementation: all Swift tests, simulator and ARM64; no release before verification.

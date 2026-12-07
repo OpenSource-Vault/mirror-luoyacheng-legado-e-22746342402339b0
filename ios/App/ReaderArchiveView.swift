@@ -39,7 +39,7 @@ struct ReaderArchiveView:View{
                     else if let bookmarkCandidate{onBookmark?(bookmarkCandidate);dismiss()}
                 }
             }message:{Text("保留原归档；摘录需唯一原文匹配，书签需章节标题与正文摘要完全一致。")}
-            .navigationTitle("旧版书签与摘录").toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
+            .navigationTitle("旧版书签与摘录").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
         }
     }
 }

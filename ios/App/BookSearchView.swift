@@ -45,6 +45,7 @@ import SigmaCore
     @State private var status=""
     @StateObject private var covers=ReaderResultCoverCache()
     @Environment(\.readerChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var primaryHits:[SearchHit]{groups.map(\.primary)}
     private var groups:[SearchGroup] {
         let candidates=hits.filter{hit in
@@ -59,6 +60,7 @@ import SigmaCore
         records.filter{ $0.kind == .book && $0.enabled && $0.bookType == activeMediaType && URL(string:$0.url).flatMap{HTTPSOrigin($0)} != nil }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
+    private var failedEligibleIDs:Set<String>{Set(outcomes.filter{$0.error != nil}.map(\.sourceID)).intersection(Set(eligible.map(\.id)))}
     var body:some View {
         List {
             if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
@@ -128,6 +130,8 @@ import SigmaCore
             if searchPopup{searchMenu}
             else if searchSortPopup{sortMenu}
         }
+        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:searchPopup)
+        .animation(reduceMotion ? nil:.easeInOut(duration:0.18),value:searchSortPopup)
         .sheet(item:$editionGroup){group in
             NavigationStack{
                 List(group.editions){hit in
@@ -141,6 +145,7 @@ import SigmaCore
         }
         .sheet(isPresented:$showLog){NavigationStack{List{
             Section("搜索概况"){LabeledContent("已完成",value:"\(outcomes.count)/\(total)");LabeledContent("失败书源",value:"\(outcomes.filter{$0.error != nil}.count)");LabeledContent("结果数",value:"\(hits.count)")}
+            if work==nil,!failedEligibleIDs.isEmpty{Button("选择失败书源以便重试"){selected=failedEligibleIDs;query=executedQuery;showLog=false}}
             Section("失败详情"){if !outcomes.contains(where:{$0.error != nil}){Text("暂无失败记录").foregroundStyle(.secondary)};ForEach(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}}
         }.navigationTitle("搜索日志").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showLog=false}}}}}
         .task {if let old=switchFrom,query.isEmpty{query=old.title}}
@@ -185,7 +190,14 @@ import SigmaCore
             }
         }
         .onChange(of:mediaType){_,_ in selected=Set(eligible.map(\.id));hits=[];outcomes=[];total=0;status="";executedQuery="";covers.reset()}
-        .onChange(of:eligible.map(\.id)){_,ids in selected.formIntersection(Set(ids));covers.reset()}
+        .onChange(of:eligible){old,current in
+            let ids=Set(current.map(\.id));selected.formIntersection(ids)
+            let changed=Set(old.filter{!current.contains($0)}.map(\.id))
+            guard !changed.isEmpty else{return}
+            cancelSearch();hits.removeAll{changed.contains($0.sourceID)};outcomes.removeAll{changed.contains($0.sourceID)}
+            searchPermissions=searchPermissions.filter{!changed.contains($0.key)};covers.reset()
+            if !executedQuery.isEmpty{status="书源已更新，请重新搜索"}
+        }
         .onAppear{pageActive=true;loadAvailableCovers()}
         .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
         .onDisappear{pageActive=false;work?.cancel();covers.cancel();searchPopup=false;searchSortPopup=false}

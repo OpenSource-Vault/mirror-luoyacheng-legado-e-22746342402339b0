@@ -60,7 +60,7 @@ import NetworkCore
                 Text("支持书源、RSS、替换规则订阅；自动追加，不删除本地配置。").font(.caption)
             }
             if !message.isEmpty{Text(message).font(.caption)}
-        }.navigationTitle("定时任务")
+        }.navigationTitle("定时任务").readerThemedNavigation()
         .alert("编辑 Cron",isPresented:Binding(get:{cronEdit != nil},set:{if !$0{cronEdit=nil}})){TextField("0 8 * * *",text:$cronDraft);Button("保存"){if let id=cronEdit{let raw=cronDraft.trimmingCharacters(in:.whitespacesAndNewlines);if raw.isEmpty || (try? ReaderCronSchedule(raw)) != nil{change(id){$0.cron=raw.isEmpty ? nil:raw}}else{message="Cron 格式无效"}};cronEdit=nil};Button("取消",role:.cancel){cronEdit=nil}}message:{Text("留空恢复间隔模式。")}
         .confirmationDialog("允许此订阅按设定间隔在前台联网？",isPresented:Binding(get:{enabling != nil},set:{if !$0{enabling=nil}}),titleVisibility:.visible){
             Button("启用"){if let id=enabling{change(id){$0.authorizeNetwork(at:Date())};enabling=nil}}
