@@ -96,6 +96,8 @@ import LocalBookCore
     @State private var cleanupSheet=false
     @AppStorage("reader.comments.hidden") private var commentsHidden=false
     @State private var reviewSheet=false
+    @State private var reviewParagraph:Int?
+    @State private var reviewMatches:[ReviewParagraphMatcher.Match]=[]
     @State private var imageSheet=false
     @State private var speechSheet=false
     @State private var work:Task<Void,Never>?
@@ -135,6 +137,7 @@ import LocalBookCore
                 if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
                     readerPage(rendered:rendered,viewport:geo.size)
+                        .overlay(alignment:.topLeading){if !commentsHidden,!readerMenuVisible,!interfaceSheet,!inlineSelection,layout.animation != .scroll,layout.animation != .simulation{reviewBadges(rendered:rendered,viewport:geo.size)}}
                         .clipped().onChange(of:geo.size,initial:true){_,value in updateSize(value)}
 
                 }
@@ -193,6 +196,55 @@ import LocalBookCore
                 })
         }
     }
+    private func loadReviewMatches()async{
+        reviewMatches=[]
+        guard !commentsHidden,let chapter,let source,let content,let digest,
+              case .object(let rules)=source.fields["ruleReview"],rules["summaryParagraphTextRule"]?.string != nil,
+              let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{return}
+        do{
+            guard try await repository.load().contains(source) else{return}
+            let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
+            let plan=try ChapterReviewSummaryPlan(source:source,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
+            let values=try await plan.load(using:transport)
+            try Task.checkCancellation()
+            guard self.chapter?.url==chapter.url,self.digest==digest,!commentsHidden else{return}
+            reviewMatches=ReviewParagraphMatcher.matches(values,in:content.text)
+        }catch{}
+    }
+    private struct PositionedReview:Identifiable{
+        let summary:ReviewParagraphSummary
+        let point:CGPoint
+        var id:Int{summary.index}
+    }
+    private func badgePositions(rendered:NSAttributedString,viewport:CGSize)->[PositionedReview]{
+        guard !reviewMatches.isEmpty,pages.indices.contains(page),viewport.width>64,viewport.height>64 else{return []}
+        let span=pages[page],setter=CTFramesetterCreateWithAttributedString(rendered)
+        let frame=CTFramesetterCreateFrame(setter,CFRange(location:span.location,length:span.length),CGPath(rect:CGRect(origin:.zero,size:viewport),transform:nil),nil)
+        let lines=CTFrameGetLines(frame) as! [CTLine]
+        var origins=[CGPoint](repeating:.zero,count:lines.count)
+        guard !lines.isEmpty else{return []}
+        CTFrameGetLineOrigins(frame,CFRange(location:0,length:0),&origins)
+        var result:[PositionedReview]=[]
+        for match in reviewMatches{
+            let end=NSMaxRange(match.range)
+            guard end>span.location,end<=NSMaxRange(span.range),let i=lines.firstIndex(where:{let range=CTLineGetStringRange($0);return end>range.location && end<=range.location+range.length}) else{continue}
+            let x=origins[i].x+CTLineGetOffsetForStringIndex(lines[i],end,nil)
+            let y=viewport.height-origins[i].y-6
+            // Do not cover text or change pagination to fit a badge.
+            guard x>=0,x+50<=viewport.width,y>=13,y<=viewport.height-13 else{continue}
+            result.append(PositionedReview(summary:match.summary,point:CGPoint(x:x+25,y:y)))
+        }
+        return result
+    }
+    private func reviewBadges(rendered:NSAttributedString,viewport:CGSize)->some View{
+        ZStack(alignment:.topLeading){
+            ForEach(badgePositions(rendered:rendered,viewport:viewport)){item in
+                Button{reviewParagraph=item.summary.index;reviewSheet=true}label:{
+                    ReaderCommentBadge(count:item.summary.count>99 ? "99+":String(item.summary.count)).scaleEffect(0.82)
+                }.buttonStyle(.plain).position(item.point).accessibilityLabel("段落评论 \(item.summary.count) 条")
+            }
+        }
+    }
     private func beginSelection(){
         guard layout.selectText,work==nil else{return}
         autoReading=false;readerMenuVisible=false;selectionRange=NSRange(location:0,length:0);inlineSelection=true
@@ -242,7 +294,7 @@ import LocalBookCore
                             Button("编辑正文",systemImage:"square.and.pencil"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
                             Toggle("替换净化",isOn:$replaceEnabled)
                             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
-                            if !commentsHidden,source?.fields["ruleReview"] != nil{Button("章节评论"){reviewSheet=true}}
+                            if !commentsHidden,source?.fields["ruleReview"] != nil{Button("章节评论"){reviewParagraph=nil;reviewSheet=true}}
                             ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage,.reviews].contains($0)},id:\.self){item in
                                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
                             }
@@ -335,7 +387,8 @@ import LocalBookCore
             },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil)
         }}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
-        .sheet(isPresented:$reviewSheet){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport)}}
+        .sheet(isPresented:$reviewSheet,onDismiss:{reviewParagraph=nil}){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport,initialParagraph:reviewParagraph)}}
+        .task(id:(chapter?.url ?? "")+"|"+(digest ?? "")+"|"+String(commentsHidden)){await loadReviewMatches()}
 
     }
     private func directorySheet<V:View>(_ view:V)->some View{
@@ -769,7 +822,7 @@ import LocalBookCore
         switch item{
         case .speech:speechSheet=true
         case .cleanup:cleanupSheet=true
-        case .reviews:reviewSheet=true
+        case .reviews:reviewParagraph=nil;reviewSheet=true
         case .images:imageSheet=true
         case .directory:directory=true
         case .bookmark:bookmarkNote="";bookmarkSheet=true

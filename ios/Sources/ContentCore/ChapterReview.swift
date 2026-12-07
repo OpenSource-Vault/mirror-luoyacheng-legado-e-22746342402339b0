@@ -52,6 +52,34 @@ public struct ChapterReviewPlan:Sendable {
 public struct ReviewParagraphSummary:Equatable,Sendable{
     public let index:Int
     public let count:Int
+    public let text:String?
+    public init(index:Int,count:Int,text:String?=nil){self.index=index;self.count=count;self.text=text}
+}
+/// Match only an exact, unique whole paragraph supplied by the source.
+public enum ReviewParagraphMatcher{
+    public struct Match:Equatable,Sendable{
+        public let summary:ReviewParagraphSummary
+        public let range:NSRange
+    }
+    public static func matches(_ summaries:[ReviewParagraphSummary],in text:String)->[Match]{
+        guard text.utf8.count<=512*1024 else{return []}
+        var paragraphs:[String:[NSRange]]=[:],offset=0
+        for line in text.components(separatedBy:"\n"){
+            let trimmed=line.trimmingCharacters(in:.whitespacesAndNewlines)
+            let ns=line as NSString
+            if !trimmed.isEmpty{
+                let range=ns.range(of:trimmed,options:.literal)
+                if range.location != NSNotFound{paragraphs[trimmed,default:[]].append(NSRange(location:offset+range.location,length:range.length))}
+            }
+            offset+=ns.length+1
+        }
+        var result:[Match]=[],used=Set<NSRange>(),ambiguous=Set<NSRange>()
+        for summary in summaries where summary.count>0{
+            guard let value=summary.text?.trimmingCharacters(in:.whitespacesAndNewlines),let ranges=paragraphs[value],ranges.count==1,let range=ranges.first else{continue}
+            if used.insert(range).inserted{result.append(Match(summary:summary,range:range))}else{ambiguous.insert(range)}
+        }
+        return result.filter{!ambiguous.contains($0.range)}.sorted{$0.range.location<$1.range.location}
+    }
 }
 /// Static read-only summary subset. The source must declare all three rules.
 public struct ChapterReviewSummaryPlan:Sendable{
@@ -61,6 +89,7 @@ public struct ChapterReviewSummaryPlan:Sendable{
     private let list:String
     private let indexRule:String
     private let countRule:String
+    private let textRule:String?
     public init(source:SourceDocument,chapter:ChapterRecord,permission:SearchPermission)throws{
         guard source.kind == .book,source.enabled,source.bookType == .text,
               chapter.fields["isVolume"] != .bool(true),chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),
@@ -73,6 +102,7 @@ public struct ChapterReviewSummaryPlan:Sendable{
         try OnlineSelector.validate(list,list:true)
         try OnlineSelector.validate(index,list:false)
         try OnlineSelector.validate(count,list:false)
+        if let rule=fields["summaryParagraphTextRule"]?.string,!rule.isEmpty{try OnlineSelector.validate(rule,list:false);textRule=rule}else{textRule=nil}
         let allowed=CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard let encoded=chapter.requestURL.addingPercentEncoding(withAllowedCharacters:allowed) else{throw SearchFailure.unsupported}
         let raw=template.replacingOccurrences(of:"{{chapterUrl}}",with:encoded)
@@ -94,7 +124,9 @@ public struct ChapterReviewSummaryPlan:Sendable{
             guard indices.count==1,counts.count==1,let index=Int(indices[0].trimmingCharacters(in:.whitespacesAndNewlines)),
                   let count=Int(counts[0].trimmingCharacters(in:.whitespacesAndNewlines)),(0..<10000).contains(index),
                   (0...1000000).contains(count),seen.insert(index).inserted else{throw SearchFailure.invalidResponse}
-            result.append(ReviewParagraphSummary(index:index,count:count))
+            var paragraph:String?
+            if let textRule{let values=try engine.readStrings(textRule,in:node,baseURL:response.url);if values.count==1,values[0].utf8.count<=16384{paragraph=values[0]}}
+            result.append(ReviewParagraphSummary(index:index,count:count,text:paragraph))
         }
         return result.sorted{$0.index<$1.index}
     }

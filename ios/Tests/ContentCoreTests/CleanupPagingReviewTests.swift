@@ -140,6 +140,13 @@ final class CleanupPagingReviewTests:XCTestCase {
         let response=SourceResponse(data:Data(#"{"body":"正文","next":"https://other.test/next"}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
         XCTAssertThrowsError(try plan.nextPage(response))
     }
+    func testReviewParagraphMatchesOnlyUniqueWholeText(){
+        let items=[ReviewParagraphSummary(index:12,count:5,text:"独立段落"),ReviewParagraphSummary(index:1,count:2,text:"重复"),ReviewParagraphSummary(index:2,count:1,text:"独立"),ReviewParagraphSummary(index:3,count:4)]
+        let matches=ReviewParagraphMatcher.matches(items,in:"重复\n  独立段落\n重复")
+        XCTAssertEqual(matches.map{ $0.summary.index },[12])
+        XCTAssertEqual(matches.first?.range,NSRange(location:5,length:4))
+        XCTAssertTrue(ReviewParagraphMatcher.matches([items[0],ReviewParagraphSummary(index:99,count:3,text:"独立段落")],in:"独立段落").isEmpty)
+    }
     func testReviewSummaryStaticSubset()throws{
         let (original,_,chapters,permission)=try setup()
         var fields=original.fields

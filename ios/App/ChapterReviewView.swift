@@ -10,6 +10,7 @@ import TypographyCore
     let source:SourceDocument
     let chapter:ChapterRecord
     let transport:AnonymousSearchTransport
+    var initialParagraph:Int?=nil
     @State private var comments:[String]=[]
     @State private var summaries:[ReviewParagraphSummary]=[]
     @State private var summaryMode=false
@@ -44,8 +45,8 @@ import TypographyCore
             }.scrollContentBackground(themeBackground ? .hidden:.automatic)
             .background(themeBackground ? Color(cgColor:ReadingPreferences.decode(preferenceData).palette(dark:scheme == .dark).background):Color.clear)
             .navigationTitle("章节与段落评论").readerThemedNavigation()
-            .task{loadTab()}
-            .onChange(of:tab){_,_ in work?.cancel();work=nil;loadTab()}
+            .task{if let initialParagraph{tab=1;paragraph=true;index=initialParagraph;detailMode=true;summaryMode=false;load()}else{loadTab()}}
+            .onChange(of:tab){_,value in if value==1,paragraph,initialParagraph==index,work != nil{return};work?.cancel();work=nil;loadTab()}
         }.onDisappear{work?.cancel()}
     }
     private func loadTab(){paragraph=false;detailMode=false;summaryMode=tab==1;comments=[];details=[];summaries=[];load()}
@@ -60,8 +61,12 @@ import TypographyCore
                 let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
                 let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:lease)
                 if requestedDetail,let paragraphIndex{
-                    let values=try await ReviewDetailPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:paragraphIndex).load(using:transport)
-                    try Task.checkCancellation();guard generation==request else{return};details=values;message="已读取 \(values.count) 条详情";return
+                    if let plan=try? ReviewDetailPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:paragraphIndex){
+                        let values=try await plan.load(using:transport)
+                        try Task.checkCancellation();guard generation==request else{return};details=values;message=values.isEmpty ? "暂无评论":"";return
+                    }
+                    let values=try await ChapterReviewPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:paragraphIndex).load(using:transport)
+                    try Task.checkCancellation();guard generation==request else{return};comments=values;message=values.isEmpty ? "暂无评论":"";return
                 }
                 if requestedSummary{
                     let values=try await ChapterReviewSummaryPlan(source:source,chapter:chapter,permission:permission).load(using:transport)

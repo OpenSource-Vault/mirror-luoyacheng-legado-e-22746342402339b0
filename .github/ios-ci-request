@@ -1,2 +1,2 @@
-E
-Validate user-first reader UI, full-book downloads, automatic covers, real completed chapters, search source management and comment appearance. Run all tests and both builds; no overwrite of RC.10.
+F
+RC.11 build 35. Run full tests, simulator and device builds, verified unsigned IPA, publish distinct prerelease. Preserve RC.10 and older releases.

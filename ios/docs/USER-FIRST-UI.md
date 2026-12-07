@@ -14,3 +14,6 @@
 - 实际完成章节以章节身份持久化，不依据跳转索引推断；旧记录无完成证据不假设已读。
 - 阅读设置提供日夜评论气泡、卡片、背景预览，应用于实际评论列表。段评正文内联仍需来源的段落映射支持，不伪造评论。
 - 搜索直接管理书源。上述改变须通过同提交 CI 与设备验证；已有发行不覆盖。
+
+## RC.11 最后一轮
+参考 Lereader main（树 72a0556dfb0a7d01a887d530ef9b573f2f0d9b60）的 TOCSheet、BookSourceImageLoader、RemoteBookSourceSwitcher、ChapterMatcher、DiscoverSourceCatalog。独立实现目录定位、封面请求与规则能力选择；段评只接受来源提供的唯一完整段落匹配。普通分页有空余才绘制气泡，不挤压正文。未验证真机及私有书源，不宣称全量对等。
