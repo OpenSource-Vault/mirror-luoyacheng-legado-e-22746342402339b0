@@ -712,24 +712,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private var historyList:some View{
-        List{
-            let history=ShelfReadingHistory.entries(books)
-            if history.isEmpty{Text("暂无阅读记录").foregroundStyle(.secondary)}
-            ForEach(history){book in
-                NavigationLink{destination(book)}label:{
-                    VStack(alignment:.leading,spacing:5){
-                        Text(book.title).font(.headline)
-                        if let position=book.readingPosition{
-                            Text(position.chapterTitle).font(.subheadline)
-                            Text("第 \(position.chapterIndex+1) 章 · 字符位置 \(position.offset)").font(.caption)
-                        }
-                        Text(Date(timeIntervalSince1970:Double(book.shelfRecent)/1000),style:.date).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }.navigationTitle("阅读历史").readerThemedNavigation()
-    }
+    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}
     private var jobList:some View{
         List{
             ForEach(jobs,id:\.id){job in

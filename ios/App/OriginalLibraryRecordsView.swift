@@ -1,15 +1,34 @@
 import SwiftUI
 import SigmaCore
 import StorageCore
+import UniformTypeIdentifiers
 
 @MainActor struct OriginalLibraryRecordsView:View{
     let repository:SourceRepository
     let bookmarks:Bool
     @State private var books:[LibraryRecord]=[]
+    @State private var records:[ReaderHistoryEntry]=[]
+    @AppStorage("reader.history.enabled") private var recording=true
+    @State private var keyword=""
+    @State private var sort="time"
+    @State private var reverse=true
+    @State private var searchVisible=false
     @State private var failed=false
+    @State private var exporting=false
+    @State private var file=SourceJSONFile()
+    private var visible:[ReaderHistoryEntry]{
+        let filtered=records.filter{keyword.isEmpty || $0.title.localizedCaseInsensitiveContains(keyword) || $0.author.localizedCaseInsensitiveContains(keyword) || $0.chapter.localizedCaseInsensitiveContains(keyword)}
+        return filtered.sorted{a,b in
+            if sort=="name"{let r=a.title.localizedStandardCompare(b.title);if r != .orderedSame{return reverse ? r == .orderedDescending:r == .orderedAscending}}
+            if sort=="duration",a.seconds != b.seconds{return reverse ? a.seconds>b.seconds:a.seconds<b.seconds}
+            if a.lastRead != b.lastRead{return reverse ? a.lastRead>b.lastRead:a.lastRead<b.lastRead}
+            return a.id<b.id
+        }
+    }
     var body:some View{
         List{
             if bookmarks{
+                if books.allSatisfy({$0.readingBookmarks.isEmpty}){ContentUnavailableView("暂无书签",systemImage:"bookmark")}
                 ForEach(books){book in
                     if !book.readingBookmarks.isEmpty{
                         Section(book.title){
@@ -18,26 +37,51 @@ import StorageCore
                                     Text(mark.position.chapterTitle)
                                     if !mark.note.isEmpty{Text(mark.note).font(.subheadline)}
                                     Text(mark.created.formatted()).font(.caption).foregroundStyle(.secondary)
-                                }.swipeActions{
-                                    Button("删除",role:.destructive){remove(mark,from:book)}
-                                }
+                                }.swipeActions{Button("删除",role:.destructive){remove(mark,from:book)}}
                             }
                         }
                     }
                 }
             }else{
-                ForEach(books.filter{$0.readingPosition != nil}){book in
-                    VStack(alignment:.leading){Text(book.title);Text(book.readingPosition?.chapterTitle ?? "").font(.caption).foregroundStyle(.secondary)}
+                if visible.isEmpty{ContentUnavailableView("暂无阅读记录",systemImage:"clock")}
+                ForEach(visible){entry in
+                    VStack(alignment:.leading,spacing:5){
+                        Text(entry.title.isEmpty ? "未命名":entry.title).font(.headline)
+                        if !entry.author.isEmpty{Text(entry.author).font(.subheadline).foregroundStyle(.secondary)}
+                        if !entry.chapter.isEmpty{Text(entry.chapter).font(.subheadline)}
+                        HStack{Label(entry.seconds>=60 ? "\(entry.seconds/60)分\(entry.seconds%60)秒":"\(entry.seconds)秒",systemImage:"timer");Spacer();Text(entry.lastRead.formatted(date:.abbreviated,time:.shortened))}.font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                Text("目前仅显示已保存的阅读进度，原版阅读时长统计尚未实现。").font(.footnote).foregroundStyle(.secondary)
             }
-            if failed{Text("读取失败")}
+            if failed{Text("操作失败").foregroundStyle(.red)}
         }.listStyle(.insetGrouped).navigationTitle(bookmarks ? "书签":"阅读记录").readerThemedNavigation()
-        .task{do{books=try await repository.libraryBooks()}catch{failed=true}}
+        .searchable(text:$keyword,isPresented:$searchVisible,prompt:"搜索阅读记录")
+        .toolbar{
+            if bookmarks{
+                ToolbarItem(placement:.topBarTrailing){Button("导出",systemImage:"square.and.arrow.up"){exportBookmarks()}.disabled(books.allSatisfy{$0.readingBookmarks.isEmpty})}
+            }else{
+                ToolbarItem(placement:.topBarTrailing){Button{searchVisible=true}label:{Image(systemName:"magnifyingglass")}.accessibilityLabel("搜索")}
+                ToolbarItem(placement:.topBarTrailing){Menu{
+                    Picker("排序",selection:$sort){Label("名称",systemImage:"textformat.abc").tag("name");Label("阅读时长",systemImage:"timer").tag("duration");Label("阅读时间",systemImage:"clock").tag("time")}
+                    Toggle("倒序",isOn:$reverse)
+                }label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("排序")}
+                ToolbarItem(placement:.topBarTrailing){Button{recording.toggle()}label:{Image(systemName:recording ? "record.circle.fill":"record.circle")}.accessibilityLabel(recording ? "关闭阅读记录":"开启阅读记录")}
+            }
+        }
+        .task{await reload()}
+        .refreshable{await reload()}
+        .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"阅读-书签"){result in if case .failure=result{failed=true}}
+    }
+    private struct BookmarkExport:Codable{let bookURL:String;let bookName:String;let author:String;let bookmarks:[ReadingBookmark]}
+    private func exportBookmarks(){
+        do{file=SourceJSONFile(data:try JSONEncoder().encode(books.filter{!$0.readingBookmarks.isEmpty}.map{BookmarkExport(bookURL:$0.id,bookName:$0.title,author:$0.author,bookmarks:$0.readingBookmarks)}));exporting=true}catch{failed=true}
+    }
+    private func reload()async{
+        do{if bookmarks{books=try await repository.libraryBooks()}else{records=try await repository.readingHistory()};failed=false}catch{failed=true}
     }
     private func remove(_ mark:ReadingBookmark,from book:LibraryRecord){
         Task{@MainActor in
-            do{_=try await repository.updateReading(expected:book,position:nil,bookmark:.remove(mark.id));books=try await repository.libraryBooks()}catch{failed=true}
+            do{_=try await repository.updateReading(expected:book,position:nil,bookmark:.remove(mark.id));await reload()}catch{failed=true}
         }
     }
 }

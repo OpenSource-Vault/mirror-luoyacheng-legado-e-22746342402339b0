@@ -187,3 +187,16 @@ public enum AnnotationMigration{
         return annotation.valid ? annotation:nil
     }
 }
+
+/// Local reading history is independent of shelf ownership and contains only display metadata.
+public struct ReaderHistoryEntry:Codable,Equatable,Sendable,Identifiable{
+    public let id:String
+    public let title:String
+    public let author:String
+    public let chapter:String
+    public let lastRead:Date
+    public let seconds:Int
+    public init(id:String,title:String,author:String,chapter:String,lastRead:Date,seconds:Int){
+        self.id=id;self.title=title;self.author=author;self.chapter=chapter;self.lastRead=lastRead;self.seconds=seconds
+    }
+}

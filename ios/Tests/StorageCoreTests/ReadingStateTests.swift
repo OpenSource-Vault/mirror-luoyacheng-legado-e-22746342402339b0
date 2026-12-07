@@ -4,6 +4,24 @@ import SigmaCore
 import StorageCore
 
 final class ReadingStateTests:XCTestCase{
+    func testReadingHistorySurvivesShelfDeletion()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("书")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("one"),"index":.integer(0)])
+        try store.addBookWithChapters(book,chapters:[chapter])
+        _=try store.updateReading(expected:book,position:ReadingPosition(chapterURL:"one",chapterIndex:0,chapterTitle:"一",offset:1),bookmark:nil)
+        XCTAssertEqual(try store.readingHistory().first?.seconds,0)
+        try store.recordReadingHistory(bookID:"book",chapter:"一",seconds:5)
+        try store.recordReadingHistory(bookID:"book",chapter:"一",seconds:10)
+        try store.deleteShelf(ids:["book"])
+        XCTAssertNil(try store.book(id:"book"))
+        let history=try SQLiteSourceStore(file:folder.appendingPathComponent("db.sqlite")).readingHistory()
+        XCTAssertEqual(history.first?.title,"书")
+        XCTAssertEqual(history.first?.seconds,15)
+        XCTAssertThrowsError(try store.recordReadingHistory(bookID:"book",chapter:"一",seconds:61))
+    }
     func testSaveResumeAndBookmarkConflict()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

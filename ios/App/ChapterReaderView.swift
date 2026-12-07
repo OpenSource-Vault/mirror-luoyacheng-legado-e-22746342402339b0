@@ -74,6 +74,8 @@ import LocalBookCore
     @State private var annotationSheet=false
     @State private var archiveSheet=false
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("reader.history.enabled") private var historyEnabled=true
+    private var shouldTrackHistory:Bool{historyEnabled && scenePhase == .active && content != nil && !readerMenuVisible && !interfaceSheet}
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
     @State private var editingNote=""
@@ -424,6 +426,17 @@ import LocalBookCore
             applyCleanup()
         }
         .onChange(of:scheme){_,_ in rebuild()}
+        .task(id:shouldTrackHistory){
+            guard shouldTrackHistory else{return}
+            do{
+                try await repository.recordReadingHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:0)
+                while !Task.isCancelled{
+                    try await Task.sleep(for:.seconds(5));try Task.checkCancellation()
+                    guard shouldTrackHistory else{return}
+                    try await repository.recordReadingHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:5)
+                }
+            }catch is CancellationError{}catch{ /* Reading remains usable when recording fails. */ }
+        }
         .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
         .onDisappear{
             layoutUpdate?.cancel()

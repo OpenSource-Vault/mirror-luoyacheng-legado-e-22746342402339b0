@@ -221,6 +221,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS rss_saved_favorites (source_id TEXT PRIMARY KEY NOT NULL,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS reader_history (id TEXT PRIMARY KEY NOT NULL,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_jobs (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_chapters (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
@@ -826,6 +827,7 @@ extension SQLiteSourceStore {
     public func deleteShelf(ids:Set<String>)throws{
         guard !ids.isEmpty else{return}
         try withDatabase{db in try transaction(db){
+            try seedReadingHistory(db)
             for id in ids{
                 try statement(db,"DELETE FROM library_books WHERE id=?"){stmt in
                     try bindText(db,stmt,1,id)
@@ -982,6 +984,45 @@ extension SQLiteSourceStore {
             }
         }}
     }
+    private func seedReadingHistory(_ db:OpaquePointer)throws{
+        let seeded=try statement(db,"SELECT 1 FROM metadata WHERE key='reader_history_v1'"){sqlite3_step($0)==SQLITE_ROW}
+        guard !seeded else{return}
+        let books=try statement(db,"SELECT payload FROM library_books"){try readRecords(db,$0,as:LibraryRecord.self)}
+        for book in books{
+            guard let position=book.readingPosition else{continue}
+            let milliseconds=book.fields["durChapterTime"]?.int ?? 0
+            guard milliseconds>0 else{continue}
+            let entry=ReaderHistoryEntry(id:book.id,title:book.title,author:book.author,chapter:position.chapterTitle,lastRead:Date(timeIntervalSince1970:Double(milliseconds)/1000),seconds:0)
+            try putReadingHistory(db,entry)
+        }
+        try execute(db,"INSERT INTO metadata(key,value) VALUES('reader_history_v1','done')")
+    }
+    private func putReadingHistory(_ db:OpaquePointer,_ entry:ReaderHistoryEntry)throws{
+        try statement(db,"INSERT OR REPLACE INTO reader_history(id,payload) VALUES(?,?)"){stmt in
+            try bindText(db,stmt,1,entry.id);try bindRecord(db,stmt,2,entry)
+            guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+        }
+    }
+    public func readingHistory()throws->[ReaderHistoryEntry]{
+        try withDatabase{db in try transaction(db){
+            try seedReadingHistory(db)
+            return try statement(db,"SELECT payload FROM reader_history"){try readRecords(db,$0,as:ReaderHistoryEntry.self)}
+        }}
+    }
+    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{
+        guard (0...60).contains(seconds),chapter.utf8.count<=8192 else{throw ReadingStateError.invalid}
+        try withDatabase{db in try transaction(db){
+            try seedReadingHistory(db)
+            guard let book=try statement(db,"SELECT payload FROM library_books WHERE id=?",{stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }) else{return}
+            let old=try statement(db,"SELECT payload FROM reader_history WHERE id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:ReaderHistoryEntry.self).first
+            }
+            let duration=min(1_000_000_000,max(0,old?.seconds ?? 0)+seconds)
+            try putReadingHistory(db,ReaderHistoryEntry(id:bookID,title:book.title,author:book.author,chapter:chapter,lastRead:now,seconds:duration))
+        }}
+    }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
             try statement(db, "SELECT payload FROM library_books ORDER BY id") { stmt in
@@ -1117,12 +1158,13 @@ extension SQLiteSourceStore {
         }
     }
     public func removeBook(id: String) throws {
-        try withDatabase { db in
+        try withDatabase { db in try transaction(db){
+            try seedReadingHistory(db)
             try statement(db, "DELETE FROM library_books WHERE id=?") { stmt in
                 try bindText(db, stmt, 1, id)
                 guard sqlite3_step(stmt) == SQLITE_DONE else { throw failure(db) }
             }
-        }
+        }}
     }
     private func validKey(_ value: String) -> Bool {
         !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !value.contains("\0")
@@ -1158,6 +1200,8 @@ public actor SourceRepository {
     public init(store: SQLiteSourceStore) { self.store = store;self.scriptStorage=store }
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
+    public func readingHistory()throws->[ReaderHistoryEntry]{try store.readingHistory()}
+    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int)throws{try store.recordReadingHistory(bookID:bookID,chapter:chapter,seconds:seconds)}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func markShelfRefreshFailure(expected:LibraryRecord,source:SourceDocument)throws{try store.markShelfRefreshFailure(expected:expected,source:source)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
