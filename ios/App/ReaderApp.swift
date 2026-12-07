@@ -99,6 +99,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 }
             }
             .onChange(of:shelfIntent){_,value in if !value.isEmpty{section = .shelf;shelfIntent=""}}
+            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("ReaderSourcesChanged"))){_ in Task{@MainActor in if let updated=try? await repository.load(){sources=updated}}}
             .onChange(of:scenePhase){_,value in
                 if value == .active{if !shelfIntent.isEmpty{section = .shelf;shelfIntent=""};Task{@MainActor in if let current=try? await repository.load(){sources=current}}}
                 if value == .background{RuleTaskRunner.shared.schedule()}

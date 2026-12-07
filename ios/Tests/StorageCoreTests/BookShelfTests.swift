@@ -24,6 +24,13 @@ final class BookShelfTests:XCTestCase {
         XCTAssertThrowsError(try store.setShelfCover(bookID:book.id,url:"http://example.test/cover.jpg"))
         try store.setShelfCover(bookID:book.id,url:nil)
         XCTAssertNil(try store.book(id:book.id)?.fields["readerCoverOverride"])
+        let baseline=try XCTUnwrap(store.book(id:book.id))
+        let completed=ReadingPosition(chapterURL:chapters[2].url,chapterIndex:2,chapterTitle:"第三章",offset:0)
+        let updated=try store.updateReading(expected:baseline,position:nil,bookmark:nil,completedChapter:completed)
+        XCTAssertEqual(updated.completedChapterURLs,Set([chapters[2].url]))
+        XCTAssertFalse(updated.completedChapterURLs.contains(chapters[1].url))
+        let missing=ReadingPosition(chapterURL:"missing",chapterIndex:99,chapterTitle:"不存在",offset:0)
+        XCTAssertThrowsError(try store.updateReading(expected:updated,position:nil,bookmark:nil,completedChapter:missing))
     }
 
     func testOriginalSixShelfSortsAndStableTies(){

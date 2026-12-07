@@ -588,7 +588,7 @@ extension SQLiteSourceStore {
             return updated
         }}
     }
-    public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord{
+    public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?,completedChapter:ReadingPosition?=nil)throws->LibraryRecord{
         try withDatabase{db in
             try transaction(db){
                 let current=try statement(db,"SELECT payload FROM library_books WHERE id=?"){stmt in
@@ -606,9 +606,10 @@ extension SQLiteSourceStore {
                     guard exists else{throw ReadingStateError.conflict}
                 }
                 if let position{try verify(position)}
+                if let completedChapter{try verify(completedChapter)}
                 if case .add(let value)?=bookmark{try verify(value.position)}
                 if case .addAnnotation(let value)?=bookmark{try verify(value.position)}
-                let updated=try expected.updatingReading(position:position,bookmark:bookmark)
+                let updated=try expected.updatingReading(position:position,bookmark:bookmark,completedChapter:completedChapter)
                 try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
                     try bindRecord(db,stmt,1,updated);try bindText(db,stmt,2,expected.id)
                     guard sqlite3_step(stmt)==SQLITE_DONE,sqlite3_changes(db)==1 else{throw failure(db)}
@@ -1268,7 +1269,7 @@ public actor SourceRepository {
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
     public func editChapter(expected:LibraryRecord,url:String,edit:OriginalChapterEdit?)throws->LibraryRecord{try store.editChapter(expected:expected,url:url,edit:edit)}
     public func setReaderPageAnimation(expected:LibraryRecord,value:String?)throws->LibraryRecord{try store.setReaderPageAnimation(expected:expected,value:value)}
-    public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark)}
+    public func updateReading(expected:LibraryRecord,position:ReadingPosition?,bookmark:BookmarkChange?,completedChapter:ReadingPosition?=nil)throws->LibraryRecord {try store.updateReading(expected:expected,position:position,bookmark:bookmark,completedChapter:completedChapter)}
     public func switchBook(expected:LibraryRecord,replacement:LibraryRecord,chapters:[ChapterRecord],expectedSource:SourceDocument?=nil)throws {try store.switchBook(expected:expected,replacement:replacement,chapters:chapters,expectedSource:expectedSource)}
     public func libraryChapters(bookID:String)throws->[ChapterRecord] {try store.chapters(bookID:bookID)}
     public func refreshBook(expected:LibraryRecord,refreshed:LibraryRecord,chapters:[ChapterRecord],preserveOfflineJob:Bool=false)throws{

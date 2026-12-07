@@ -94,6 +94,7 @@ import LocalBookCore
     @AppStorage("reader.cleanup.v1") private var cleanupData=Data()
     @State private var cleanup=CleanupPreferences()
     @State private var cleanupSheet=false
+    @AppStorage("reader.comments.hidden") private var commentsHidden=false
     @State private var reviewSheet=false
     @State private var imageSheet=false
     @State private var speechSheet=false
@@ -111,7 +112,7 @@ import LocalBookCore
     @State private var rendered:NSAttributedString?
     @Environment(\.colorScheme) private var scheme
     private var palette:(background:CGColor,foreground:CGColor){preferences.palette(dark:scheme == .dark)}
-    private var layout:OriginalReaderLayout{var value=preferences.layout;if let bookAnimation{value.animation=bookAnimation};return value}
+    private var layout:OriginalReaderLayout{preferences.layout}
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         let toolbarLayer = AnyView(readerToolbar(readerCanvas))
@@ -241,8 +242,8 @@ import LocalBookCore
                             Button("编辑正文",systemImage:"square.and.pencil"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
                             Toggle("替换净化",isOn:$replaceEnabled)
                             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
-                            if source != nil{Button("章节评论"){reviewSheet=true}}
-                            ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage].contains($0)},id:\.self){item in
+                            if !commentsHidden,source?.fields["ruleReview"] != nil{Button("章节评论"){reviewSheet=true}}
+                            ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage,.reviews].contains($0)},id:\.self){item in
                                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
                             }
                         }label:{Image(systemName:"ellipsis.circle")}
@@ -316,9 +317,10 @@ import LocalBookCore
                         else if grantedNetwork,source != nil,next.fields["isVip"] != .bool(true),next.fields["isPay"] != .bool(true),next.fields["isVolume"] != .bool(true){saved=true}
                         else{saved=try await repository.offlineChapter(bookID:book.id,url:next.url) != nil}
                         guard saved,autoReading,!Task.isCancelled,work==nil else{autoReading=false;return}
+                        recordCompletedChapter()
                         jump(to:ReadingPosition(chapterURL:next.url,chapterIndex:next.index,chapterTitle:next.title,offset:0),keepAuto:true)
                     }catch{autoReading=false;return}
-                }else{autoReading=false;return}
+                }else{recordCompletedChapter();autoReading=false;return}
             }
         }
 
@@ -348,7 +350,7 @@ import LocalBookCore
                         Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
                     }
             }}}else{
-                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:item.index < (currentBook?.chapterIndex ?? position))}.disabled(work != nil)}}
+                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:(currentBook ?? book).completedChapterURLs.contains(item.url))}.disabled(work != nil)}}
             }
             }.listStyle(.plain).tint(.primary).searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
             .navigationTitle(directoryTab==1 ? "书签":"目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.disabled(directoryTab==1).accessibilityLabel("反转目录顺序")};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
@@ -611,7 +613,9 @@ import LocalBookCore
         }
     }
     private func changeChapter(_ delta:Int,lastPage:Bool=false){
-        guard chapters.indices.contains(position+delta),work==nil else{return}
+        guard work==nil else{return}
+        if delta>0{recordCompletedChapter()}
+        guard chapters.indices.contains(position+delta) else{return}
         let target=chapters[position+delta]
         jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0),lastPage:lastPage)
     }
@@ -746,7 +750,7 @@ import LocalBookCore
         switch item{
         case .speech,.autoPage:return content != nil
         case .cleanup,.directory:return true
-        case .reviews:return chapter != nil && source != nil && !book.isLocalBook
+        case .reviews:return !commentsHidden && chapter != nil && source?.fields["ruleReview"] != nil && !book.isLocalBook
         case .images:return !(chapter?.localImageAssets.isEmpty ?? true)
         case .bookmark:return currentPosition != nil && currentBook != nil
         case .search:return book.isTextBook
@@ -804,14 +808,18 @@ import LocalBookCore
             }catch{saveError="本书翻页动画保存失败";return nil}
         }
     }
-    private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?){
+    private func recordCompletedChapter(){
+        guard !pages.isEmpty,page==pages.count-1,chapter?.fields["isVolume"] != .bool(true),let pos=currentPosition,!(currentBook ?? book).completedChapterURLs.contains(pos.chapterURL) else{return}
+        enqueue(position:nil,bookmark:nil,completedChapter:pos)
+    }
+    private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?,completedChapter:ReadingPosition?=nil){
         guard let baseline=currentBook else{return}
         let previous=saveTask
         saveTask=Task{@MainActor in
             let expected:LibraryRecord
             if let previous{guard let value=await previous.value else{return nil};expected=value}else{expected=baseline}
             do{
-                let updated=try await repository.updateReading(expected:expected,position:position,bookmark:bookmark)
+                let updated=try await repository.updateReading(expected:expected,position:position,bookmark:bookmark,completedChapter:completedChapter)
                 currentBook=updated;saveError=""
                 if let bookmark{
                     switch bookmark{

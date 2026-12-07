@@ -46,7 +46,7 @@ struct ReaderLiveLayoutPanel:View{
     @State private var library=false
     @State private var images=false
     @AppStorage("reader.ccssne.shareLayout") private var shareLayout=true
-    private let names=["阅读排版","字体与排版","页面边距","页眉页脚","阅读背景","阅读与翻页"]
+    private let names=["阅读排版","字体与排版","页面边距","页眉页脚","阅读背景","阅读与翻页","段评与气泡"]
     private func bind<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{
         Binding(get:{preferences.layout[keyPath:key]},set:{var v=preferences.layout;v[keyPath:key]=$0;preferences.layout=v})
     }
@@ -95,7 +95,7 @@ struct ReaderLiveLayoutPanel:View{
         switch section{
         case 0:
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12){
-                link(1,"textformat.size");link(5,"book.pages");link(2,"rectangle.inset.filled");link(4,"paintpalette");link(3,"text.alignleft")
+                link(1,"textformat.size");link(5,"book.pages");link(2,"rectangle.inset.filled");link(4,"paintpalette");link(3,"text.alignleft");link(6,"bubble.left.and.bubble.right")
             }
         case 1:
             Picker("字体",selection:$preferences.font){Text("常规黑体").tag(ReaderFont.sans);Text("宋体").tag(ReaderFont.serif);Text("粗体").tag(ReaderFont.bold)}.pickerStyle(.segmented)
@@ -133,6 +133,8 @@ struct ReaderLiveLayoutPanel:View{
             }
             if preferences.backgroundAsset != nil{ReaderNumberRow(title:"背景透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05);Button("移除背景图片"){preferences.backgroundAsset=nil}}
             Button("应用纯白缩进模板"){preferences = .whiteIndented}
+        case 6:
+            ReaderCommentStyleControls()
         default:
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:10){
                 ForEach(OriginalPageAnimation.allCases,id:\.self){mode in

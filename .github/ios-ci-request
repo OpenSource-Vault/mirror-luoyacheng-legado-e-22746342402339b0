@@ -1,2 +1,2 @@
 E
-User-first UI simplification and reading usability regression build. Full Swift tests, simulator and ARM64; do not overwrite existing RC.10 release.
+Validate user-first reader UI, full-book downloads, automatic covers, real completed chapters, search source management and comment appearance. Run all tests and both builds; no overwrite of RC.10.

@@ -968,9 +968,9 @@ import UniformTypeIdentifiers
     }
     @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
         if chapter.isLocalVolumeHeading,book.isTextBook{
-            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
+            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
         }else if chapter.fields["isVolume"] == .bool(true){
-            OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex).foregroundStyle(.secondary)
+            OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url)).foregroundStyle(.secondary)
         }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isAudio{
@@ -982,11 +982,11 @@ import UniformTypeIdentifiers
                 NavigationLink(chapter.title){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isLocalBook{
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
         }else if let source=activeSource,source.bookType == .text{
-            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:chapter.index < current.chapterIndex)}
+            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
         }else if offline.contains(chapter.url){
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true,read:chapter.index < current.chapterIndex)}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true,read:current.completedChapterURLs.contains(chapter.url))}
         }else{Text(chapter.title).foregroundStyle(.secondary)}
     }
     private func videoDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{

@@ -9,6 +9,9 @@ import SigmaCore
 
 @MainActor struct BookSearchView:View {
     let records:[SourceDocument]
+    @State private var managedRecords:[SourceDocument]?
+    @State private var showSourceManager=false
+    private var effectiveRecords:[SourceDocument]{managedRecords ?? records}
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     var switchFrom:LibraryRecord?=nil
@@ -33,7 +36,7 @@ import SigmaCore
     @State private var allowPOST=true
     @State private var allowScript=true
     @State private var allowLogin=false
-    @State private var allowScriptNetwork=false
+    @State private var allowScriptNetwork=true
     @State private var persistVariables=false
     @State private var exact=false
     @State private var work:Task<Void,Never>?
@@ -51,14 +54,14 @@ import SigmaCore
     private var groups:[SearchGroup] {
         let candidates=hits.filter{hit in
             guard let old=switchFrom else{return true}
-            return hit.bookURL.absoluteString != old.id && records.first(where:{$0.id==hit.sourceID})?.url != old.origin && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
+            return hit.bookURL.absoluteString != old.id && effectiveRecords.first(where:{$0.id==hit.sourceID})?.url != old.origin && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
         }
         let filtered=exact ? candidates.filter{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame || $0.author.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame} : candidates
-        return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:records.map{($0.id,$0.priority)}))
+        return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:effectiveRecords.map{($0.id,$0.priority)}))
     }
-    private var activeMediaType:BookSourceType{initialSourceID.flatMap{id in records.first(where:{$0.id==id})?.bookType} ?? mediaType}
+    private var activeMediaType:BookSourceType{initialSourceID.flatMap{id in effectiveRecords.first(where:{$0.id==id})?.bookType} ?? mediaType}
     private var eligible:[SourceDocument] {
-        records.filter{ source in source.kind == .book && source.enabled && source.bookType == activeMediaType && URL(string:source.url).flatMap{HTTPSOrigin($0)} != nil && (switchFrom == nil || source.url != switchFrom?.origin) }
+        effectiveRecords.filter{ source in source.kind == .book && source.enabled && source.bookType == activeMediaType && URL(string:source.url).flatMap{HTTPSOrigin($0)} != nil && (switchFrom == nil || source.url != switchFrom?.origin) }
     }
     private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
     private var failedEligibleIDs:Set<String>{Set(outcomes.filter{$0.error != nil}.map(\.sourceID)).intersection(Set(eligible.map(\.id)))}
@@ -88,11 +91,11 @@ import SigmaCore
                 ForEach(groups){group in
                     NavigationLink {
                         if switchFrom==nil{
-                            ReaderSearchEditionDestination(group:group,records:records,permissions:searchPermissions,transport:transport,repository:repository)
-                        }else if group.editions.count==1,let hit=group.editions.first,let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}){
+                            ReaderSearchEditionDestination(group:group,records:effectiveRecords,permissions:searchPermissions,transport:transport,repository:repository)
+                        }else if group.editions.count==1,let hit=group.editions.first,let source=effectiveRecords.first(where:{$0.id==hit.sourceID && $0.enabled}){
                             BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])
                         }else{List(group.editions){hit in
-                            if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}) {
+                            if let source=effectiveRecords.first(where:{$0.id==hit.sourceID && $0.enabled}) {
                                 NavigationLink{BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])}label:{
                                     VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption)}
                                 }
@@ -100,7 +103,7 @@ import SigmaCore
                         }.navigationTitle(group.primary.name).readerThemedNavigation()}
                     }label:{
                         HStack(alignment:.top,spacing:12){
-                            ReaderResultBookCover(title:group.primary.name,image:covers.image(for:group.primary,source:records.first{$0.id==group.primary.sourceID})).frame(width:66,height:90)
+                            ReaderResultBookCover(title:group.primary.name,image:covers.image(for:group.primary,source:effectiveRecords.first{$0.id==group.primary.sourceID})).frame(width:66,height:90)
                             VStack(alignment:.leading,spacing:5){
                                 Text(group.primary.name).font(.system(size:16*chrome.fontScale,weight:.medium)).foregroundStyle(.primary)
                                 Text(group.primary.author).font(.caption)
@@ -136,7 +139,7 @@ import SigmaCore
         .sheet(item:$editionGroup){group in
             NavigationStack{
                 List(group.editions){hit in
-                    if let source=records.first(where:{$0.id==hit.sourceID && $0.enabled}){
+                    if let source=effectiveRecords.first(where:{$0.id==hit.sourceID && $0.enabled}){
                         NavigationLink{
                             BookDetailView(hit:hit,source:source,transport:transport,repository:repository,switchFrom:switchFrom,onSwitched:onSwitched,initialPermission:searchPermissions[source.id])
                         }label:{VStack(alignment:.leading){Text(hit.sourceName);Text(hit.lastChapter).font(.caption).foregroundStyle(.secondary)}}
@@ -156,6 +159,15 @@ import SigmaCore
             if let old=switchFrom{query=old.title;if canStart{start()}}
         }
         .sheet(isPresented:$scopeSheet){scopePicker}
+        .sheet(isPresented:$showSourceManager,onDismiss:{
+            Task{@MainActor in
+                if let values=try? await repository.load(){managedRecords=values;selected.formIntersection(Set(eligible.map(\.id)));if selected.isEmpty{selected=Set(eligible.map(\.id))};NotificationCenter.default.post(name:Notification.Name("ReaderSourcesChanged"),object:nil)}
+            }
+        }){
+            NavigationStack{
+                SourceManagerView(kind:.book,records:Binding(get:{effectiveRecords},set:{managedRecords=$0}),repository:repository,loginRegistry:LoginRegistry(vault:KeychainCookieVault(),authorizationStore:transport.authorizationStore),transport:transport)
+            }
+        }
         .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
             let ids=Set(current.map(\.id));selected.formIntersection(ids)
@@ -171,6 +183,8 @@ import SigmaCore
     }
     @ViewBuilder private var searchMenuItems:some View{
         Toggle("精准搜索",isOn:$exact)
+        Button("书源管理",systemImage:"books.vertical"){showSourceManager=true}.disabled(work != nil)
+        if chosen.count==1,let selected=chosen.first{Text(selected.name)}
         Button("多分组/书源（\(chosen.count)）",systemImage:"rectangle.3.group"){openScope()}.disabled(work != nil)
         Button{selected=Set(eligible.map(\.id))}label:{if !eligible.isEmpty && chosen.count==eligible.count{Label("全部书源",systemImage:"checkmark")}else{Text("全部书源")}}.disabled(work != nil)
         ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
@@ -260,7 +274,7 @@ import SigmaCore
     }
     private func loadAvailableCovers(){
         guard pageActive,!stopCoverLoading,!executedQuery.isEmpty else{return}
-        covers.load(primaryHits,sources:records,repository:repository,transport:transport,permissions:searchPermissions)
+        covers.load(primaryHits,sources:effectiveRecords,repository:repository,transport:transport,permissions:searchPermissions)
     }
     private var canStart:Bool { work==nil && !chosen.isEmpty && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && query.utf8.count<=512 }
     private func start(){
