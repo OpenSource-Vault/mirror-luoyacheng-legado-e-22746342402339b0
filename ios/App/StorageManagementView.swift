@@ -10,6 +10,7 @@ import DiagnosticsCore
     @State private var usage:StorageUsage?
     @State private var textBytes:Int64=0
     @State private var imageBytes:Int64=0
+    @State private var coverBytes:Int64=0
     @State private var message=""
     @State private var busy=false
     @State private var confirm=false
@@ -18,7 +19,8 @@ import DiagnosticsCore
             Section("临时缓存"){
                 LabeledContent("正文缓存",value:format(textBytes))
                 LabeledContent("漫画缓存",value:format(imageBytes))
-                Button("清除两类临时缓存",role:.destructive){confirm=true}.disabled(busy)
+                LabeledContent("封面缓存",value:format(coverBytes))
+                Button("清除临时缓存",role:.destructive){confirm=true}.disabled(busy)
             }
             if let usage{
                 Section("永久数据"){
@@ -38,7 +40,7 @@ import DiagnosticsCore
             Text(message).font(.caption)
         }.navigationTitle("存储空间").readerThemedNavigation()
         .task{await refresh()}
-        .confirmationDialog("清除正文与漫画临时缓存？",isPresented:$confirm,titleVisibility:.visible){
+        .confirmationDialog("清除正文、漫画与封面临时缓存？",isPresented:$confirm,titleVisibility:.visible){
             Button("清除",role:.destructive){Task{await clear()}}
         }message:{Text("保留本地书籍、离线下载、订阅、书签及阅读进度。正在进行的读取可能重新生成缓存。")}
     }
@@ -49,15 +51,15 @@ import DiagnosticsCore
             usage=try await repository.storageUsage()
             let sizes=try await Task.detached{
                 let base=URL.cachesDirectory.appendingPathComponent("Reader")
-                return (try CacheInspection.usage(folder:base.appendingPathComponent("ChapterCache-v1"),suffix:"json"),try CacheInspection.usage(folder:base.appendingPathComponent("ComicCache-v1"),suffix:"jpg"))
+                return (try CacheInspection.usage(folder:base.appendingPathComponent("ChapterCache-v1"),suffix:"json"),try CacheInspection.usage(folder:base.appendingPathComponent("ComicCache-v1"),suffix:"jpg"),try CacheInspection.usage(folder:base.appendingPathComponent("CoverCache-v2"),suffix:"jpg"))
             }.value
-            textBytes=sizes.0;imageBytes=sizes.1
+            textBytes=sizes.0;imageBytes=sizes.1;coverBytes=sizes.2
             await DiagnosticsJournal.shared.record(.storageScanOK)
         }catch{message="统计失败";await DiagnosticsJournal.shared.record(.storageScanFailed)}
     }
     private func clear()async{
         guard !busy else{return};busy=true
-        do{try await chapterCache.clear();try await ComicCache.shared.clear();message="缓存已清除";await DiagnosticsJournal.shared.record(.cacheClearOK)}
+        do{try await chapterCache.clear();try await ComicCache.shared.clear();try ReaderSourceImage.clear();message="缓存已清除";await DiagnosticsJournal.shared.record(.cacheClearOK)}
         catch{message="清理未全部完成，请重试";await DiagnosticsJournal.shared.record(.cacheClearFailed)}
         busy=false;await refresh()
     }

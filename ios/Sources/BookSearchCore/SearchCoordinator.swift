@@ -63,7 +63,7 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
     public func fetchAnonymousImage(_ url:URL,source:SourceDocument,authorization:SourceAuthorizationLease)async throws->SourceResponse{
         guard let base=URL(string:source.url),let origin=HTTPSOrigin(base),let imageOrigin=HTTPSOrigin(url) else{throw SearchFailure.permission}
         let permission=SearchPermission(sourceID:source.id,origin:origin,authorization:authorization)
-        return try await bounded(SourceRequest(url:url,redirectPolicy:.reject),source:source,permission:permission,limit:512*1024,imageOrigin:imageOrigin)
+        return try await bounded(SourceRequest(url:url,redirectPolicy:.reject),source:source,permission:permission,limit:2*1024*1024,imageOrigin:imageOrigin)
     }
     private func bounded(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission,limit:Int,imageOrigin:HTTPSOrigin?=nil)async throws->SourceResponse {
         // Offline parse plans may carry no lease; actual transport cannot.

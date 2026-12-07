@@ -49,7 +49,16 @@ public enum SourceCodec {
     static func documents(from root:JSONValue)throws->[SourceDocument]{
         let items: [JSONValue]
         switch root {
-        case .object: items = [root]
+        case .object(let object):
+            if object["bookSourceUrl"] != nil || object["sourceUrl"] != nil{items=[root]}
+            else{
+                // Collection wrappers are data only; do not interpret nested URLs as a manifest.
+                let arrays=["sources","bookSources","data","items"].compactMap{key -> [JSONValue]? in
+                    guard case .array(let values)?=object[key] else{return nil};return values
+                }
+                guard arrays.count==1,let values=arrays.first,!values.isEmpty else{throw SourceImportError.invalidRecord(0)}
+                items=values
+            }
         case .array(let values): items = values
         default: throw SourceImportError.expectedObjectOrArray
         }

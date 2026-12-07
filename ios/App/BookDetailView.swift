@@ -29,6 +29,7 @@ import UniformTypeIdentifiers
     @State private var detail:BookDetail?
     @State private var work:Task<Void,Never>?
     @State private var cover:UIImage?
+    @State private var coverStatus=""
     @State private var status=""
     @State private var initialLoad=false
     @State private var allowPOST=false
@@ -57,6 +58,7 @@ import UniformTypeIdentifiers
                         else{Text(detail?.book.title ?? hit.name).font(.subheadline).multilineTextAlignment(.center).padding(10)}
                     }.frame(width:110,height:160)
                     .onTapGesture{if cover==nil,rawCover != nil{approveCover=true}}
+                    if cover==nil,rawCover != nil{Button("加载封面",systemImage:"photo"){approveCover=true}.font(.caption);if !coverStatus.isEmpty{Text(coverStatus).font(.caption2).foregroundStyle(.secondary)}}
                     Text(detail?.book.title ?? hit.name).font(.title3).bold()
                     if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
@@ -197,8 +199,8 @@ import UniformTypeIdentifiers
     private func loadCover(explicit:Bool=false){
         coverWork?.cancel()
         guard let raw=rawCover else{return}
-        if let cached=ReaderSourceImage.cached(raw,source:source){cover=cached;return}
-        guard ReaderSourceImage.target(raw,source:source,allowCrossOrigin:explicit) != nil else{return}
+        if let cached=ReaderSourceImage.cached(raw,source:source){cover=cached;coverStatus="";return}
+        guard ReaderSourceImage.target(raw,source:source,allowCrossOrigin:explicit) != nil else{coverStatus="封面来自外部图床，点击授权加载";return}
         coverWork=Task{@MainActor in
             do{
                 guard try await repository.load().contains(source) else{return}
@@ -207,8 +209,8 @@ import UniformTypeIdentifiers
                 let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,authorization:explicit ? nil:lease,allowCrossOrigin:explicit)
                 try Task.checkCancellation()
                 guard try await repository.load().contains(source) else{return}
-                cover=image
-            }catch{}
+                cover=image;coverStatus=""
+            }catch is CancellationError{}catch{coverStatus=SearchDiagnostic.message(error)}
         }
     }
     private func performSwitch(_ detail:BookDetail,index:Int){

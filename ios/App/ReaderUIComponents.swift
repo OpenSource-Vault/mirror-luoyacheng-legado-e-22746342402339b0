@@ -6,6 +6,7 @@ import SigmaCore
 import NetworkCore
 import SourceCore
 import ImageIO
+import CryptoKit
 import PhotosUI
 import StorageCore
 
@@ -247,11 +248,57 @@ private struct ReaderSheetChrome:ViewModifier{
 @MainActor enum ReaderSourceImage {
     private struct Cached{let source:SourceDocument;let image:UIImage}
     private static var shared:[String:Cached]=[:]
+    private static var order:[String]=[]
+    private static let folder=URL.cachesDirectory.appendingPathComponent("Reader/CoverCache-v2",isDirectory:true)
+    private static func diskKey(_ url:URL,source:SourceDocument)->String?{
+        let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
+        guard let bytes=try? encoder.encode(source.fields) else{return nil}
+        let fingerprint=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+        return SHA256.hash(data:Data((source.id+"\u{1f}"+fingerprint+"\u{1f}"+url.absoluteString).utf8)).map{String(format:"%02x",$0)}.joined()
+    }
+    private static func remember(_ image:UIImage,key:String,source:SourceDocument){
+        order.removeAll{$0==key};order.append(key);shared[key]=Cached(source:source,image:image)
+        while order.count>64{shared.removeValue(forKey:order.removeFirst())}
+    }
+    private static func readDisk(_ key:String)->UIImage?{
+        let file=folder.appendingPathComponent(key+".jpg")
+        guard let props=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),props.isRegularFile==true,props.isSymbolicLink != true,(props.fileSize ?? Int.max)<=512*1024,let data=try? Data(contentsOf:file),let image=thumbnail(data) else{return nil}
+        try? FileManager.default.setAttributes([.modificationDate:Date()],ofItemAtPath:file.path)
+        return image
+    }
+    private static func thumbnail(_ data:Data)->UIImage?{
+        guard data.count<=2*1024*1024,
+              let image=CGImageSourceCreateWithData(data as CFData,nil),
+              let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
+              let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
+              w>0,h>0,w<=8192,h<=8192,Double(w)*Double(h)<=32_000_000,
+              let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{return nil}
+        return UIImage(cgImage:thumb)
+    }
+    private static func persist(_ image:UIImage,key:String)throws{
+        guard let data=image.jpegData(compressionQuality:0.78),data.count<=512*1024 else{return}
+        let fm=FileManager.default
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        try data.write(to:folder.appendingPathComponent(key+".jpg"),options:.atomic)
+        var items=try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]).compactMap{file -> (URL,Int,Date)? in
+            guard file.pathExtension=="jpg",let props=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]),props.isRegularFile==true,props.isSymbolicLink != true else{return nil}
+            return (file,props.fileSize ?? 0,props.contentModificationDate ?? .distantPast)
+        }.sorted{$0.2<$1.2}
+        var bytes=items.reduce(0){$0+$1.1}
+        while items.count>256 || bytes>24*1024*1024{let item=items.removeFirst();try fm.removeItem(at:item.0);bytes-=item.1}
+    }
+    static func clear()throws{
+        shared.removeAll();order.removeAll()
+        let fm=FileManager.default
+        if fm.fileExists(atPath:folder.path){try fm.removeItem(at:folder)}
+    }
     private static func key(_ url:URL,source:SourceDocument)->String{source.id+"\u{1f}"+url.absoluteString}
     static func cached(_ raw:String,source:SourceDocument)->UIImage?{
-        guard let (_,url)=target(raw,source:source,allowCrossOrigin:true),
-              let entry=shared[key(url,source:source)],entry.source==source else{return nil}
-        return entry.image
+        guard let (_,url)=target(raw,source:source,allowCrossOrigin:true) else{return nil}
+        let memoryKey=key(url,source:source)
+        if let entry=shared[memoryKey],entry.source==source{remember(entry.image,key:memoryKey,source:source);return entry.image}
+        guard let disk=diskKey(url,source:source),let image=readDisk(disk) else{return nil}
+        remember(image,key:memoryKey,source:source);return image
     }
     static func target(_ raw:String,source:SourceDocument,allowCrossOrigin:Bool=false)->(HTTPSOrigin,URL)?{
         guard source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
@@ -266,16 +313,14 @@ private struct ReaderSheetChrome:ViewModifier{
         else{lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail,approvedImageCDN:imageOrigin)}
         let response=try await transport.fetchAnonymousImage(url,source:source,authorization:lease)
         try Task.checkCancellation()
-        guard response.data.count<=512*1024,response.contentType?.lowercased().hasPrefix("image/")==true,
-              let image=CGImageSourceCreateWithData(response.data as CFData,nil),
-              let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
-              let w=props[kCGImagePropertyPixelWidth] as? Int,let h=props[kCGImagePropertyPixelHeight] as? Int,
-              w>0,h>0,w<=4096,h<=4096,
-              let thumb=CGImageSourceCreateThumbnailAtIndex(image,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:512] as CFDictionary) else{throw SearchFailure.invalidResponse}
-        guard lease.isActive(capability:.anonymousImage) else{throw SearchFailure.permission}
-        let result=UIImage(cgImage:thumb)
-        if shared.count>=64,shared[key(url,source:source)]==nil{shared.removeValue(forKey:shared.keys.sorted().first ?? "")}
-        shared[key(url,source:source)]=Cached(source:source,image:result)
+        // Some image CDNs send application/octet-stream or omit MIME; trust bounded
+        // raster decoding, never HTML or SVG. Do not relax authorization or redirects.
+        let mime=response.contentType?.lowercased() ?? ""
+        guard !mime.contains("html"),!mime.contains("svg"),let result=thumbnail(response.data) else{throw SearchFailure.invalidResponse}
+        try lease.withAuthorizedCommit(capability:.anonymousImage){
+            remember(result,key:key(url,source:source),source:source)
+            if let disk=diskKey(url,source:source){try? persist(result,key:disk)}
+        }
         return result
     }
 }

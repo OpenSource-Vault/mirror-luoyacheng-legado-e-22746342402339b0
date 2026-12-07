@@ -20,6 +20,14 @@ final class ContentTests:XCTestCase{
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(chapterURL),"title":.string("旧标题"),"index":.integer(0),"isPay":.bool(paid)])
         return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url)))),allowScript:allowScript,allowLogin:allowLogin))
     }
+    func testHighConfidenceBadChapterResponse()throws{
+        XCTAssertThrowsError(try ChapterResponseQuality.validate("上一章\n目录\n下一章"))
+        XCTAssertThrowsError(try ChapterResponseQuality.validate("403 Forbidden"))
+        XCTAssertThrowsError(try ChapterResponseQuality.validate("请先登录"))
+        XCTAssertNoThrow(try ChapterResponseQuality.validate("完。"))
+        XCTAssertNoThrow(try ChapterResponseQuality.validate("上一章\n他终于回家了。\n下一章"))
+        XCTAssertNoThrow(try ChapterResponseQuality.validate("The end."))
+    }
     func testStoredChapterRequestRuleRevalidatesPostAndIdentity()throws{
         let source=try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])

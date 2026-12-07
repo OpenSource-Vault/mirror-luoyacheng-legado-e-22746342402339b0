@@ -237,6 +237,7 @@ public struct ChapterLoader:Sendable {
     /// Diagnostic execution shares the full production loader without reading or persisting cache.
     public init(transport:any BookPageTransport){self.transport=transport;self.cache=nil}
     private func storeResult(_ result:ChapterContent,plan:ChapterContentPlan,request:SourceRequest)async throws{
+        try ChapterResponseQuality.validate(result.text)
         if let cache,!plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil{
             if let lease=plan.permission.authorization{
                 guard plan.permission.allows(request) else{throw SearchFailure.permission}
@@ -249,11 +250,12 @@ public struct ChapterLoader:Sendable {
     }
     public func cached(_ plan:ChapterContentPlan)async throws->ChapterContent?{
         guard !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil else{return nil}
-        return try await cache?.read(plan.cacheKey)
+        guard let value=try await cache?.read(plan.cacheKey),(try? ChapterResponseQuality.validate(value.text)) != nil else{return nil}
+        return value
     }
     public func load(_ plan:ChapterContentPlan,refresh:Bool=false)async throws->ChapterContent {
         try Task.checkCancellation()
-        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil,!refresh,let value=try await cache?.read(plan.cacheKey){return value}
+        if !plan.permission.allowLogin && !plan.permission.allowScriptNetwork && plan.permission.scriptStorage==nil,!refresh,let value=try await cached(plan){return value}
         if MainSourceEngine.isMain(plan.source){
             let text=try await MainSourceEngine.content(source:plan.source,book:plan.bookFields,chapter:plan.chapter,nextChapterURL:plan.nextChapterURL,permission:plan.permission,transport:transport)
             let result=ChapterContent(title:plan.chapter.title,text:PlainChapterText.normalize(text))
@@ -306,5 +308,23 @@ public struct ChapterLoader:Sendable {
             request=next
         }
         throw SearchFailure.limit
+    }
+}
+
+// Only high-confidence error pages are rejected; short legitimate chapters,
+// verse, foreign-language prose and chapter titles are not length-gated.
+public enum ChapterResponseQuality{
+    public static func validate(_ text:String)throws{
+        let cleaned=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !cleaned.isEmpty else{throw SearchFailure.invalidResponse}
+        let lines=cleaned.components(separatedBy:.newlines).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+        let compact=cleaned.lowercased().filter{!$0.isWhitespace}
+        let denied:Set<String>=["403forbidden","404notfound","502badgateway","503serviceunavailable","accessdenied","请先登录","请登录后阅读","请开启javascript","访问被拒绝","页面不存在","验证码验证"]
+        if denied.contains(compact){throw SearchFailure.invalidResponse}
+        let controls:Set<String>=["上一章","下一章","上一页","下一页","目录","返回目录","章节目录","加入书签","返回首页","首页","上一章目录下一章","previous","next","contents","tableofcontents"]
+        let nav=lines.filter{controls.contains($0.lowercased().filter{!$0.isWhitespace})}
+        if nav.count>=2 && nav.count==lines.count{throw SearchFailure.invalidResponse}
+        let replacement=cleaned.unicodeScalars.filter{$0.value==0xfffd}.count
+        if replacement>=4 && replacement*10>=cleaned.unicodeScalars.count{throw SearchFailure.invalidResponse}
     }
 }
