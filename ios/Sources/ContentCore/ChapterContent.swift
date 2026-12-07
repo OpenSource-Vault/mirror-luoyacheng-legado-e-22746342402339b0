@@ -281,6 +281,7 @@ public struct ChapterLoader:Sendable {
             if actual != key, !visited.insert(actual).inserted{throw SearchFailure.invalidResponse}
             let session=OnlineRuleSession(source:plan.source,permission:plan.permission,transport:transport)
             let value=try await plan.parsePreparedOnline(response,transport:transport,session:session,page:page,applyFinalReplacement:false)
+            try ChapterResponseQuality.validate(value.text)
             if parts.isEmpty{title=value.title}
             guard !parts.contains(value.text) else{throw SearchFailure.invalidResponse}
             total+=value.text.utf8.count+2

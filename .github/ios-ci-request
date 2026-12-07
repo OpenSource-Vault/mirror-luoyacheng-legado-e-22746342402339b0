@@ -1,2 +1,2 @@
-E
-Extended structural CSS, Unicode contains, isolated asynchronous DOM capture, XML encoding and pure login response utilities. Build/test only.
+F
+User explicitly requested continued fixes, Build and Release RC.10 build 34. Re-run all same-commit release gates, preserve prior tags. Publish only after success.

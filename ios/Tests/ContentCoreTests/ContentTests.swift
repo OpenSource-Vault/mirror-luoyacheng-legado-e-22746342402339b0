@@ -13,12 +13,25 @@ private actor ContentFixture:BookPageTransport {
     }
     func requests()->Int{count}
 }
+private actor FailedPageFixture:BookPageTransport{
+    func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission)async throws->SourceResponse{
+        let body=request.url.path=="/chapter" ? #"{"body":"正常小说内容","next":"/page2"}"# : #"{"body":"403 Forbidden"}"#
+        return SourceResponse(data:Data(body.utf8),url:request.url,status:200,contentType:"application/json",charset:nil)
+    }
+}
 final class ContentTests:XCTestCase{
     private func plan(rule:[String:String]=["content":"$.body","title":"$.title"],chapterURL:String="https://example.test/chapter",paid:Bool=false,allowScript:Bool=false,allowLogin:Bool=false)throws->ChapterContentPlan{
         let source=try SourceCodec.decode(JSONSerialization.data(withJSONObject:["bookSourceUrl":"https://example.test","ruleContent":rule]))[0]
         let book=LibraryRecord(fields:["bookUrl":.string("https://example.test/book"),"origin":.string(source.url)])
         let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(chapterURL),"title":.string("旧标题"),"index":.integer(0),"isPay":.bool(paid)])
         return try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string:source.url)))),allowScript:allowScript,allowLogin:allowLogin))
+    }
+    func testLaterErrorPageCannotBecomeChapter()async throws{
+        let request=try plan(rule:["content":"$.body","nextContentUrl":"$.next"])
+        do{
+            _=try await ChapterLoader(transport:FailedPageFixture()).load(request,refresh:true)
+            XCTFail("Later error page accepted")
+        }catch SearchFailure.invalidResponse{}
     }
     func testHighConfidenceBadChapterResponse()throws{
         XCTAssertThrowsError(try ChapterResponseQuality.validate("上一章\n目录\n下一章"))

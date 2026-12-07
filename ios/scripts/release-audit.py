@@ -11,8 +11,8 @@ import sys
 root = Path(__file__).resolve().parent.parent
 project = (root / "project.yml").read_text()
 package = (root / "Package.swift").read_text()
-assert "ReaderReleaseChannel: rc.9" in project
-assert "CURRENT_PROJECT_VERSION: 33" in project
+assert "ReaderReleaseChannel: rc.10" in project
+assert "CURRENT_PROJECT_VERSION: 34" in project
 assert "NSAllowsArbitraryLoads" not in project
 assert 'TARGETED_DEVICE_FAMILY: "1,2"' in project
 icon_source = (root / "Branding/ReaderIcon.webp").read_bytes()
@@ -27,14 +27,14 @@ for name in ["Kanna-MIT.txt", "QuickJS-MIT.txt", "QuickJS-Swift-MIT.txt", "ZIPFo
     assert (root / "docs/licenses" / name).stat().st_size > 0
 assert (root.parent / "LICENSE").stat().st_size > 0
 assert (root / "Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt").stat().st_size > 0
-for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC9-RELEASE-NOTES.md"]:
+for name in ["DEFERRED-PARITY.md", "STAGE-F-STATUS.md", "RC10-RELEASE-NOTES.md"]:
     assert (root / "docs" / name).stat().st_size > 0
 testlog = (root / "swift-test.log").read_text(errors="replace")
 matches = re.findall(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", testlog)
 assert matches, "Missing Swift test totals"
 count, skipped, failures = (int(value or 0) for value in matches[-1])
 passed = count - skipped - failures
-assert count >= 421 and passed >= 417 and 0 <= skipped <= 4 and failures == 0, (count, skipped, failures)
+assert count >= 438 and passed >= 434 and 0 <= skipped <= 4 and failures == 0, (count, skipped, failures)
 # Do not silently accept unrelated skipped tests. These four tests require
 # private input which must never be committed to this public candidate.
 allowed_skips = {"testExternalCorpusOfflineAudit", "testExplicitCorpusBatch", "testExplicitFiveRealSources", "testPrivate464SourceFixture"}
@@ -53,5 +53,5 @@ if "--evidence" in sys.argv:
     assert re.fullmatch(r"[0-9a-f]{40}", commit) and run.isdigit()
     path = root / "dist/BUILD-INFO.json"
     path.write_text(json.dumps(dict(commit=commit, run=run, tests=count, tests_passed=passed, tests_skipped=skipped, tests_failed=failures, simulator_build=True,
-        arm64_build=True, native_ui_source_guard=True, device_sdk_major=max(sdk_majors), candidate="1.0.0-rc.9", build="33",
+        arm64_build=True, native_ui_source_guard=True, device_sdk_major=max(sdk_majors), candidate="1.0.0-rc.10", build="34",
         device_installation="not-tested", full_original_parity="deferred", real_E4="0/5", real_E5="0/464"), indent=2) + "\n")

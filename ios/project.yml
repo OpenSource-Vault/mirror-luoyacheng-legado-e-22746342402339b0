@@ -57,7 +57,7 @@ targets:
     info:
       path: ReaderInfo.plist
       properties:
-        ReaderReleaseChannel: rc.9
+        ReaderReleaseChannel: rc.10
         UILaunchScreen:
           UIColorName: ReaderLaunchBackground
           UIImageName: ReaderLaunchLogo
@@ -84,7 +84,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Launcher1 Launcher2 Launcher3 Launcher4 Launcher5 Launcher6 Launcher7"
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 33
+        CURRENT_PROJECT_VERSION: 34
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
 schemes:

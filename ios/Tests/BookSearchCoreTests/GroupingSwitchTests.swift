@@ -6,6 +6,8 @@ import NetworkCore
 import BookSearchCore
 
 private actor EndToEndFixture:BookSearchTransport,BookPageTransport {
+    let includeUnrelated:Bool
+    init(includeUnrelated:Bool=false){self.includeUnrelated=includeUnrelated}
     func fetch(_ plan:SearchPlan)async throws->SourceResponse{
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
     }
@@ -13,7 +15,7 @@ private actor EndToEndFixture:BookSearchTransport,BookPageTransport {
         guard permission.allows(request) else{throw SearchFailure.permission}
         let raw:String
         switch request.url.path {
-        case "/search":raw = #"{"books":[{"name":"小说","author":"作者","url":"/book"}]}"#
+        case "/search":raw = includeUnrelated ? #"{"books":[{"name":"其他","url":"/unrelated"},{"name":"小说","author":"作者","url":"/book"}]}"# : #"{"books":[{"name":"小说","author":"作者","url":"/book"}]}"#
         case "/book":raw = #"{"name":"小说","author":"作者","toc":"/toc"}"#
         case "/toc":raw = #"{"chapters":[{"name":"一","url":"/chapter"}]}"#
         default:throw SearchFailure.invalidResponse
@@ -31,6 +33,13 @@ final class GroupingSwitchTests:XCTestCase {
     }
     private func hits(_ plan:SearchPlan,_ raw:String)throws->[SearchHit]{
         try plan.parse(SourceResponse(data:Data(raw.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil))
+    }
+    func testSourceCheckPrefersExactTitle()async throws{
+        let src=try source("example.test"),p=try plan(src)
+        let checked=try await SourceChecker(transport:EndToEndFixture(includeUnrelated:true)).check(source:src,keyword:"小说",permission:p.permission,includeDetail:true)
+        XCTAssertEqual(checked.stage.rawValue,"detailAndTOC")
+        XCTAssertEqual(checked.count,2)
+        XCTAssertEqual(checked.chapters,1)
     }
     func testGroupingPreservesAlternatives()throws{
         let a=try plan(source("a.example.test")),b=try plan(source("b.example.test"))

@@ -19,7 +19,8 @@ public struct SourceChecker:Sendable {
         catch is CancellationError{throw CancellationError()}
         catch{try Task.checkCancellation();return SourceCheckResult(stage:.searchFailed,count:0,chapters:0,failure:SearchDiagnostic.message(error))}
         try Task.checkCancellation()
-        guard let hit=hits.first else{return SourceCheckResult(stage:.empty,count:0,chapters:0)}
+        let exact=SearchGrouping.normalized(keyword)
+        guard let hit=hits.first(where:{SearchGrouping.normalized($0.name)==exact}) ?? hits.first else{return SourceCheckResult(stage:.empty,count:0,chapters:0)}
         guard includeDetail else{return SourceCheckResult(stage:.searchOnly,count:hits.count,chapters:0)}
         do{
             let detail=try await BookDetailPlan(source:source,hit:hit,permission:permission.grantingScript(allowScript)).load(using:transport)
