@@ -193,14 +193,6 @@ import LocalBookCore
         .statusBarHidden(layout.hideStatusBar)
         .persistentSystemOverlays(layout.hideStatusBar ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
-        .overlay{
-            if readerMenuVisible && !interfaceSheet && !inlineSelection{
-                // Dismiss on taps outside the controls. Never forward a tap
-                // through the floating toolbar to TextKit or a page gesture.
-                Color.clear.contentShape(Rectangle()).onTapGesture{readerMenuVisible=false}
-                    .accessibilityHidden(true)
-            }
-        }
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
         .overlay {
             if interfaceSheet { liveLayoutPanel.transition(.opacity) }
@@ -751,7 +743,7 @@ import LocalBookCore
         }
     }
     private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
-        Button(action:action){VStack(spacing:4){Image(systemName:symbol).font(.system(size:21));Text(title).font(.caption)}.frame(maxWidth:.infinity,minHeight:48)}.buttonStyle(.plain)
+        Button(action:action){VStack(spacing:4){Image(systemName:symbol).font(.system(size:21));Text(title).font(.caption)}.frame(maxWidth:.infinity,minHeight:48).contentShape(Rectangle())}.buttonStyle(.plain)
     }
     private func authorizeReading(allowScript:Bool,allowPOST:Bool=false){
         if chapter?.isLocalVolumeHeading==true{if work==nil{readCache()};return}
