@@ -54,7 +54,8 @@ import SigmaCore
     private var groups:[SearchGroup] {
         let candidates=hits.filter{hit in
             guard let old=switchFrom else{return true}
-            return hit.bookURL.absoluteString != old.id && effectiveRecords.first(where:{$0.id==hit.sourceID})?.url != old.origin && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
+            return hit.bookURL.absoluteString != old.id && effectiveRecords.first(where:{$0.id==hit.sourceID})?.url != old.origin && (SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author)
+                || SourceSwitch.requiresAuthorConfirmation(title:old.title,author:old.author,otherTitle:hit.name,otherAuthor:hit.author))
         }
         let filtered=exact ? candidates.filter{$0.name.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame || $0.author.trimmingCharacters(in:.whitespacesAndNewlines).localizedCaseInsensitiveCompare(executedQuery.trimmingCharacters(in:.whitespacesAndNewlines)) == .orderedSame} : candidates
         return SearchGrouping.groups(filtered,keyword:executedQuery,sort:sort,priorities:Dictionary(uniqueKeysWithValues:effectiveRecords.map{($0.id,$0.priority)}))

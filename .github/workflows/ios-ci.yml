@@ -22,7 +22,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/legado-E-iOS' || github.ref == 'refs/heads/legado-E-iOS-e1-validation'
+    if: >-
+      github.ref == 'refs/heads/legado-E-iOS' ||
+      github.ref == 'refs/heads/legado-E-iOS-e1-validation' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ios-legado-completion' &&
+       inputs.stage == 'E' && inputs.build_device == true)
     runs-on: macos-15
     timeout-minutes: 45
     outputs:
@@ -48,6 +52,10 @@ jobs:
           case "$STAGE" in T|A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
           if [[ "$GITHUB_REF" == refs/heads/legado-E-iOS-e1-validation && "$STAGE" != E ]]; then
             echo 'Validation branch is restricted to stage E.' >&2; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion ]] &&
+             [[ "$EVENT" != workflow_dispatch || "$STAGE" != E || "$DEVICE" != true ]]; then
+            echo 'Task branch requires a manual Stage E validation with ARM64.' >&2; exit 1
           fi
           if [[ "$STAGE" == T ]]; then DEVICE=false; fi
           case "$DEVICE" in true|false) ;; *) echo 'Invalid device option' >&2; exit 1 ;; esac
@@ -100,7 +108,7 @@ jobs:
         if: steps.options.outputs.stage != 'T'
         run: |
           set -o pipefail
-          xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
+          xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
       - name: Build unsigned ARM64 device app
         if: steps.options.outputs.device == 'true'
         run: |
@@ -135,6 +143,18 @@ jobs:
           path: ios/builder/
           if-no-files-found: error
           retention-days: 30
+      - name: Launch on iPhone and iPad simulators
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        timeout-minutes: 10
+        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app"
+      - name: Retain simulator evidence
+        if: always() && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-simulator-${{ github.sha }}
+          path: ios/simulator-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: F entry gate and package candidate
         if: steps.options.outputs.stage == 'F'
         env:

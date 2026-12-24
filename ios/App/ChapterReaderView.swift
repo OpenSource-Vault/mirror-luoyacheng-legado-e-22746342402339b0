@@ -648,7 +648,7 @@ import LocalBookCore
                 applyCleanup()
                 if cached != nil{preloadNext()}
             }catch is CancellationError{message="已取消，可重试"}
-            catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+error.localizedDescription+"。可重试或换源。"}
+            catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+SearchDiagnostic.message(error)+"。可重试或换源。"}
         }
     }
     private func loadNetwork(allowScript:Bool=false){
@@ -662,7 +662,7 @@ import LocalBookCore
                 originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
                 preloadNext()
-            }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+error.localizedDescription+"。可重试或换源。"}
+            }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+SearchDiagnostic.message(error)+"。可重试或换源。"}
         }
     }
     private func preloadNext(){

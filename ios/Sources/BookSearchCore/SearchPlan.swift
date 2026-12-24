@@ -13,10 +13,10 @@ public enum SearchFailure:Error,LocalizedError {
     public var errorDescription:String? {
         switch self {
         case .disabled:return "书源已停用或类型不支持"
-        case .unsupported:return "搜索规则超出当前静态兼容范围"
+        case .unsupported:return "暂不支持此书源规则，请更新书源或换源"
         case .permission:return "未授权的请求来源或方法"
-        case .invalidResponse:return "响应或解析结果不符合预期"
-        case .limit:return "搜索超过资源限制"
+        case .invalidResponse:return "页面内容与规则不符，请检查站点或更新书源"
+        case .limit:return "已达到处理上限，请尝试其他书源"
         }
     }
 }

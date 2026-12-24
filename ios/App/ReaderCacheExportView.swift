@@ -89,7 +89,7 @@ import BackupCore
         .alert("导出文件名",isPresented:$nameEditor){TextField("{name} - {author}",text:$nameDraft);Button("保存"){filenameTemplate=String(nameDraft.prefix(120))};Button("取消",role:.cancel){}}message:{Text("使用 {name} 和 {author} 变量，不执行任意脚本。")}
         .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
             Button("开始下载"){runDownload()}
-        }message:{Text("前台匿名 HTTPS 静态规则，每本最多1000章，跳过付费章节。不运行JS、不使用登录会话；可随时暂停。")}
+        }message:{Text("批量下载仅支持无需登录的普通书源，跳过付费章节和已有任务。离开本页会暂停，可在单本下载页继续。")}
         .onDisappear{work?.cancel();davPassword="";davUser=""}
     }
     @ViewBuilder private func bookRow(_ book:LibraryRecord)->some View{
@@ -203,15 +203,20 @@ import BackupCore
                         guard let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),let url=URL(string:source.url),let origin=HTTPSOrigin(url),try await repository.load().contains(source) else{throw SearchFailure.permission}
                         let chapters=try await repository.libraryChapters(bookID:book.id)
                         let start=entire ? 0:max(0,book.chapterIndex)
-                        let urls=Array(chapters.dropFirst(start).prefix(1000)).filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url)
+                        let urls=chapters.dropFirst(start).filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url)
                         guard !urls.isEmpty else{continue}
                         let job=OfflineJob(bookID:book.id,origin:source.url,urls:urls)
-                        try await repository.setOfflineJob(job)
+                        guard try await repository.offlineJob(bookID: book.id) == nil else {
+                            reports.append("\(book.title)：已有下载任务，请在单本下载页继续")
+                            continue
+                        }
+                        try await repository.replaceOfflineJob(job, expected: nil)
                         let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
                         try await OfflineDownloader(repository:repository,transport:transport,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:false,allowScript:false,allowPOST:false,authorization:lease){progress in
                             await MainActor.run{status="\(book.title) · \(progress.completed)/\(progress.total)"}
                         }
                         let saved=try await repository.offlineURLs(bookID:book.id)
+                        if saved.isSuperset(of: urls) { try await repository.cancelOfflineJob(job) }
                         reports.append("\(book.title)：已保存 \(urls.filter{saved.contains($0)}.count)/\(urls.count) 章")
                     }catch is CancellationError{throw CancellationError()}catch{reports.append("\(book.title)：下载失败，请在单本下载页面检查书源")}
                 }

@@ -30,7 +30,20 @@ public enum TXTEncoding:String,CaseIterable,Sendable {
         else if data.starts(with:[0xFE,0xFF]){bom = .utf16BE;bytes=Data(data.dropFirst(2))}
         else{bom=nil}
         if let bom,requested != .automatic,requested != bom{throw TXTError.encoding}
-        let choices:[TXTEncoding]=bom.map{[$0]} ?? (requested == .automatic ? [.utf8,.gb18030,.big5]:[requested])
+        var choices:[TXTEncoding]=bom.map{[$0]} ?? (requested == .automatic ? [.utf8,.gb18030,.big5]:[requested])
+        // BOM-less UTF-16 often has a clear byte order in ASCII and newlines.
+        // Avoid guessing for short or ambiguous binary input.
+        if requested == .automatic, bom == nil, data.count >= 16, data.count.isMultiple(of: 2) {
+            let sample = Array(data.prefix(8192))
+            var little = 0, big = 0
+            func ascii(_ byte: UInt8) -> Bool { (32...126).contains(byte) || [9,10,13].contains(byte) }
+            for i in stride(from: 0, to: sample.count, by: 2) {
+                if sample[i+1] == 0 && ascii(sample[i]) { little += 1 }
+                if sample[i] == 0 && ascii(sample[i+1]) { big += 1 }
+            }
+            if little >= 4 && little > big * 4 { choices.insert(.utf16LE, at: 0) }
+            if big >= 4 && big > little * 4 { choices.insert(.utf16BE, at: 0) }
+        }
         for candidate in choices {
             guard let encoding=candidate.foundation,let value=String(data:bytes,encoding:encoding),
                   !value.contains("\0"),!value.contains("\u{FFFD}"),value.utf8.count<=TXTImporter.maxDecodedBytes else{continue}
@@ -111,6 +124,12 @@ public enum TXTImporter{
             // grapheme clusters. Use a larger cap when headings are recognized.
             let cap=title==nil ? chunkBytes:maxChapterBytes
             if bytes>0,line.utf8.count<=cap,line.utf8.count>cap-bytes{try flush()}
+            if line.utf8.count <= cap - bytes {
+                pending.append(contentsOf: line)
+                bytes += line.utf8.count
+                start = end
+                continue
+            }
             for character in line{
                 let part=String(character),length=part.utf8.count
                 guard length<=cap else{throw TXTError.limit}

@@ -26,7 +26,9 @@ extension SourceDocument {
     private var nameKey:String { kind == .book ? "bookSourceName" : "sourceName" }
     public var groups:[String] { Self.splitGroups(fields[groupKey]?.string ?? "") }
     public var enabled:Bool {
-        if case .bool(let value)=fields["enabled"] { return value };return true
+        if case .bool(let value)=fields["enabled"] { return value }
+        if kind == .book, case .bool(let legacy)=fields["bookSourceEnabled"] { return legacy }
+        return true
     }
     public var discoveryEnabled:Bool {
         if case .bool(let value)=fields["enabledExplore"] { return value };return true
@@ -58,7 +60,10 @@ extension SourceDocument {
             guard groups.utf8.count<=4096 else { throw SourceEditError.invalid }
             next[groupKey] = .string(Self.splitGroups(groups).joined(separator:","))
         }
-        if let enabled=patch.enabled { next["enabled"] = .bool(enabled) }
+        if let enabled=patch.enabled {
+            next["enabled"] = .bool(enabled)
+            if kind == .book, next["bookSourceEnabled"] != nil { next["bookSourceEnabled"] = .bool(enabled) }
+        }
         if let discovery=patch.discoveryEnabled,kind == .book { next["enabledExplore"] = .bool(discovery) }
         if let priority=patch.priority { next["customOrder"] = .integer(Int64(priority)) }
         return SourceDocument(kind:kind,fields:next)

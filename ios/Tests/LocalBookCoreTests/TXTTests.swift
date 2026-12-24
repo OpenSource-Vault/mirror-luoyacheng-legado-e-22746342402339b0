@@ -17,6 +17,18 @@ final class TXTTests:XCTestCase{
         XCTAssertEqual(try TXTEncoding.decode(Data([0xA4,0xA4,0xA4,0xE5]),as:.big5).0,"中文")
         XCTAssertThrowsError(try TXTEncoding.decode(Data([0,1,2]),as:.automatic))
     }
+    func testBOMLessUnicodeBothByteOrdersAndLongLines() throws {
+        let text = "Chapter 1\n远航\n" + String(repeating:"甲乙🌊\n",count:800)
+        for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+            let data = try XCTUnwrap(text.data(using:encoding))
+            let (value, detected) = try TXTEncoding.decode(data,as:.automatic)
+            XCTAssertEqual(value,text)
+            XCTAssertEqual(detected,encoding == .utf16LittleEndian ? .utf16LE : .utf16BE)
+            let parts = try TXTImporter.sections(value,mode:.fixed,chunkBytes:1024)
+            XCTAssertEqual(parts.map(\.text).joined(),text)
+            XCTAssertGreaterThan(parts.count,1)
+        }
+    }
     func testHeadingAndPrefacePreserveText()throws{
         let raw="书籍说明\r\n第一章 开始\r\n正文\n第二章 继续\n第二段\n番外：结尾\n结束"
         let sections=try TXTImporter.sections(raw)

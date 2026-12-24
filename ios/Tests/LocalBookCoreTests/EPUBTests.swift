@@ -53,6 +53,19 @@ final class EPUBTests:XCTestCase{
         XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
         XCTAssertEqual(value.chapters[1].localImageAssets.count,1)
     }
+    func testNestedTOCInsideStructuralWrappers() throws {
+        var f = files()
+        f["OPS/nav.xhtml"] = Data(#"<html><body><nav><ol><li>卷一<ol><li><a href="Text/a.xhtml#a">甲章</a></li><li><a href="Text/a.xhtml#b">乙章</a></li></ol></li></ol></nav></body></html>"#.utf8)
+        f["OPS/Text/a.xhtml"] = Data(#"<html><body><div><section><p>序</p><p id="a">甲</p><p id="b">乙</p><img src="../Images/cover.png"/></section></div></body></html>"#.utf8)
+        let result = try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file")
+        XCTAssertEqual(result.chapters.map(\.title),["甲章","乙章"])
+        let first = try XCTUnwrap(result.chapters.first)
+        let last = try XCTUnwrap(result.chapters.last)
+        XCTAssertEqual(result.bodies[first.url],"序\n\n甲")
+        XCTAssertEqual(result.bodies[last.url],"乙")
+        XCTAssertTrue(first.localImageAssets.isEmpty)
+        XCTAssertEqual(last.localImageAssets.count,1)
+    }
     func testOriginalLayoutResourceIsolation()throws{
         var f=files()
         f["OPS/book.opf"]=Data(String(decoding:f["OPS/book.opf"]!,as:UTF8.self).replacingOccurrences(of:"</manifest>",with:"<item id='css' href='Text/style.css' media-type='text/css'/></manifest>").utf8)

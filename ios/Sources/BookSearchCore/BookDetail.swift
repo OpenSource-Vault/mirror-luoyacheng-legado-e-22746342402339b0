@@ -50,6 +50,8 @@ public struct BookDetailPlan:Sendable {
     private let toc:[String:String]
     private let reverseTOC:Bool
     private let formatJS:String?
+    private var refreshing = false
+    private static let maximumTOCPages = 32
     public init(source:SourceDocument,book:LibraryRecord,permission:SearchPermission)throws{
         guard !book.isLocalBook,book.origin==source.url,let url=URL(string:book.id) else{throw SearchFailure.invalidResponse}
         var hit=SearchHit(sourceID:source.id,sourceName:source.name,name:book.title,author:book.author,bookURL:url,
@@ -57,18 +59,18 @@ public struct BookDetailPlan:Sendable {
                           kind:book.fields["kind"]?.string ?? "",lastChapter:book.fields["latestChapterTitle"]?.string ?? "",wordCount:book.fields["wordCount"]?.string ?? "")
         hit.requestRule=book.fields["readerBookRequestRule"]?.string
         try self.init(source:source,hit:hit,permission:permission)
+        refreshing = true
     }
     public init(source:SourceDocument,hit:SearchHit,permission:SearchPermission)throws {
         guard source.kind == .book,(source.bookType == .text || source.bookType == .image || source.bookType == .audio || source.bookType == .video),source.enabled,source.id==hit.sourceID else { throw SearchFailure.disabled }
         self.source=source;self.hit=hit;self.permission=permission
         request=try RuleRequestAddress.request(url:hit.bookURL,rule:hit.requestRule,source:source,permission:permission)
         if MainSourceEngine.isMain(source){guard permission.allowScript,source.bookType == .text else{throw SearchFailure.permission};info=[:];toc=[:];reverseTOC=false;formatJS=nil;return}
-        func rules(_ key:String,allowed:[String],unsupported:[String])throws->[String:String] {
+        func rules(_ key:String,allowed:[String])throws->[String:String] {
             // Android permits sources without a detail rule: search metadata
             // and the detail response supply the default book/TOC context.
             if key=="ruleBookInfo",source.fields[key]==nil || source.fields[key] == .null{return [:]}
             guard case .object(let fields)=source.fields[key] else { throw SearchFailure.unsupported }
-            for key in unsupported where !(fields[key]?.string ?? "").isEmpty { throw SearchFailure.unsupported }
             var result:[String:String]=[:]
             for key in allowed {
                 if let value=fields[key]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),!value.isEmpty {
@@ -78,8 +80,8 @@ public struct BookDetailPlan:Sendable {
             }
             return result
         }
-        info=try rules("ruleBookInfo",allowed:["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"],unsupported:["downloadUrls"])
-        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl","updateTime"],unsupported:["preUpdateJs"])
+        info=try rules("ruleBookInfo",allowed:["init","name","author","intro","kind","lastChapter","coverUrl","tocUrl","wordCount"])
+        toc=try rules("ruleToc",allowed:["chapterList","chapterName","chapterUrl","isVolume","isVip","isPay","nextTocUrl","updateTime"])
         if case .object(let fields)=source.fields["ruleToc"],let js=fields["formatJs"]?.string,!js.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
             guard permission.allowScript,js.utf8.count<=32*1024,!js.contains("\0") else{throw SearchFailure.permission}
             formatJS=js
@@ -266,7 +268,7 @@ public struct BookDetailPlan:Sendable {
         guard let rule=toc["nextTocUrl"] else{return []}
         let raw=try text(response)
         let links=try await session.strings(rule,in:raw,baseURL:response.url,page:page,book:book.fields).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
-        return try await RuleRequestAddress.preparePaginationList(links,base:response.url,source:source,permission:permission,firstPage:page+1,maxCount:8-page)
+        return try await RuleRequestAddress.preparePaginationList(links,base:response.url,source:source,permission:permission,firstPage:page+1,maxCount:Self.maximumTOCPages-page)
     }
     /// Format final normalized directory, not individual page offsets.
     /// Keep this script scope local to this directory. No network, credentials
@@ -301,14 +303,42 @@ public struct BookDetailPlan:Sendable {
         guard check() else{throw SearchFailure.permission}
         return result
     }
+    // CCSSNE WebBook.getChapterListAwait invokes preUpdateJs only for an
+    // update. Expose the filtered book in a disposable runtime. Only the URL
+    // is taken back, through the same request validation as a parsed TOC.
+    private func updatedTOC(_ book: LibraryRecord, base: URL) async throws -> LibraryRecord {
+        guard refreshing, case .object(let rules) = source.fields["ruleToc"],
+              var js = rules["preUpdateJs"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !js.isEmpty else { return book }
+        guard permission.allowScript, permission.allows(SourceRequest(url: base)) else { throw SearchFailure.permission }
+        guard js.utf8.count <= 32 * 1024, !js.contains("\0") else { throw SearchFailure.limit }
+        if js.lowercased().hasPrefix("@js:") { js = String(js.dropFirst(4)) }
+        if js.lowercased().hasPrefix("<js>"), js.lowercased().hasSuffix("</js>") {
+            js = String(js.dropFirst(4).dropLast(5))
+        }
+        let session = SourceScriptSession(sourceID: source.id, commitLease: permission.authorization,
+                                          commitCapability: permission.allowLogin ? .login : .page)
+        let context = SourceScriptContext(book: book.fields, source: source.fields, baseURL: base)
+        let result = try await session.evaluate(js + "\n;book.tocUrl", context: context,
+                                                limits: ScriptLimits(milliseconds: 500))
+        try Task.checkCancellation()
+        guard permission.allows(SourceRequest(url: base)), let raw = result.string else { throw SearchFailure.invalidResponse }
+        guard raw != book.tocURL else { return book }
+        let address = try RuleRequestAddress.resolve(raw, base: base, source: source, permission: permission)
+        var fields = book.fields
+        fields["tocUrl"] = .string(address.url.absoluteString)
+        fields["readerTOCRequestRule"] = address.rule.map(JSONValue.string)
+        return LibraryRecord(fields: fields)
+    }
     public func load(using transport:any BookPageTransport)async throws->BookDetail {
         if MainSourceEngine.isMain(source){return try await MainSourceEngine.detail(source:source,hit:hit,permission:permission,transport:transport)}
         let response=try await transport.fetchPage(request,source:source,permission:permission)
-        let book=try await parseInfoOnline(response,transport:transport)
+        let parsedBook=try await parseInfoOnline(response,transport:transport)
+        let book=try await updatedTOC(parsedBook,base:response.url)
         let tocRequest=try tocRequest(book)
         var request=tocRequest,visited=Set<String>(),pages:[[ChapterRecord]]=[],total=0
         var listed:[SourceRequest]?=nil
-        for page in 1...8 {
+        for page in 1...Self.maximumTOCPages {
             try Task.checkCancellation()
             let key=RuleRequestAddress.fingerprint(request)
             guard visited.insert(key).inserted else{throw SearchFailure.invalidResponse}
@@ -322,7 +352,7 @@ public struct BookDetailPlan:Sendable {
             let session=OnlineRuleSession(source:source,permission:permission,transport:transport)
             let parsed=try await parseTOCOnline(tocResponse,book:book,transport:transport,page:page,session:session)
             total+=parsed.count
-            guard total<=5000 else{throw SearchFailure.limit}
+            guard total<=OfflineJob.maximumChapters else{throw SearchFailure.limit}
             pages.append(parsed)
             let next:SourceRequest?
             if var pending=listed{

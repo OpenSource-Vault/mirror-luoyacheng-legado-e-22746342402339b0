@@ -85,6 +85,11 @@ public enum SourceSwitch {
         let candidate=authorIdentity(otherAuthor)
         return !name.isEmpty && name==identity(otherTitle) && !unknown.contains(writer) && writer==candidate
     }
+    public static func requiresAuthorConfirmation(title:String, author:String, otherTitle:String, otherAuthor:String) -> Bool {
+        let unknown:Set<String> = ["","未知","未知作者","佚名","不详","unknown","anonymous"]
+        return !identity(title).isEmpty && identity(title) == identity(otherTitle)
+            && (unknown.contains(authorIdentity(author)) || unknown.contains(authorIdentity(otherAuthor)))
+    }
     public static func isReadable(_ chapter:ChapterRecord)->Bool{
         chapter.fields["isVolume"] != .bool(true) && chapter.fields["isVip"] != .bool(true) && chapter.fields["isPay"] != .bool(true)
     }
@@ -111,17 +116,44 @@ public enum SourceSwitch {
         guard let number=Int(token) ?? (valid && !token.isEmpty ? sum+part:nil) else{return identity(value)}
         return "chapter:\(number):"+identity(String(value[span.upperBound...]))
     }
+    private static func location(_ raw: String) -> (volume:String?, chapter:String) {
+        let value = raw.folding(options: .widthInsensitive, locale: Locale(identifier: "zh_CN"))
+        let pattern = #"^\s*第\s*([0-9]{1,6}|[零〇一二两三四五六七八九十百千]{1,8})\s*卷(.*)$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let number = Range(match.range(at: 1), in: value), let rest = Range(match.range(at: 2), in: value)
+        else { return (nil, chapterIdentity(value)) }
+        let suffix = String(value[rest])
+        let start = suffix.range(of: #"第\s*[0-9零〇一二两三四五六七八九十百千]+\s*[章回节話话]"#, options: .regularExpression)?.lowerBound ?? suffix.endIndex
+        let volume = chapterIdentity("第" + value[number] + "章") + identity(String(suffix[..<start]))
+        return (volume, chapterIdentity(String(suffix[start...])))
+    }
     /// Do not guess by relative chapter index. Duplicate matches require user selection.
     public static func suggestedChapter(previous:LibraryRecord,oldChapters:[ChapterRecord],newChapters:[ChapterRecord])->Int? {
         let title=previous.readingPosition?.chapterTitle ?? previous.fields["durChapterTitle"]?.string ?? oldChapters.first(where:{$0.index==previous.chapterIndex})?.title ?? ""
-        let normalized=chapterIdentity(title)
-        guard !normalized.isEmpty else{return nil}
-        let matches=newChapters.filter{isReadable($0) && chapterIdentity($0.title)==normalized}
-        return matches.count==1 ? matches[0].index:nil
+        let previousLocation = location(title)
+        guard !previousLocation.chapter.isEmpty else { return nil }
+        let heading = oldChapters.last { $0.index < previous.chapterIndex && $0.fields["isVolume"] == .bool(true) }
+        let currentVolume = previousLocation.volume ?? heading.map { location($0.title).volume ?? identity($0.title) }
+        var volume: String?
+        var match: Int?
+        for chapter in newChapters {
+            let candidate = location(chapter.title)
+            if chapter.fields["isVolume"] == .bool(true) {
+                volume = candidate.volume ?? identity(chapter.title)
+                continue
+            }
+            guard isReadable(chapter), candidate.chapter == previousLocation.chapter else { continue }
+            if let currentVolume, let target = candidate.volume ?? volume, currentVolume != target { continue }
+            guard match == nil else { return nil }
+            match = chapter.index
+        }
+        return match
     }
-    public static func replacement(previous:LibraryRecord,detail:BookDetail,selectedIndex:Int)throws->LibraryRecord {
+    public static func replacement(previous:LibraryRecord,detail:BookDetail,selectedIndex:Int,confirmUnknownAuthor:Bool=false)throws->LibraryRecord {
         guard previous.isTextBook,detail.book.isTextBook,previous.id != detail.book.id,previous.origin != detail.book.origin,
-              matchesBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author),
+              matchesBook(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author)
+                || (confirmUnknownAuthor && requiresAuthorConfirmation(title:previous.title,author:previous.author,otherTitle:detail.book.title,otherAuthor:detail.book.author)),
               let chapter=detail.chapters.first(where:{$0.index==selectedIndex && isReadable($0)}) else {throw SearchFailure.invalidResponse}
         var fields=detail.book.fields
         for key in ["group","readerShelfGroup","readerShelfGroups","customTag","customCoverUrl","readerCoverOverride","customIntro","order","readConfig","canUpdate"] {

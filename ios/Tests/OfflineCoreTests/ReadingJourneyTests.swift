@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import XCTest
+import SigmaCore
+import SourceCore
+import StorageCore
+import NetworkCore
+import ContentCore
+import BookSearchCore
+import OfflineCore
+
+private actor JourneyTransport: BookPageTransport {
+    private var paths: [String] = []
+    func history() -> [String] { paths }
+    func fetchPage(_ request: SourceRequest, source: SourceDocument, permission: SearchPermission) async throws -> SourceResponse {
+        guard permission.allows(request) else { throw SearchFailure.permission }
+        let path = request.url.path
+        paths.append(path)
+        let body: String
+        switch path {
+        case "/find": body = #"<div class="result"><a href="/b">远航</a></div>"#
+        case "/b": body = #"{"toc":"toc","cover":"img/cover.jpg"}"#
+        case "/toc": body = #"{"items":[{"t":"出发","u":"one"}],"next":"more"}"#
+        case "/more": body = #"{"items":[{"t":"抵达","u":"two"}],"next":""}"#
+        case "/one": body = #"{"body":"晨光照亮甲板。","next":"continued"}"#
+        case "/continued": body = #"{"body":"船离开了港口。","next":""}"#
+        case "/two": body = #"{"body":"看见了陆地。","next":""}"#
+        default: throw URLError(.notConnectedToInternet)
+        }
+        return SourceResponse(data: Data(body.utf8), url: request.url, status: 200,
+                              contentType: path == "/find" ? "text/html" : "application/json", charset: nil)
+    }
+}
+
+final class ReadingJourneyTests: XCTestCase {
+    func testImportThroughOfflineReopen() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let db = folder.appendingPathComponent("reader.sqlite")
+        let store = SQLiteSourceStore(file: db)
+        let raw = #"""
+        {"bookSourceUrl":"https://journey.example.test","bookSourceName":"航海",
+         "searchUrl":"/find?q={{key}}","extensionField":{"keep":42},
+         "ruleSearch":{"bookList":"@CSS:div.result","name":"@CSS:a@text","bookUrl":"@CSS:a@href"},
+         "ruleBookInfo":{"tocUrl":"$.toc","coverUrl":"$.cover","downloadUrls":"$.files[*]"},
+         "ruleToc":{"preUpdateJs":"throw Error('only on refresh')","chapterList":"$.items[*]","chapterName":"$.t","chapterUrl":"$.u","nextTocUrl":"$.next"},
+         "ruleContent":{"content":"$.body","nextContentUrl":"$.next"}}
+        """#
+        let documents = try SourceCodec.decode(Data(raw.utf8))
+        _ = try store.merge(documents)
+        XCTAssertEqual(try SourceCodec.decode(SourceCodec.encode(store.load())), documents)
+        let source = try XCTUnwrap(store.load().first)
+        let origin = try XCTUnwrap(HTTPSOrigin(XCTUnwrap(URL(string: source.url))))
+        let permission = SearchPermission(sourceID: source.id, origin: origin)
+        let transport = JourneyTransport()
+        let search = try SearchPlan(source: source, keyword: "远航", permission: permission)
+        let response = try await transport.fetchPage(search.request, source: source, permission: permission)
+        let hits = try await search.parseOnline(response)
+        let hit = try XCTUnwrap(hits.first)
+        XCTAssertEqual(hit.name, "远航")
+        let plan = try BookDetailPlan(source: source, hit: hit, permission: permission)
+        let detail = try await plan.load(using: transport)
+        XCTAssertEqual(detail.book.fields["coverUrl"]?.string, source.url + "/img/cover.jpg")
+        XCTAssertEqual(detail.chapters.map(\.title), ["出发", "抵达"])
+        let first = try XCTUnwrap(detail.chapters.first)
+        let cache = ChapterCache(folder: folder.appendingPathComponent("temporary"))
+        let contentPlan = try ChapterContentPlan(source: source, book: detail.book, chapter: first,
+                                                 permission: permission, knownChapters: detail.chapters)
+        let content = try await ChapterLoader(transport: transport, cache: cache).load(contentPlan)
+        XCTAssertEqual(content.text, "晨光照亮甲板。\n\n船离开了港口。")
+        try store.addBookWithChapters(detail.book, chapters: detail.chapters, expectedSource: source)
+        let position = ReadingPosition(chapterURL: first.url, chapterIndex: first.index, chapterTitle: first.title, offset: 3)
+        _ = try store.updateReading(expected: detail.book, position: position, bookmark: .add(ReadingBookmark(position: position)))
+        let reopened = SQLiteSourceStore(file: db)
+        let book = try XCTUnwrap(reopened.book(id: detail.book.id))
+        XCTAssertEqual(book.readingPosition, position)
+        XCTAssertTrue(book.completedChapterURLs.isEmpty)
+        let chapters = try reopened.chapters(bookID: book.id)
+        let job = OfflineJob(bookID: book.id, origin: source.url, urls: chapters.map(\.url))
+        try reopened.setOfflineJob(job)
+        let runner = OfflineDownloader(repository: SourceRepository(store: reopened), transport: transport, cache: cache)
+        try await runner.run(job: job, book: book, chapters: chapters, source: source) { _ in }
+        try await cache.clear()
+        let offline = SQLiteSourceStore(file: db)
+        XCTAssertEqual(try offline.offlineChapter(bookID: book.id, url: position.chapterURL)?.text, content.text)
+        XCTAssertEqual(try offline.offlineChapter(bookID: book.id, url: XCTUnwrap(chapters.last).url)?.text, "看见了陆地。")
+        XCTAssertEqual(try offline.book(id: book.id)?.readingBookmarks.first?.position, position)
+        let backup = try offline.exportBackup()
+        let restored = SQLiteSourceStore(file: folder.appendingPathComponent("restored.sqlite"))
+        _ = try restored.restoreBackup(backup, preview: restored.previewBackup(backup))
+        XCTAssertEqual(try restored.offlineJob(bookID: book.id), job)
+        XCTAssertEqual(try restored.book(id: book.id)?.readingPosition, position)
+        XCTAssertEqual(try restored.offlineChapter(bookID: book.id, url: first.url)?.text, content.text)
+        let paths = await transport.history()
+        XCTAssertEqual(paths.filter { $0 == "/two" }.count, 1)
+    }
+}

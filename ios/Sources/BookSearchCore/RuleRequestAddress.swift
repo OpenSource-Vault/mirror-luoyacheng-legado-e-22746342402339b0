@@ -46,7 +46,7 @@ public struct RuleRequestAddress:Sendable{
     /// Prepare a bounded ordered list before any listed page is fetched.
     /// Output from a server or rule is data; never evaluate new JS here.
     public static func preparePaginationList(_ links:[String],base:URL,source:SourceDocument,permission:SearchPermission,firstPage:Int,maxCount:Int=7)async throws->[SourceRequest]{
-        guard (0...7).contains(maxCount),links.count<=maxCount else{throw SearchFailure.limit}
+        guard (0...31).contains(maxCount),links.count<=maxCount else{throw SearchFailure.limit}
         var requests:[SourceRequest]=[],seen=Set<String>()
         for (offset,link) in links.enumerated(){
             try Task.checkCancellation()

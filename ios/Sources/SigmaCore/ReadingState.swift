@@ -76,7 +76,7 @@ extension LibraryRecord {
         return values.allSatisfy(\.valid)
     }
     public var completedChapterURLs:Set<String>{
-        guard case .array(let values)=fields["readerCompletedChapters"],values.count<=5000 else{return []}
+        guard case .array(let values)=fields["readerCompletedChapters"],values.count<=OfflineJob.maximumChapters else{return []}
         return Set(values.compactMap(\.string))
     }
     public func updatingReading(position:ReadingPosition?=nil,bookmark:BookmarkChange?=nil,completedChapter:ReadingPosition?=nil)throws->LibraryRecord{
@@ -84,7 +84,7 @@ extension LibraryRecord {
         if let completedChapter{
             guard completedChapter.valid else{throw ReadingStateError.invalid}
             var completed=completedChapterURLs;completed.insert(completedChapter.chapterURL)
-            guard completed.count<=5000 else{throw ReadingStateError.limit}
+            guard completed.count<=OfflineJob.maximumChapters else{throw ReadingStateError.limit}
             next["readerCompletedChapters"] = .array(completed.sorted().map{.string($0)})
         }
         if let position {

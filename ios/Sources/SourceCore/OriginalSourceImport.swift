@@ -57,7 +57,15 @@ public struct OriginalSourceImport:Sendable{
             if let old=row.current{
                 if keepName{fields[nameKey]=old.fields[nameKey]}
                 if keepGroup{fields[groupKey]=old.fields[groupKey]}
-                if keepEnable{fields["enabled"]=old.fields["enabled"];if kind == .book{fields["enabledExplore"]=old.fields["enabledExplore"]}}
+                if keepEnable {
+                    fields["enabled"] = old.fields["enabled"]
+                    if kind == .book {
+                        fields["enabledExplore"] = old.fields["enabledExplore"]
+                        if fields["bookSourceEnabled"] != nil || old.fields["bookSourceEnabled"] != nil {
+                            fields["bookSourceEnabled"] = .bool(old.enabled)
+                        }
+                    }
+                }
                 // Preserve even the absence of an order field. An identical
                 // re-import must not manufacture a change or overwrite local order.
                 fields["customOrder"]=old.fields["customOrder"]

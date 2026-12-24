@@ -65,6 +65,19 @@ final class GroupingSwitchTests:XCTestCase {
         XCTAssertTrue(SourceSwitch.catalogCoverage(old:catalog,new:Array(catalog.prefix(8))))
         XCTAssertEqual(SearchDiagnostic.message(NetworkError.httpStatus(429)),"站点拒绝或限流（HTTP 429）")
     }
+    func testVolumeAndExplicitAuthorConfirmation() throws {
+        let previous = LibraryRecord(fields:["bookUrl":.string("old"),"origin":.string("a"),"name":.string("远航"),"durChapterTitle":.string("第二卷 第十二章 靠岸")])
+        let new = LibraryRecord(fields:["bookUrl":.string("new"),"origin":.string("b"),"name":.string("远航"),"author":.string("甲")])
+        let chapters = ["第1卷","第12章 靠岸","第2卷","第12章 靠岸"].enumerated().map { index, title in
+            ChapterRecord(fields:["bookUrl":.string(new.id),"url":.string("c\(index)"),"title":.string(title),"index":.integer(Int64(index)),"isVolume":.bool(index % 2 == 0)])
+        }
+        XCTAssertEqual(SourceSwitch.suggestedChapter(previous:previous,oldChapters:[],newChapters:chapters),3)
+        let detail = BookDetail(book:new,chapters:chapters)
+        XCTAssertThrowsError(try SourceSwitch.replacement(previous:previous,detail:detail,selectedIndex:3))
+        XCTAssertNoThrow(try SourceSwitch.replacement(previous:previous,detail:detail,selectedIndex:3,confirmUnknownAuthor:true))
+        XCTAssertFalse(SourceSwitch.requiresAuthorConfirmation(title:"远航",author:"甲",otherTitle:"远航",otherAuthor:"乙"))
+        XCTAssertFalse(SourceSwitch.requiresAuthorConfirmation(title:"远航",author:"",otherTitle:"远航续",otherAuthor:"甲"))
+    }
     func testSwitchPosition()throws{
         let old=LibraryRecord(fields:["bookUrl":.string("old"),"origin":.string("a"),"name":.string("小说"),"author":.string("作者"),"durChapterTitle":.string("一"),"durChapterIndex":.integer(5),"durChapterPos":.integer(123),"customTag":.string("favorite")])
         let new=LibraryRecord(fields:["bookUrl":.string("new"),"origin":.string("b"),"name":.string("小说"),"author":.string("作者")])

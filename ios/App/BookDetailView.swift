@@ -26,6 +26,7 @@ import UniformTypeIdentifiers
     @State private var switchConfirm=false
     @State private var switchWarning=""
     @State private var switchAllowed=false
+    @State private var needsAuthorConfirmation=false
     @State private var detail:BookDetail?
     @State private var work:Task<Void,Never>?
     @State private var cover:UIImage?
@@ -76,7 +77,7 @@ import UniformTypeIdentifiers
                         Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters.filter{SourceSwitch.isReadable($0)},id:\.url){Text($0.title).tag(Optional($0.index))}}
                         Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil || !switchAllowed)
                         if !switchWarning.isEmpty{Text(switchWarning).font(.caption).foregroundStyle(.secondary)}
-                        Text("换源后从选定章节开头开始；旧章节位置会保留为记录，正文字符偏移不能直接对应。").font(.caption)
+                        Text("新版本从所选章节开头阅读。原书、进度、书签和下载仍保留在书架。").font(.caption)
                     }
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
@@ -123,7 +124,7 @@ import UniformTypeIdentifiers
             loadCover()
             load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
-        .confirmationDialog("替换原书源及目录？",isPresented:$switchConfirm,titleVisibility:.visible){Button("确认替换"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text("只有新书籍和目录保存成功后才会移除旧记录；旧字符位置保存在换源记录。")}
+        .confirmationDialog("确认切换到新书源？",isPresented:$switchConfirm,titleVisibility:.visible){Button(needsAuthorConfirmation ? "我已核对是同一本书" : "确认换源"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text(needsAuthorConfirmation ? "作者信息不全，请核对书名、简介和目录后再确认。原书会保留。" : "新版本加入书架，原书及下载保留。")}
         .onDisappear{work?.cancel();coverWork?.cancel()}
     }
     @ViewBuilder private var detailMenuItems:some View{
@@ -161,9 +162,10 @@ import UniformTypeIdentifiers
                 if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{alreadySaved=true}
                 if let old=switchFrom {
                     let oldChapters=try await repository.libraryChapters(bookID:old.id)
-                    switchAllowed=SourceSwitch.catalogCoverage(old:oldChapters,new:loaded.chapters) && SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:loaded.book.title,otherAuthor:loaded.book.author)
-                    suggested=SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
-                    switchWarning = !switchAllowed ? "目录明显缩短或书名作者不一致，不能换源；原书保留。" : (suggested==nil ? "没有唯一匹配章节，请手动选择。" : "已匹配原章节；提交前将验证正文。")
+                    needsAuthorConfirmation=SourceSwitch.requiresAuthorConfirmation(title:old.title,author:old.author,otherTitle:loaded.book.title,otherAuthor:loaded.book.author)
+                    switchAllowed=SourceSwitch.catalogCoverage(old:oldChapters,new:loaded.chapters) && (needsAuthorConfirmation || SourceSwitch.matchesBook(title:old.title,author:old.author,otherTitle:loaded.book.title,otherAuthor:loaded.book.author))
+                    suggested=needsAuthorConfirmation ? nil : SourceSwitch.suggestedChapter(previous:old,oldChapters:oldChapters,newChapters:loaded.chapters)
+                    switchWarning = !switchAllowed ? "目录明显缩短或书名作者不一致，不能换源；原书保留。" : needsAuthorConfirmation ? "作者信息不全，请核对简介并手动选择章节。" : (suggested==nil ? "没有唯一匹配章节，请手动选择。" : "已匹配原章节；提交前将验证正文。")
                 }
                 guard try await repository.load().contains(source),granted.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try Task.checkCancellation()
@@ -208,13 +210,13 @@ import UniformTypeIdentifiers
                 guard let permission=activePermission,permission.isReusable(for:source,issuer:transport.authorizationStore),try await repository.load().contains(source),let chapter=detail.chapters.first(where:{$0.index==index}) else{throw SearchFailure.permission}
                 let oldChapters=try await repository.libraryChapters(bookID:old.id)
                 guard SourceSwitch.catalogCoverage(old:oldChapters,new:detail.chapters) else{throw SearchFailure.invalidResponse}
-                let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index)
+                let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index,confirmUnknownAuthor:needsAuthorConfirmation)
                 status="正在验证目标章节正文"
                 let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:permission,knownChapters:detail.chapters)
                 _=try await ChapterLoader(transport:transport,cache:detailCache).load(plan,refresh:true)
                 try Task.checkCancellation()
                 guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
-                try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source)
+                try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source,keepOriginal:true)
                 saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source,permission)
             }catch is CancellationError{status="换源已取消，原书保留"}catch{status="换源失败：目标正文、目录、授权或书架记录校验未通过；原书保留。"}
         }
@@ -375,7 +377,7 @@ import UniformTypeIdentifiers
     private var shelfFilePresentation:some View{
         shelfGroupPresentation
             .fileExporter(isPresented:$shelfExport,document:shelfFile,contentType:.json,defaultFilename:"books.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-            .confirmationDialog("清除选中书籍的离线缓存？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("清除",role:.destructive){clearSelectedCache()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
+            .confirmationDialog("移除选中书籍的下载？",isPresented:$clearCacheConfirm,titleVisibility:.visible){Button("移除下载",role:.destructive){removeSelectedDownloads()}}message:{Text("保留书架、阅读进度和本地原书；移除离线章节和下载任务。")}
             .sheet(item:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:$0,repository:repository)}
             .sheet(item:$details,onDismiss:{Task{await reload()}}){book in NavigationStack{SavedTOCView(book:book,repository:repository,records:records,transport:transport,cache:cache)}}
             .sheet(isPresented:$importing,onDismiss:{Task{await reload()}}){TXTImportView(repository:repository)}
@@ -506,7 +508,7 @@ import UniformTypeIdentifiers
                 Spacer();Menu{
                     Button("允许更新",systemImage:"checkmark.circle"){setSelectedUpdate(true)}
                     Button("禁止更新",systemImage:"minus.circle"){setSelectedUpdate(false)}
-                    Button("清除缓存",systemImage:"trash"){clearCacheConfirm=true}
+                    Button("移除下载",systemImage:"trash"){clearCacheConfirm=true}
                     Button("更新目录",systemImage:"arrow.clockwise"){batchRefresh=true}
                     Button("调整顺序",systemImage:"arrow.up.arrow.down"){openManualOrder()}.disabled(books.count<2 || books.count>4096)
                 }label:{Label("更多",systemImage:"ellipsis.circle")}
@@ -696,7 +698,7 @@ import UniformTypeIdentifiers
         }
     }
     private func setSelectedUpdate(_ enabled:Bool){let ids=selection;Task{@MainActor in do{try await repository.setShelfCanUpdate(ids:ids,enabled:enabled);await reload()}catch{self.error=error.localizedDescription}}}
-    private func clearSelectedCache(){let ids=selection;Task{@MainActor in do{for id in ids{try await repository.clearOffline(bookID:id,removeContent:true)};await reload()}catch{self.error=error.localizedDescription}}}
+    private func removeSelectedDownloads(){let ids=selection;Task{@MainActor in do{for id in ids{try await repository.clearOffline(bookID:id,removeContent:true)};await reload()}catch{self.error=error.localizedDescription}}}
     private var filterSection:some View{
         Section{
             Picker("分组",selection:$group){
@@ -1017,7 +1019,7 @@ import UniformTypeIdentifiers
                 try await repository.refreshAuthorizedBook(expected:baseline,refreshed:result.book,chapters:result.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                 await reload()
                 refreshStatus="目录已更新 · \(result.chapters.count) 章"
-            }catch is CancellationError{refreshStatus="已取消更新"}catch{if !Task.isCancelled{try? await repository.markShelfRefreshFailure(expected:baseline,source:source)};refreshStatus="目录更新失败，旧数据未被替换"}
+            }catch is CancellationError{refreshStatus="已取消更新"}catch is ReadingStateError{refreshStatus="目录或下载有变化，已保留原数据。请先核对下载任务，或重新打开本书。"}catch{if !Task.isCancelled{try? await repository.markShelfRefreshFailure(expected:baseline,source:source)};refreshStatus="目录更新失败，旧数据未被替换"}
         }
     }
     private func reload()async{
