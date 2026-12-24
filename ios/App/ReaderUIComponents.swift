@@ -257,9 +257,12 @@ struct ReaderAnchoredMenu<MenuContent:View>:View{
     var body:some View{
         Button{presented.toggle()}label:{
             HStack(spacing:6){
-                if showTitle{Text(LocalizedStringKey(title))}
-                Image(systemName:symbol)
-            }.frame(minWidth:32,minHeight:44).contentShape(Rectangle())
+                if showTitle{Text(LocalizedStringKey(title)).lineLimit(1).fixedSize(horizontal:true,vertical:false)}
+                Image(systemName:symbol).imageScale(showTitle ? .small:.medium)
+            }.padding(.horizontal,showTitle ? 5:0)
+                .frame(minWidth:showTitle ? 76:32,minHeight:44)
+                .fixedSize(horizontal:showTitle,vertical:false)
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(LocalizedStringKey(title))
             .popover(isPresented:$presented,attachmentAnchor:.rect(.bounds),arrowEdge:.top){
                 ScrollView{

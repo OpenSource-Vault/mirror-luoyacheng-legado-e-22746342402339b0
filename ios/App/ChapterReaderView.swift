@@ -193,6 +193,14 @@ import LocalBookCore
         .statusBarHidden(layout.hideStatusBar)
         .persistentSystemOverlays(layout.hideStatusBar ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
+        .overlay{
+            if readerMenuVisible && !interfaceSheet && !inlineSelection{
+                // Dismiss on taps outside the controls. Never forward a tap
+                // through the floating toolbar to TextKit or a page gesture.
+                Color.clear.contentShape(Rectangle()).onTapGesture{readerMenuVisible=false}
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
         .overlay {
             if interfaceSheet { liveLayoutPanel.transition(.opacity) }
@@ -701,12 +709,10 @@ import LocalBookCore
                 Text(layout.pageSlider ? "第 \(page+1) / \(pages.count) 页":"第 \(position+1) / \(chapters.count) 章")
                     .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                 HStack(spacing:10){
-                    Button{readerMenuVisible=false;changeChapter(-1)}label:{Image(systemName:"chevron.left").frame(width:36,height:44)}
-                        .accessibilityLabel("上一章").disabled(position==0 || work != nil)
+                    adjacentChapterControl(-1)
                     ReaderCompactSlider(value:$sliderPosition,maximum:Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),label:"阅读进度",onCommit:commitSlider)
                         .frame(height:44).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
-                    Button{readerMenuVisible=false;changeChapter(1)}label:{Image(systemName:"chevron.right").frame(width:36,height:44)}
-                        .accessibilityLabel("下一章").disabled(position+1>=chapters.count || work != nil)
+                    adjacentChapterControl(1)
                 }
             }.padding(.horizontal,8).padding(.top,5).readerGlass(radius:25)
             HStack(spacing:0){
@@ -717,6 +723,21 @@ import LocalBookCore
             }.padding(.vertical,6).readerGlass(radius:26)
         }.buttonStyle(.plain).foregroundStyle(Color.primary).padding(.horizontal,12).padding(.bottom,4)
             .transition(.move(edge:.bottom).combined(with:.opacity))
+    }
+    private func adjacentChapterControl(_ direction:Int)->some View{
+        let title=direction<0 ? "上一章":"下一章"
+        return Button{
+            guard work==nil,chapters.indices.contains(position+direction) else{return}
+            changeChapter(direction)
+            readerMenuVisible=false
+        }label:{
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                .frame(minWidth:54,maxWidth:84,minHeight:44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(direction<0 ? "reader.previousChapter":"reader.nextChapter")
+        .accessibilityLabel(Text(title))
+        .disabled(!chapters.indices.contains(position+direction) || work != nil)
     }
     private func commitSlider(){
         endSelection()

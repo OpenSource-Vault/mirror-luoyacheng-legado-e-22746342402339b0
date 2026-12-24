@@ -197,6 +197,8 @@
 
 - [8474b35 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51665164247) 通过编译。界面测试 iPhone 失败 5 项，iPad 失败 8 项。使用实际 UI 层级修复 iPad 顶部标签、搜索遮挡模式按钮、订阅分类点击和设置返回后关闭按钮缺失。此轮仅生成中间应用包。
 
+- [a77808f 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51670030569) 两端各 14/15 通过。改字号和旋转后，点击下一章关闭了浮层，界面层级仍显示第一章。不能仅靠日志认定手势分发的具体原因。更换两侧章节按钮为明确文字和完整矩形点击区，隔离底层手势，新增可点性和尺寸断言。实测发现页左上按钮只露出箭头，同时修正标题宽度。
+
 ## 6. 关键实现与兼容性说明
 
 ### 6.1 发现与订阅

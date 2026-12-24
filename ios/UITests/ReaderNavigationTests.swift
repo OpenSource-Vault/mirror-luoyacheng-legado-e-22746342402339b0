@@ -337,6 +337,12 @@ final class ReaderNavigationTests: XCTestCase {
             app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
             let control=app.buttons.matching(NSPredicate(format:"label == %@",label)).firstMatch
             XCTAssertTrue(control.waitForExistence(timeout:10) && control.isEnabled,app.debugDescription)
+            XCTAssertTrue(control.isHittable,app.debugDescription)
+            if label=="下一章"{
+                XCTAssertEqual(control.identifier,"reader.nextChapter")
+                XCTAssertGreaterThanOrEqual(control.frame.height,44)
+                XCTAssertGreaterThanOrEqual(control.frame.width,44)
+            }
             control.tap()
         }
         func rotate(_ orientation:UIDeviceOrientation) {
