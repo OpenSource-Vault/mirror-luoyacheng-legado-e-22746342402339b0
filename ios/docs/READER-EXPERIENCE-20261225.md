@@ -9,7 +9,7 @@
 
 本轮已经修改实际应用代码，覆盖书架、搜索、详情、阅读器、目录、主题设置、发现、订阅、统计、文件管理和相关工具。底部一级导航调整为 **书架 / 发现 / 统计 / 搜索 / 设置**；发现与订阅共用一个入口，在左上标题菜单切换，右侧保留当前模式的操作。
 
-本文件记录的是待原生验证的开发候选版本。已完成 Swift 文件的 tree-sitter 语法检查、`native-ui-audit.py` 静态检查和差异格式检查；尚未据此宣称 Swift 编译、模拟器操作、真实书源、真机安装或 IPA 验收通过。最终提交、工作流运行和产物信息由本轮负责人填写第 13 节。
+本文件记录的是待原生验证的开发候选版本。已完成 42 个修改或新增 Swift 文件的 tree-sitter 语法检查、`native-ui-audit.py` 静态检查、workflow YAML 与内嵌 shell 语法检查，以及差异格式检查；尚未据此宣称 Swift 编译、模拟器操作、真实书源、真机安装或 IPA 验收通过。代码和本文已实际推送至 GitHub；当前构建阻塞与继续方式记录在第 13 节。
 
 用户的完整目标是把 Android「阅读」的小说获取与管理功能，与优秀本地阅读器的阅读和排版体验结合。本轮先处理影响操作的故障和不一致界面，并加入有实际数据支持的统计和新翻页方式。**本轮不代表已经完整实现 Android 阅读全部功能，也不代表所有书源均已兼容。**
 
@@ -419,17 +419,36 @@ ios/UITests/DiscoverSubscriptionNavigationTests.swift
 | --- | --- |
 | 候选代码提交 SHA | `a345254c0266806389a1cd08efe951d48ad75f94` |
 | 草稿 PR | [#3：iOS rc.13 阅读交互与统计](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3)，以 `codex/ios-legado-completion` 为 base，仅审阅本轮差异 |
-| Stage E 运行 URL / Run ID | 待运行 |
+| Stage E 运行 URL / Run ID | 未启动；新代码与文档提交查询均无工作流运行，见下方具体阻塞 |
 | Swift 单元测试结果 | 待运行 |
 | iPhone UI 测试与设备信息 | 待运行 |
 | iPad UI 测试与设备信息 | 待运行 |
 | ARM64 构建与包验证 | 待运行 |
-| 开发 IPA 实际文件名和下载链接 | 待生成 |
+| 开发 IPA 实际文件名和下载链接 | 尚未生成，不能用 rc.12 旧包代替 |
 | IPA SHA-256 | 待生成 |
 | 包内版本/Build 核对 | 目标 rc.13 / 37，待验证产物 |
 | 真机签名安装、升级与核心回归 | 待运行 |
 | 真实书源和订阅验收清单 | 待补 |
 | 本轮剩余问题与证据链接 | 依据实际回归补充，不以空表表示全部通过 |
+
+### 13.1 当前构建阻塞与继续方式
+
+GitHub 连接已成功创建分支、上传 46 个代码文件及本文、创建草稿 PR #3。该连接当前可用工具没有 `workflow_dispatch` 启动接口；本机没有已登录的 GitHub CLI 或 Xcode。因此转到 GitHub 的手动工作流页面继续。
+
+云浏览器显示 GitHub 登录页，本轮未提供可用的 ChatGPT Passwords 工具，无法自动完成密码登录。没有尝试读取凭据、改变发布门禁或用推送触发器替代已经约定的手动验证。需要在已打开的云浏览器完成 GitHub 登录后继续。
+
+启动参数已准备好：
+
+| 项目 | 值 |
+| --- | --- |
+| 工作流 | [iOS CI](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/workflows/ios-ci.yml) |
+| Branch | `codex/ios-reader-experience-20261225` |
+| Stage | `E` |
+| build_device | `true` |
+| 代码基线 | `a345254c0266806389a1cd08efe951d48ad75f94`；之后的文档提交不改变代码 |
+| 期望产物 | 当前提交的 ARM64 开发 IPA、Swift/模拟器测试日志及截图 |
+
+继续工作时先读取 PR #3 最新 HEAD，再手动启动上述构建；根据失败日志修复和复验，取得真实产物后填写上表。不要重新实施本轮已经提交的修复，不要把“存在工作流配置”写成“已运行成功”。
 
 ## 14. 可核查资料
 
