@@ -27,9 +27,9 @@ jobs:
       github.ref == 'refs/heads/legado-E-iOS-e1-validation' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ios-legado-completion' &&
        inputs.stage == 'E' && inputs.build_device == true)
-    # The task branch can cross-compile iPhoneOS ARM64 even when GitHub's
-    # Apple Silicon pool has no capacity. Keep the release runner unchanged.
-    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 'macos-15-intel' || 'macos-15' }}
+    # Keep release hosts unchanged. Task validation can fall back to the
+    # regular pool on a manual re-run. Both hosts target iPhoneOS ARM64.
+    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && github.run_attempt == '1' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 75 || 45 }}
     outputs:
       stage: ${{ steps.options.outputs.stage }}
@@ -104,7 +104,29 @@ jobs:
       - name: Generate project
         if: steps.options.outputs.stage != 'T'
         run: |
-          brew install xcodegen librsvg
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion && "$(uname -m)" == x86_64 ]]; then
+            # No current Intel macOS Homebrew bottles. Use upstream universal
+            # XcodeGen and conda-forge librsvg, isolated from the app build.
+            root="$RUNNER_TEMP/project-tools"
+            mkdir -p "$root"
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.artifactbundle.zip -o "$root/generator.zip"
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64 -o "$root/micromamba"
+            (cd "$root" && printf '%s\n' \
+              'ff0f326038509375ba0406181d6c3c395250c0a451e0a4cf4e7f918a6ee27529  generator.zip' \
+              '0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  micromamba' | shasum -a 256 -c -)
+            unzip -q "$root/generator.zip" -d "$root"
+            chmod +x "$root/micromamba"
+            MAMBA_ROOT_PREFIX="$root/mamba" "$root/micromamba" create -y --no-rc -p "$root/svg" \
+              --override-channels -c conda-forge 'librsvg=2.62.4=h43ae438_0'
+            export PATH="$root/xcodegen.artifactbundle/xcodegen-2.49.1-macosx/bin:$PATH:$root/svg/bin"
+            xcodegen --version
+            rsvg-convert --version
+          else
+            brew install xcodegen librsvg
+          fi
           bash scripts/generate-project.sh
       - name: Build unsigned simulator app
         if: steps.options.outputs.stage != 'T'
