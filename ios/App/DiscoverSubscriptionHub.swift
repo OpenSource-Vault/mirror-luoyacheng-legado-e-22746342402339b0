@@ -73,22 +73,22 @@ enum DiscoverSubscriptionMode:String,CaseIterable,Identifiable {
                 ContentUnavailableView("发现与订阅已隐藏",systemImage:"safari")
             }else if mode == .discover{
                 ExploreView(records:$records,transport:transport,repository:repository,loginRegistry:loginRegistry,
-                            browseState:discoveryState,showsNavigationTitle:false)
+                            browseState:discoveryState,showsNavigationTitle:modes.count==1)
             }else{
                 OriginalRSSHomeView(sources:$records,repository:repository,transport:transport,loginRegistry:loginRegistry,
-                                    browseState:subscriptionState,showsNavigationTitle:false)
+                                    browseState:subscriptionState,showsNavigationTitle:modes.count==1)
             }
         }
-        .navigationTitle("")
+        .navigationTitle(modes.count==1 ? mode.title:"")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar{
-            ToolbarItem(placement:.topBarLeading){
+            if modes.count>1{ToolbarItem(placement:.topBarLeading){
                 ReaderAnchoredMenu(title:mode.title,symbol:"chevron.down",showTitle:true,width:220){
                     ForEach(modes){item in
                         ReaderMenuButton(title:item.title,symbol:item.symbol,selected:mode==item){mode=item}
                     }
                 }.font(.headline).accessibilityIdentifier("discoverSubscription.mode")
-            }
+            }}
         }
         .onChange(of:showDiscovery){_,_ in normalizeMode()}
         .onChange(of:showSubscriptions){_,_ in normalizeMode()}
@@ -97,4 +97,40 @@ enum DiscoverSubscriptionMode:String,CaseIterable,Identifiable {
         .onAppear{normalizeMode()}
     }
     private func normalizeMode(){if !modes.contains(mode),let first=modes.first{mode=first}}
+}
+
+/// Inline filters keep the mode picker and management actions visible while
+/// searching. The native navigation-bar search presentation hides both.
+@MainActor struct SourceFilterField:UIViewRepresentable{
+    @Binding var text:String
+    let prompt:String
+    func makeCoordinator()->Coordinator{Coordinator(text:$text)}
+    func makeUIView(context:Context)->UISearchBar{
+        let bar=UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.autocapitalizationType = .none
+        bar.autocorrectionType = .no
+        bar.delegate=context.coordinator
+        return bar
+    }
+    func updateUIView(_ bar:UISearchBar,context:Context){
+        context.coordinator.text=$text
+        bar.placeholder=prompt
+        if bar.searchTextField.markedTextRange==nil,bar.text != text{bar.text=text}
+    }
+    static func dismantleUIView(_ bar:UISearchBar,coordinator:Coordinator){
+        bar.delegate=nil
+        bar.resignFirstResponder()
+    }
+    @MainActor final class Coordinator:NSObject,UISearchBarDelegate{
+        var text:Binding<String>
+        init(text:Binding<String>){self.text=text}
+        func searchBar(_ searchBar:UISearchBar,textDidChange searchText:String){
+            if searchBar.searchTextField.markedTextRange==nil{text.wrappedValue=searchText}
+        }
+        func searchBarSearchButtonClicked(_ searchBar:UISearchBar){
+            text.wrappedValue=searchBar.text ?? ""
+            searchBar.resignFirstResponder()
+        }
+    }
 }

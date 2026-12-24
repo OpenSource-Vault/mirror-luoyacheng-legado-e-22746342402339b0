@@ -60,6 +60,15 @@ final class ReaderNavigationTests: XCTestCase {
         return item
     }
 
+    @MainActor private func closeReadingSettings(in app:XCUIApplication){
+        let close=app.buttons.matching(identifier:"reader.layout.close").firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertTrue(close.isHittable,app.debugDescription)
+        close.tap()
+        let gone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:close)
+        XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:10),.completed,app.debugDescription)
+    }
+
     @MainActor private func openQueue(_ app:XCUIApplication) {
         app.launch()
         XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
@@ -363,7 +372,7 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(identifier:"reader.layout.close").firstMatch.exists)
         app.navigationBars.buttons.firstMatch.tap()
         require("其他设置",in:app)
-        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        closeReadingSettings(in:app)
         let adjusted=try viewport(1)
         XCTAssertEqual(adjusted.font,original.font+1,accuracy:0.01)
         XCTAssertTrue(adjusted.line.contains(original.line.lowerBound),"\(original) -> \(adjusted)")
@@ -559,8 +568,9 @@ final class ReaderNavigationTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         require("阅读与翻页",in:app)
         require("其他设置",in:app)
+        capture("reading-settings-root")
         XCTAssertTrue(text.exists,"Back from typography must retain the reading screen")
-        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        closeReadingSettings(in:app)
         XCTAssertEqual(text.identifier,before)
         capture("selection-copy-and-settings-back")
         app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
@@ -612,7 +622,7 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(identifier:"reader.layout.close").firstMatch.exists)
         app.navigationBars.buttons.firstMatch.tap()
         require("其他设置",in:app)
-        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        closeReadingSettings(in:app)
         let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
         XCTAssertTrue(page.waitForExistence(timeout:10))
         let first=page.label

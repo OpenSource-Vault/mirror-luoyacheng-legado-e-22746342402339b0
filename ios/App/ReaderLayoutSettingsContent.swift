@@ -64,15 +64,23 @@ enum ReaderLayoutRoute:Hashable{
         Binding(get:{preferences.layout[keyPath:key]},set:{var value=preferences.layout;value[keyPath:key]=$0;preferences.layout=value})
     }
     var body:some View{
-        contents.navigationTitle(route.title).readerThemedNavigation()
-            .toolbar{
-                if route == .root,let onClose{
-                    ToolbarItem(placement:.confirmationAction){
-                        Button(action:onClose){Image(systemName:"xmark")}
+        if route == .root,let onClose{
+            // Keep the control in the panel. The host reader hides its own
+            // navigation bar and can replace a toolbar item when popping.
+            home.readerCanvas().toolbar(.hidden,for:.navigationBar)
+                .safeAreaInset(edge:.top,spacing:0){
+                    HStack{
+                        Text(route.title).font(.headline).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button(action:onClose){
+                            Image(systemName:"xmark").frame(width:44,height:44).contentShape(Circle())
+                        }.buttonStyle(.plain).readerGlass(radius:22)
                             .accessibilityLabel("关闭阅读设置").accessibilityIdentifier("reader.layout.close")
-                    }
+                    }.padding(.horizontal,16).padding(.top,6)
                 }
-            }
+        }else{
+            contents.navigationTitle(route.title).readerThemedNavigation()
+        }
     }
     @ViewBuilder private var contents:some View{
         switch route{

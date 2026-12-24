@@ -5,6 +5,10 @@ import UIKit
 /// Generated local fixtures exercise actual navigation and SQLite state. These
 /// tests never press a network-refresh confirmation or load a remote article.
 final class DiscoverSubscriptionNavigationTests:XCTestCase {
+    @MainActor private func capture(_ name:String){
+        let screenshot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+        screenshot.name=name;screenshot.lifetime = .keepAlways;add(screenshot)
+    }
     @MainActor private func application()->XCUIApplication{
         let app=XCUIApplication()
         app.launchArguments=["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
@@ -59,6 +63,7 @@ final class DiscoverSubscriptionNavigationTests:XCTestCase {
         search.tap();search.typeText("海岸\n")
         _=requireID(coast,in:app)
         XCTAssertFalse(app.descendants(matching:.any).matching(identifier:mountain).firstMatch.exists)
+        capture("discovery-filter")
         mode("订阅",in:app)
         _=requireID("feeds.source.rss:https://feeds.example.test/coast",in:app)
         _=requireID("feeds.source.rss:https://feeds.example.test/mountain",in:app)
@@ -113,7 +118,9 @@ final class DiscoverSubscriptionNavigationTests:XCTestCase {
         XCTAssertTrue(app.buttons["取消收藏"].waitForExistence(timeout:10))
         back(app)
         requireID("feeds.categories",in:app).tap()
+        capture("rss-categories")
         chooseMenuItem("往期",in:app)
+        capture("rss-archive")
         requireText("山路与晨光",in:app).tap()
         _=requireID("feeds.article.body",in:app)
         back(app)

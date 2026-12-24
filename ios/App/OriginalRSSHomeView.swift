@@ -33,6 +33,16 @@ import WebLoginCore
         _browseState=StateObject(wrappedValue:browseState ?? SubscriptionBrowseState())
     }
     var body:some View{
+        if showsNavigationTitle{
+            sourceList.searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
+        }else{
+            sourceList.safeAreaInset(edge:.top,spacing:0){
+                SourceFilterField(text:$browseState.keyword,prompt:"筛选订阅源")
+                    .frame(height:52).padding(.horizontal,8).background{ReaderPageBackground()}
+            }.scrollDismissesKeyboard(.interactively)
+        }
+    }
+    private var sourceList:some View{
         List{
             if visible.isEmpty{ContentUnavailableView("暂无匹配的订阅源",systemImage:"newspaper",description:Text("请在订阅源管理中添加来源，或调整搜索与分组。"))}
             Section{
@@ -69,7 +79,7 @@ import WebLoginCore
             }
             ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}.accessibilityLabel("订阅源管理")}
         }
-        .searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
+
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
         .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{
             try loginRegistry.authorizationStore.revoke(sourceKey:source.id)

@@ -195,6 +195,8 @@
 
 - 阶段 6 [首次 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51662690797) 在 1df1031 通过 Swift 498 项，4 项因缺少外部输入跳过。模拟器编译在 ReaderApp.swift 第 78 行失败。统计页使用的 LibraryRecord 缺少 SigmaCore 导入，补齐后复验。本次运行未生成 IPA。
 
+- [8474b35 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51665164247) 通过编译。界面测试 iPhone 失败 5 项，iPad 失败 8 项。使用实际 UI 层级修复 iPad 顶部标签、搜索遮挡模式按钮、订阅分类点击和设置返回后关闭按钮缺失。此轮仅生成中间应用包。
+
 ## 6. 关键实现与兼容性说明
 
 ### 6.1 发现与订阅

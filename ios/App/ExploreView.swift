@@ -37,6 +37,16 @@ import WebLoginCore
         (browseState.sourceGroup == nil || source.groups.contains(browseState.sourceGroup ?? "")) && source.matchesHomeQuery(browseState.keyword)
     }}
     var body:some View{
+        if showsNavigationTitle{
+            sourceList.searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
+        }else{
+            sourceList.safeAreaInset(edge:.top,spacing:0){
+                SourceFilterField(text:$browseState.keyword,prompt:"筛选发现源")
+                    .frame(height:52).padding(.horizontal,8).background{ReaderPageBackground()}
+            }.scrollDismissesKeyboard(.interactively)
+        }
+    }
+    private var sourceList:some View{
         List{
             if shown.isEmpty{
                 ContentUnavailableView(eligible.isEmpty ? "暂无发现源":"没有匹配的发现源",systemImage:"safari",
@@ -67,7 +77,7 @@ import WebLoginCore
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}
         .navigationTitle(showsNavigationTitle ? "发现":"").readerThemedNavigation(root:true)
-        .searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
+
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
                 ReaderAnchoredMenu(title:"发现源分组",symbol:"rectangle.3.group",width:260){

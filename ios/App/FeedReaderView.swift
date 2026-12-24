@@ -44,6 +44,7 @@ import NetworkCore
     @State private var showHistory=false
     @State private var categories:[OriginalFeedCategory]=[]
     @State private var categorySource:SourceDocument?
+    @State private var showingCategories=false
     @State private var categoryID:String?
     @State private var categoryConfirm=false
     private var selectedCategory:OriginalFeedCategory?{categories.first{$0.id==categoryID} ?? categories.first}
@@ -162,15 +163,24 @@ import NetworkCore
                 }label:{Image(systemName:"plus")}}
             }
         }
-    private var categoryTabs:some View{
-        ReaderAnchoredMenu(title:selectedCategory?.title.isEmpty == false ? (selectedCategory?.title ?? "全部"):"全部",symbol:"chevron.down",showTitle:true,width:280){
+    @ViewBuilder private var categoryTabs:some View{
+        Button{showingCategories.toggle()}label:{
+            HStack{
+                Label(selectedCategory?.title.isEmpty == false ? (selectedCategory?.title ?? "全部"):"全部",systemImage:"folder")
+                Spacer()
+                Image(systemName:showingCategories ? "chevron.up":"chevron.down").foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(work != nil).accessibilityIdentifier("feeds.categories")
+        if showingCategories{
             ForEach(categories){category in
-                ReaderMenuButton(title:category.title.isEmpty ? "全部":category.title,symbol:"folder",selected:selectedCategory?.id==category.id){
+                Button{
                     guard work==nil,categories.contains(where:{$0.id==category.id}) else{return}
                     resetPrompts();categoryID=category.id;message="";refreshFailed=false
-                }
+                }label:{
+                    ReaderChoiceRow(title:category.title.isEmpty ? "全部":category.title,symbol:"folder",selected:selectedCategory?.id==category.id)
+                }.buttonStyle(.plain).disabled(work != nil)
             }
-        }.disabled(work != nil).accessibilityIdentifier("feeds.categories")
+        }
     }
     private func loadCategories(prompt:Bool){
         guard let selected else{categories=[];categoryID=nil;categorySource=nil;return}
@@ -284,7 +294,7 @@ import NetworkCore
         }catch{if pageActive,reloadID==token{message="读取订阅失败："+error.localizedDescription};return false}
     }
     private func resetPrompts(){
-        confirmation=false;categoryConfirm=false;clearing=false;batchConfirmation=false
+        showingCategories=false;confirmation=false;categoryConfirm=false;clearing=false;batchConfirmation=false
         lastRefreshAllowedScript=false
     }
     private func requestRefresh(){

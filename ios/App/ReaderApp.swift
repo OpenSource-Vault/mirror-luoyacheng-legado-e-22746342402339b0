@@ -164,10 +164,16 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             ForEach(availableSections){item in
                 NavigationStack{
                     destination(item)
+                        .environment(\.horizontalSizeClass,width)
                 }
                 .tabItem{Label(LocalizedStringKey(item.title),systemImage:item.systemIcon)}.tag(item)
             }
-        }.environment(\.readerChrome,chrome)
+        }
+        // Regular-width TabView moves these controls into the navigation bar
+        // on iPad. Keep just the tab container compact. Restore the scene's
+        // actual size class inside every destination for lists and popovers.
+        .environment(\.horizontalSizeClass,.compact)
+        .environment(\.readerChrome,chrome)
     }
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
