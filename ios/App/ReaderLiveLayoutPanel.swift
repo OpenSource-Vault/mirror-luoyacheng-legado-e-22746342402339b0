@@ -37,8 +37,9 @@ struct ReaderLiveLayoutPanel:View{
     @Binding var preferences:ReadingPreferences
     @Binding var conversion:ChineseConversion
     let onClose:()->Void
+    let canSetBookAnimation:Bool
     let bookAnimation:OriginalPageAnimation?
-    let changeBookAnimation:((OriginalPageAnimation?) -> Void)?
+    let changeBookAnimation:(OriginalPageAnimation?) -> Void
     private var activeAnimation:OriginalPageAnimation { bookAnimation ?? preferences.layout.animation }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -139,7 +140,7 @@ struct ReaderLiveLayoutPanel:View{
         case 6:
             ReaderCommentStyleControls()
         default:
-            if let changeBookAnimation {
+            if canSetBookAnimation {
                 Toggle("仅为本书设置翻页方式",isOn:Binding(get:{bookAnimation != nil},set:{enabled in
                     changeBookAnimation(enabled ? preferences.layout.animation : nil)
                 }))
@@ -147,7 +148,7 @@ struct ReaderLiveLayoutPanel:View{
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:10){
                 ForEach(OriginalPageAnimation.allCases,id:\.self){mode in
                     Button{
-                        if bookAnimation != nil { changeBookAnimation?(mode) }
+                        if bookAnimation != nil { changeBookAnimation(mode) }
                         else { preferences.layout.animation=mode }
                     }label:{
                         VStack(spacing:5){Image(systemName:mode == .scroll ? "arrow.up.arrow.down":mode == .none ? "doc.text":"book.pages").font(.title2);Text(mode.title).font(.caption)}

@@ -176,9 +176,15 @@ import LocalBookCore
         .persistentSystemOverlays(layout.hideStatusBar ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
-        .overlay{
-            if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,onClose:{interfaceSheet=false},bookAnimation:bookAnimation,changeBookAnimation:currentBook == nil ? nil : setBookAnimation).transition(.opacity)}
-        }.animation(reduceMotion ? nil:.smooth(duration:0.3),value:interfaceSheet)
+        .overlay {
+            if interfaceSheet { liveLayoutPanel.transition(.opacity) }
+        }
+        .animation(reduceMotion ? nil : Animation.smooth(duration:0.3),value:interfaceSheet)
+    }
+    private var liveLayoutPanel:ReaderLiveLayoutPanel {
+        ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,
+                              onClose:{ interfaceSheet=false },canSetBookAnimation:currentBook != nil,
+                              bookAnimation:bookAnimation,changeBookAnimation:{ value in setBookAnimation(value) })
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
         if inlineSelection{
