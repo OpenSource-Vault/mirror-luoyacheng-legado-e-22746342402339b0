@@ -44,6 +44,46 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
         (contentDigest.map{$0.utf8.count==64 && $0.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}} ?? true)
     }
 }
+/// The last few scroll locations of one book. Only adjacent chapter buttons
+/// consult this list. Explicit TOC jumps, bookmarks and boundary pulls win.
+public struct ScrollChapterHistory:Equatable,Sendable {
+    private static let limit=12
+    private var positions:[ReadingPosition]=[]
+    public init() {}
+
+    fileprivate init(_ field:JSONValue?) {
+        guard case .array(let list)=field,list.count<=Self.limit else { return }
+        let decoder=JSONDecoder()
+        for entry in list.reversed() {
+            guard let data=try? JSONEncoder().encode(entry),data.count<=32*1024,
+                  let position=try? decoder.decode(ReadingPosition.self,from:data) else { continue }
+            remember(position)
+        }
+    }
+
+    public mutating func remember(_ value:ReadingPosition) {
+        positions.removeAll { $0.chapterURL==value.chapterURL }
+        guard value.valid,value.contentDigest != nil,let shift=value.scrollLineOffset,
+              value.offset>0 || shift != 0 else { return }
+        positions.insert(value,at:0)
+        if positions.count>Self.limit { positions.removeLast() }
+    }
+
+    public func position(for chapter:ChapterRecord) -> ReadingPosition? {
+        guard chapter.fields["isVolume"] != .bool(true),
+              let value=positions.first(where:{ $0.chapterURL==chapter.url }) else { return nil }
+        // Rebuild the metadata from the current directory after a reorder.
+        return ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,
+                               offset:value.offset,contentDigest:value.contentDigest,
+                               paragraphAnchor:value.paragraphAnchor,scrollLineOffset:value.scrollLineOffset)
+    }
+
+    fileprivate var encoded:JSONValue? {
+        guard !positions.isEmpty,let data=try? JSONEncoder().encode(positions) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self,from:data)
+    }
+}
+
 public struct ReadingBookmark:Codable,Equatable,Sendable,Identifiable {
     public let id:UUID
     public let position:ReadingPosition
@@ -80,6 +120,7 @@ extension LibraryRecord {
         var next=fields;next["readerPageAnimation"]=value.map{.string($0)}
         return LibraryRecord(fields:next)
     }
+    public var scrollChapterHistory:ScrollChapterHistory { ScrollChapterHistory(fields["readerScrollReturns"]) }
     public var readingPosition:ReadingPosition? {
         guard let url=fields["readerChapterURL"]?.string,!url.isEmpty else{return nil}
         let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string,paragraphAnchor:fields["readerParagraphAnchor"]?.string,scrollLineOffset:fields["readerScrollLineOffset"]?.int.flatMap{ScrollLineOffset.bounds.contains($0) ? $0:nil})
@@ -116,6 +157,12 @@ extension LibraryRecord {
         }
         if let position {
             guard position.valid else{throw ReadingStateError.invalid}
+            if fields["readerChapterURL"]?.string != position.chapterURL,let previous=readingPosition,
+               previous.scrollLineOffset != nil || fields["readerScrollReturns"] != nil {
+                var history=scrollChapterHistory
+                history.remember(previous)
+                next["readerScrollReturns"]=history.encoded
+            }
             next["readerChapterURL"] = .string(position.chapterURL)
             next["durChapterIndex"] = .integer(Int64(position.chapterIndex))
             next["durChapterTitle"] = .string(position.chapterTitle)

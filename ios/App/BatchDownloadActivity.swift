@@ -87,12 +87,18 @@ import OfflineCore
                 let changed = jobs.count - result.finished - result.pending
                 if changed > 0 { summary += "，\(changed) 本任务已变更" }
                 if skipped > 0 { summary += "，跳过 \(skipped) 本已有任务或不可下载的书籍" }
-                if let reason = jobs.compactMap({ result.pauses[$0.bookID] }).first {
+                let quotaCount=result.pauses.values.filter { if case .quota = $0 { return true }; return false }.count
+                if quotaCount > 0 { summary += "\n\(quotaCount) 本因书源限制暂停，进度已保留" }
+                if let reason = jobs.compactMap({ result.pauses[$0.bookID] }).first(where:{
+                    if case .quota = $0 { return false }
+                    return true
+                }) {
                     summary += "\n" + reason.message
                 }
                 message = summary
             } catch is CancellationError { message = "批量下载已暂停，已保存章节会自动跳过" }
             catch ReadingStateError.limit { message = "下载范围过大，请减少本次选择的书籍或章节" }
+            catch ReadingStateError.conflict { message = "目录、分组或任务已变化，请核对当前章节后重试" }
             catch { message = "批量任务已变化，请刷新并核对书源和下载范围" }
         }
     }

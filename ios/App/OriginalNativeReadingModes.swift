@@ -28,9 +28,11 @@ import SigmaCore
         view.onLayout={[weak coordinator=context.coordinator,weak view] in if let view{coordinator?.restore(view)}}
         view.accessibilityIdentifier="reader.scroll"
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["READER_UI_TEST_SCROLL"] == "1" {
+        let mode=ProcessInfo.processInfo.environment["READER_UI_TEST_SCROLL"]
+        if mode == "1" || mode == "reflow" {
             view.isAccessibilityElement=true
             view.measureOffset=true
+            view.measureLine=mode == "reflow"
         }
         #endif
         context.coordinator.view=view
@@ -69,14 +71,29 @@ import SigmaCore
         var onLayout:(()->Void)?
         #if DEBUG && targetEnvironment(simulator)
         var measureOffset=false
+        var measureLine=false
+        // Inspect actual glyph geometry after layout, independently of the
+        // requested position. Never send text through test identifiers.
+        private func geometryID(y:Int)->String? {
+            let manager=layoutManager
+            guard textStorage.length>0,manager.numberOfGlyphs>0,
+                  let font=textStorage.attribute(.font,at:0,effectiveRange:nil) as? UIFont else { return nil }
+            let top=CGPoint(x:0,y:max(0,contentOffset.y))
+            let glyph=min(manager.numberOfGlyphs-1,manager.glyphIndex(for:top,in:textContainer))
+            var glyphs=NSRange()
+            _=manager.lineFragmentRect(forGlyphAt:glyph,effectiveRange:&glyphs)
+            let chars=manager.characterRange(forGlyphRange:glyphs,actualGlyphRange:nil)
+            let chapter=textStorage.string.contains("白帆靠岸") ? 2:1
+            return "reader.reflow.\(chapter).\(y).\(Int((font.pointSize*100).rounded())).\(chars.location).\(NSMaxRange(chars))"
+        }
         #endif
         override func layoutSubviews(){
             super.layoutSubviews()
             onLayout?()
             #if DEBUG && targetEnvironment(simulator)
             if measureOffset,let y=Int(exactly:(contentOffset.y*100).rounded()){
-                let id="reader.scroll.\(y)"
-                if accessibilityIdentifier != id { accessibilityIdentifier=id }
+                let id=measureLine ? geometryID(y:y) : "reader.scroll.\(y)"
+                if let id,accessibilityIdentifier != id { accessibilityIdentifier=id }
             }
             #endif
         }
@@ -89,6 +106,8 @@ import SigmaCore
         var pending:Position?
         var last:Position?
         private var size:CGSize = .zero
+        private var containerWidth:CGFloat=0
+        private var restoredHeight:CGFloat?
         private var restoring=false
         private var tracking=false
         private var checkpoint:Task<Void,Never>?
@@ -99,12 +118,19 @@ import SigmaCore
 
         func restore(_ view:UITextView){
             guard !restoring,view.bounds.width>0,view.bounds.height>0,view.textStorage.length>0 else{return}
-            if size != view.bounds.size {
+            // UIKit can publish the new bounds before TextKit updates the
+            // wrapping width or content height. Reuse the original character
+            // through those layouts, never the first glyph of an interim line.
+            let width=view.textContainer.size.width
+            if size != view.bounds.size || containerWidth != width {
                 size=view.bounds.size
+                containerWidth=width
                 stopTracking()
                 pending=last
+            } else if !tracking,let restoredHeight,abs(restoredHeight-view.contentSize.height)>0.5 {
+                pending=last
             }
-            guard let target=pending else{return}
+            guard let target=pending,width>0 else{return}
             restoring=true
             defer{restoring=false}
             let manager=view.layoutManager
@@ -117,6 +143,7 @@ import SigmaCore
             let maxY=max(maximum(view),manager.usedRect(for:view.textContainer).maxY-view.bounds.height)
             let y=ScrollLineOffset.restored(target.shift,lineY:rect.minY,height:rect.height,maximum:maxY)
             pending=nil
+            restoredHeight=view.contentSize.height
             view.setContentOffset(CGPoint(x:0,y:y),animated:false)
         }
 
@@ -155,6 +182,7 @@ import SigmaCore
             }
         }
         func scrollViewWillBeginDragging(_ scrollView:UIScrollView){
+            restoredHeight=nil
             tracking=true
             startedAtTop=scrollView.contentOffset.y<=2
             startedAtBottom=scrollView.contentOffset.y>=maximum(scrollView)-2
@@ -168,7 +196,7 @@ import SigmaCore
             if !decelerate{stopTracking()}
         }
         func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){report();stopTracking()}
-        func scrollViewDidScrollToTop(_ scrollView:UIScrollView){tracking=true;report();stopTracking()}
+        func scrollViewDidScrollToTop(_ scrollView:UIScrollView){restoredHeight=nil;tracking=true;report();stopTracking()}
         @objc func tap(_ recognizer:UITapGestureRecognizer){
             guard recognizer.state == .ended else{return}
             report();parent.onMenu()

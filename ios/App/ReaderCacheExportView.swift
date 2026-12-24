@@ -20,6 +20,9 @@ import BackupCore
     var initialGroup:String?=nil
     @State private var books:[LibraryRecord]=[]
     @State private var jobs:[OfflineJob]=[]
+    @State private var jobsByBook:[String:OfflineJob]=[:]
+    @State private var savedInRange:[UUID:Int]=[:]
+    @State private var quotaRevision=0
     @ObservedObject private var batch = BatchDownloadActivity.shared
     @State private var cancelSelection:[OfflineJob]=[]
     @State private var confirmBatchCancel = false
@@ -58,10 +61,22 @@ import BackupCore
     @State private var lastChapter=1
     private var groups:[String]{Array(Set(books.flatMap(\.shelfGroups))).sorted()}
     private var visible:[LibraryRecord]{ShelfQuery.filter(books,keyword:keyword,group:group,sort:.title)}
+    private var filtered:Bool { group != nil || !keyword.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    private var groupName:String { group.map { $0.isEmpty ? "未分组":"分组 · " + $0 } ?? "全部书籍" }
     private var chosen:[LibraryRecord]{visible.filter{selection.contains($0.id)}}
     var body:some View{lifecycleContent}
     private var listContent:some View{
         List{
+            if filtered {
+                Section {
+                    HStack {
+                        Text(groupName).lineLimit(2)
+                        Spacer()
+                        Text("已选 \(chosen.count) / \(visible.count) 本").foregroundStyle(.secondary)
+                    }.font(.subheadline)
+                    Button("显示全部书籍") { group=nil;keyword="";selection=[] }
+                }
+            }
             queueSection
             if visible.isEmpty{ContentUnavailableView("暂无可缓存或导出的书籍",systemImage:"books.vertical")}
             if !status.isEmpty{Section{Text(status).font(.footnote).foregroundStyle(.secondary)}}
@@ -76,7 +91,7 @@ import BackupCore
                 Button{group=nil;selection=[]}label:{Label("全部",systemImage:group==nil ? "checkmark":"square.stack")}
                 Button{group="";selection=[]}label:{Label("未分组",systemImage:group=="" ? "checkmark":"folder")}
                 ForEach(groups,id:\.self){name in Button{group=name;selection=[]}label:{Label(name,systemImage:group==name ? "checkmark":"folder")}}
-            }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("切换分组").disabled(exportTask != nil)}
+            }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("切换分组").accessibilityIdentifier("batch.groups").disabled(exportTask != nil)}
             ToolbarItem(placement:.topBarTrailing){Menu{menuItems}label:{Image(systemName:"ellipsis")}.accessibilityLabel("更多")}
         }
         .safeAreaInset(edge:.bottom){batchBar}
@@ -84,6 +99,7 @@ import BackupCore
     private var lifecycleContent:some View{
         listContent
         .task(id:batch.revision){if !initialized{initialized=true;group=initialGroup};await reload()}
+        .onChange(of:keyword) { _,_ in selection.formIntersection(Set(visible.map(\.id))) }
         .refreshable{await reload()}
         .fileImporter(isPresented:$chooseFolder,allowedContentTypes:[.folder]){result in
             do{let url=try result.get();runExport(folder:url,dav:nil)}catch{status="未选择导出目录"}
@@ -94,7 +110,7 @@ import BackupCore
         .onDisappear{exportTask?.cancel();davPassword="";davUser=""}
     }
     @ViewBuilder private func bookRow(_ book:LibraryRecord)->some View{
-        let job = jobs.first { $0.bookID == book.id }
+        let job = jobsByBook[book.id]
         let active = batch.progress[book.id]
         VStack(alignment:.leading,spacing:8){
             HStack{
@@ -106,6 +122,9 @@ import BackupCore
                     if !book.author.isEmpty{Text(book.author).font(.caption).foregroundStyle(.secondary)}
                     if let active {
                         Text("本次已保存 \(active.completed) / \(active.total) 章").font(.caption).foregroundStyle(.secondary)
+                    } else if let job, let done=savedInRange[job.id],job.urls.count != totals[book.id] {
+                        Text("任务已保存 \(done) / \(job.urls.count) 章").font(.caption).foregroundStyle(.secondary)
+                        Text("全书已保存 \(counts[book.id] ?? 0) / \(totals[book.id] ?? 0) 章").font(.caption2).foregroundStyle(.secondary)
                     } else {
                         Text("已保存 \(counts[book.id] ?? 0) / \(totals[book.id] ?? 0) 章").font(.caption).foregroundStyle(.secondary)
                     }
@@ -115,6 +134,8 @@ import BackupCore
             }
             if let active {
                 ProgressView(value:Double(active.completed),total:Double(active.total))
+            } else if let job,let done=savedInRange[job.id] {
+                ProgressView(value:Double(done),total:Double(max(1,job.urls.count)))
             } else {
                 ProgressView(value:Double(min(counts[book.id] ?? 0,totals[book.id] ?? 0)),total:Double(max(1,totals[book.id] ?? 0)))
             }
@@ -160,7 +181,7 @@ import BackupCore
                  .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
                     Button("开始下载"){runDownload()}
                  } message: {
-                    Text("已选 \(targets.count) 本，\(downloadEntire ? "下载整本" : "从当前章开始")。仅支持无需登录的普通书源，跳过付费章节和已有任务。离页可继续，额度耗尽时保留进度。")
+                    Text("\(groupName) · 已选 \(targets.count) 本。\(downloadEntire ? "下载整本。" : "从每本书当前章开始，含当前章，未读书从头开始。")仅支持无需登录的普通书源，跳过卷名、付费章节和已有任务。离页可继续。")
                  }
             }
         }.readerBatchBar()
@@ -209,10 +230,15 @@ import BackupCore
     }
     private func reload()async{
         do{
-            books=try await repository.libraryBooks().filter{$0.isTextBook}
-            jobs=try await repository.offlineJobs()
-            let summary = try await repository.offlineCounts()
-            guard !Task.isCancelled else { return }
+            let shelf=try await repository.libraryBooks().filter{$0.isTextBook}
+            let queued=try await repository.offlineJobs()
+            let summary=try await repository.offlineCounts()
+            let ranges=try await repository.savedInRanges(queued)
+            try Task.checkCancellation()
+            books=shelf
+            jobs=queued
+            jobsByBook=Dictionary(queued.map { ($0.bookID,$0) },uniquingKeysWith:{ first,_ in first })
+            savedInRange=ranges
             totals = summary.total
             var cached = summary.saved
             for book in books where book.isLocalBook { cached[book.id] = summary.total[book.id] }
@@ -227,27 +253,68 @@ import BackupCore
         reports = []
         batch.start(books:targets,entire:downloadEntire,sources:records,repository:repository,transport:transport,cache:cache)
     }
-    private var pending: [OfflineJob] { OfflineBatchRunner.pending(jobs) }
+    private func resumeTitle(_ scope:OfflineBatchSelection) -> String {
+        if !scope.holds.isEmpty {
+            if scope.ready.isEmpty { return "等待书源恢复（\(scope.pending.count) 本）" }
+            return "继续可下载的书籍（\(scope.ready.count) 本）"
+        }
+        return filtered ? "继续筛选范围内的批量下载（\(scope.pending.count) 本）" : "继续全部未完成的批量下载（\(scope.pending.count) 本）"
+    }
     @ViewBuilder private var queueSection: some View {
-        if batch.running || !pending.isEmpty || !batch.message.isEmpty {
+        if batch.running {
             Section {
-                if !batch.message.isEmpty { Text(batch.message).font(.subheadline) }
-                if batch.running {
-                    Button("暂停批量下载",systemImage:"pause.circle"){ batch.pause() }
-                } else if !pending.isEmpty {
-                    Button("继续全部未完成的批量下载（\(pending.count) 本）",systemImage:"play.circle") {
-                        batch.start(books:books,pending:pending,sources:records,repository:repository,transport:transport,cache:cache)
-                    }.disabled(exportTask != nil)
-                    Button("取消批量任务",role:.destructive){cancelSelection = pending;confirmBatchCancel=true}.disabled(exportTask != nil)
-                        .confirmationDialog("取消所列的全部批量任务？",isPresented:$confirmBatchCancel,titleVisibility:.visible){
-                            Button("取消任务并保留下载",role:.destructive) { batch.cancel(cancelSelection,repository:repository) }
-                        } message: { Text("涉及所有分组的 \(cancelSelection.count) 本书。单本任务及已下载正文均会保留。") }
-                }
+                Text(batch.message).font(.subheadline)
+                Button("暂停批量下载",systemImage:"pause.circle"){ batch.pause() }
             } header: { Text("批量下载") } footer: {
-                if batch.running || !pending.isEmpty {
-                    Text("任务覆盖所有分组。返回阅读后仍可下载，系统暂停或重新打开应用后可在这里继续。")
+                Text("暂停会停止正在运行的整批任务。离开本页可继续下载。")
+            }
+        } else {
+            let scope=OfflineBatchSelection(jobs:jobs,visible:visible,sources:records,saved:savedInRange,
+                                            grants:transport.authorizationStore)
+            if !scope.pending.isEmpty || !batch.message.isEmpty {
+                Section {
+                    if !batch.message.isEmpty { Text(batch.message).font(.subheadline) }
+                    if !scope.pending.isEmpty {
+                        if !scope.holds.isEmpty {
+                            quotaNotice(scope.holds)
+                        }
+                        Button(resumeTitle(scope),systemImage:"play.circle") {
+                            batch.start(books:visible,pending:scope.ready,sources:records,repository:repository,
+                                        transport:transport,cache:cache)
+                        }.disabled(exportTask != nil || scope.ready.isEmpty)
+                         .accessibilityIdentifier("batch.resume")
+                        Button(filtered ? "取消筛选范围内的批量任务" : "取消批量任务",role:.destructive){
+                            cancelSelection=scope.pending
+                            confirmBatchCancel=true
+                        }.disabled(exportTask != nil)
+                        .confirmationDialog("取消所列的批量任务？",isPresented:$confirmBatchCancel,titleVisibility:.visible){
+                            Button("取消任务并保留下载",role:.destructive) { batch.cancel(cancelSelection,repository:repository) }
+                        } message: {
+                            Text("\(filtered ? "当前筛选范围" : "所有分组")共 \(cancelSelection.count) 本。单本任务及已下载正文均会保留。")
+                        }
+                    }
+                } header: { Text("批量下载") } footer: {
+                    if !scope.pending.isEmpty {
+                        Text(filtered ? "继续和取消只影响筛选出的书。同一本书在多个分组中共用一个任务。" : "当前显示所有分组。重新打开应用后可继续下载未完成章节。")
+                    }
                 }
             }
+        }
+    }
+    private func quotaNotice(_ holds:[OfflineBatchSelection.Hold]) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            ForEach(holds.indices,id:\.self) { index in
+                let hold=holds[index]
+                Text("\(hold.sourceName) · \(hold.count) 本")
+                    .font(.subheadline.weight(.medium))
+                Text(hold.pause.message).font(.footnote).foregroundStyle(.secondary)
+            }
+            Text("已保存章节会自动跳过，到时请手动继续。").font(.footnote)
+        }
+        .task(id:quotaRevision) {
+            // Refresh availability only. Never issue a grant from a timer.
+            do { try await Task.sleep(for:.seconds(5)) } catch { return }
+            quotaRevision &+= 1
         }
     }
     private func safeName(_ book:LibraryRecord)->String{

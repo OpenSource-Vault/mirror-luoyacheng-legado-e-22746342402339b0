@@ -85,6 +85,7 @@ import LocalBookCore
     @State private var saveTask:Task<LibraryRecord?,Never>?
     @State private var anchor=0
     @State private var scrollLineOffset:Int?
+    @State private var scrollReturns=ScrollChapterHistory()
     @State private var expectedDigest:String?
     @State private var expectedParagraph:String?
     @State private var digest:String?
@@ -464,6 +465,7 @@ import LocalBookCore
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
             do{
                 currentBook=try await repository.libraryBook(id:book.id)
+                scrollReturns=currentBook?.scrollChapterHistory ?? ScrollChapterHistory()
                 bookAnimation=currentBook?.readerPageAnimation.flatMap(OriginalPageAnimation.init(rawValue:))
                 if resume,let saved=currentBook?.readingPosition{
                     if let index=chapters.firstIndex(where:{$0.url==saved.chapterURL}){
@@ -703,9 +705,17 @@ import LocalBookCore
     }
     private func changeChapter(_ delta:Int,lastPage:Bool=false,scrollBoundary:Bool=false){
         guard work==nil else{return}
-        if delta>0{recordCompletedChapter(scrollBoundary:scrollBoundary)}
+        // The last paginated page is not reliable evidence of a scroll
+        // reaching the end. Only a real bottom pull completes a scroll chapter.
+        if delta>0,layout.animation != .scroll || scrollBoundary {
+            recordCompletedChapter(scrollBoundary:scrollBoundary)
+        }
         guard chapters.indices.contains(position+delta) else{return}
         let target=chapters[position+delta]
+        if layout.animation == .scroll,!scrollBoundary,!lastPage,let saved=scrollReturns.position(for:target) {
+            jump(to:saved)
+            return
+        }
         jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0),lastPage:lastPage)
     }
     private func updateSize(_ value:CGSize){
@@ -896,6 +906,9 @@ import LocalBookCore
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
         preloadTask?.cancel()
         if !keepAuto{autoReading=false}
+        // The serialized database save can still be in flight during a fast
+        // next/previous pair. Capture the outgoing viewport synchronously too.
+        if index != position,let outgoing=currentPosition { scrollReturns.remember(outgoing) }
         openAtLastPage=lastPage
         inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;scrollText=nil;page=0;anchor=target.offset;scrollLineOffset=target.scrollLineOffset;expectedDigest=target.contentDigest;expectedParagraph=target.paragraphAnchor;digest=nil;message="";readCache()
     }

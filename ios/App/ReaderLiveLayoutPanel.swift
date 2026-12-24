@@ -10,19 +10,19 @@ struct ReaderNumberRow:View{
     var step:Double=1
     var body:some View{
         HStack(spacing:8){
-            Text(title).font(.subheadline)
+            Text(title).font(.subheadline).accessibilityHidden(true)
             Spacer(minLength:4)
             button("minus",delta:-step)
             Text(value.formatted(.number.precision(.fractionLength(0...2))))
                 .font(.system(size:14,weight:.medium,design:.monospaced)).frame(minWidth:40)
+                .accessibilityLabel(title)
+                .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
+                .accessibilityAdjustableAction{direction in
+                    switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
+                }
             button("plus",delta:step)
         }.padding(.vertical,3)
-        .accessibilityElement(children:.ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
-        .accessibilityAdjustableAction{direction in
-            switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
-        }
+        .accessibilityElement(children:.contain)
     }
     private func adjust(_ delta:Double){value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}
     private func button(_ symbol:String,delta:Double)->some View{
@@ -63,7 +63,7 @@ struct ReaderLiveLayoutPanel:View{
                         if section != 0{Button{navigate(0)}label:{Image(systemName:"chevron.left")}}
                         Text(names[section]).font(.headline)
                         Spacer()
-                        Button(action:onClose){Image(systemName:"xmark")}.accessibilityLabel("关闭")
+                        Button(action:onClose){Image(systemName:"xmark")}.accessibilityLabel("关闭").accessibilityIdentifier("reader.layout.close")
                     }.font(.subheadline).buttonStyle(.borderless).padding(12)
                     Divider()
                     ScrollView{VStack(alignment:.leading,spacing:10){panelContent}.padding(14)}

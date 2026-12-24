@@ -13,6 +13,47 @@ public struct OfflineBatchResult: Sendable {
     public let pauses: [String:OfflinePause]
 }
 
+/// A visible book can belong to several groups. Scope by book identity,
+/// retaining original queue order and excluding all single-book tasks.
+public struct OfflineBatchSelection: Sendable {
+    public struct Hold: Sendable {
+        public let sourceName:String
+        public let count:Int
+        public let pause:OfflinePause
+    }
+    public let pending:[OfflineJob]
+    public let ready:[OfflineJob]
+    public let holds:[Hold]
+
+    public init(jobs:[OfflineJob],visible:[LibraryRecord],sources:[SourceDocument],saved:[UUID:Int],
+                grants:SourceAuthorizationStore) {
+        let ids = Set(visible.map(\.id))
+        let queue = OfflineBatchRunner.pending(jobs.filter { ids.contains($0.bookID) })
+        pending = queue
+        var approved = [String:SourceDocument]()
+        for source in sources where source.kind == .book && source.enabled { approved[source.url]=source }
+        var states = [String:SourceQuotaState]()
+        var waiting = [String:Int]()
+        var available = [OfflineJob]()
+        for job in queue {
+            if saved[job.id] != job.urls.count,let source=approved[job.origin] {
+                let state=states[job.origin] ?? grants.downloadResumeState(sourceKey:source.id)
+                states[job.origin]=state
+                if state != .available {
+                    waiting[job.origin,default:0]+=1
+                    continue
+                }
+            }
+            available.append(job)
+        }
+        ready=available
+        holds=waiting.keys.sorted().compactMap { origin in
+            guard let state=states[origin],let source=approved[origin],let count=waiting[origin] else { return nil }
+            return Hold(sourceName:source.name,count:count,pause:.quota(state))
+        }
+    }
+}
+
 /// One explicit action authorizes at most one static GET scope per source.
 /// No timer, automatic regrant, login, POST or source script is involved.
 public actor OfflineBatchRunner {
@@ -73,7 +114,7 @@ public actor OfflineBatchRunner {
                 leases[job.origin] = try grants.grant(sourceKey:source.id,origin:origin,
                     expiresAt:now().addingTimeInterval(1800),purpose:.detail,explicitDownloadResume:resuming)
             } catch SourceAuthorizationError.quota {
-                blocked[job.origin] = .quota(grants.quotaState(sourceKey:source.id))
+                blocked[job.origin] = .quota(grants.downloadResumeState(sourceKey:source.id))
             } catch { blocked[job.origin] = .access }
         }
         download: for job in queue {

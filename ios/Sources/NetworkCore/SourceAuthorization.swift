@@ -162,6 +162,18 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         guard value<UInt64.max else{throw SourceAuthorizationError.invalid}
         return value+1
     }
+    /// Read-only UI projection for an explicit download resume. An expired
+    /// window still waits for live requests. Only grant() can renew a budget.
+    public func downloadResumeState(sourceKey:String) -> SourceQuotaState {
+        lock.lock(); defer { lock.unlock() }
+        guard let window=ledgers[sourceKey] else { return .available }
+        let state=window.ledger.state(until:window.end)
+        if state.exhausted, now() >= window.end {
+            return window.ledger.usage().active == 0 ? .available : .busy
+        }
+        return state
+    }
+
     public func quotaState(sourceKey:String) -> SourceQuotaState {
         lock.lock(); defer { lock.unlock() }
         guard let entry = ledgers[sourceKey] else { return .available }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import XCTest
+import UIKit
 
 /// Drive the same controls as a reader. URL scheme calls can return success
 /// while a system confirmation dialog still obscures the entire interface.
@@ -47,6 +48,94 @@ final class ReaderNavigationTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         require("导入本地书籍")
         capture("back")
+    }
+
+    @MainActor private func element(_ title:String,in app:XCUIApplication) -> XCUIElement {
+        app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@",title)).firstMatch
+    }
+
+    @MainActor @discardableResult private func require(_ title:String,in app:XCUIApplication) -> XCUIElement {
+        let item=element(title,in:app)
+        XCTAssertTrue(item.waitForExistence(timeout:20),"Missing \(title)\n\(app.debugDescription)")
+        return item
+    }
+
+    @MainActor private func openQueue(_ app:XCUIApplication) {
+        app.launch()
+        XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海上的灯塔")).firstMatch.waitForExistence(timeout:20))
+        require("更多",in:app).tap()
+        require("缓存/导出",in:app).tap()
+    }
+
+    @MainActor func testGroupDownloadsEachCurrentChapterWithoutTouchingAnotherQueue() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_BATCH"]="group"
+        XCUIDevice.shared.orientation = .portrait
+        defer { app.terminate() }
+        openQueue(app)
+        let other="继续全部未完成的批量下载（1 本）"
+        require(other,in:app)
+        let groups=app.descendants(matching:.any).matching(identifier:"batch.groups").firstMatch
+        XCTAssertTrue(groups.waitForExistence(timeout:10),app.debugDescription)
+        groups.tap()
+        require("海岸",in:app).tap()
+        require("已选 0 / 2 本",in:app)
+        XCTAssertFalse(element(other,in:app).exists)
+        XCTAssertFalse(element("山里的车站",in:app).exists)
+        app.descendants(matching:.any).matching(identifier:"batch.selectAll").firstMatch.tap()
+        require("已选 2 / 2 本",in:app)
+        capture("batch-group")
+        app.descendants(matching:.any).matching(identifier:"batch.downloadMenu").firstMatch.tap()
+        require("从当前章节下载",in:app).tap()
+        require("开始下载",in:app).tap()
+        require("本次完成 2 本",in:app)
+        require("已保存 3 / 4 章",in:app)
+        require("已保存 2 / 4 章",in:app)
+        capture("batch-current")
+        require("显示全部书籍",in:app).tap()
+        require(other,in:app)
+        require("山里的车站",in:app)
+        require("已保存 0 / 4 章",in:app)
+        capture("batch-unaffected")
+    }
+
+    @MainActor func testExhaustedQuotaExplainsHoldAndKeepsProgress() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_BATCH"]="quota"
+        XCUIDevice.shared.orientation = .portrait
+        defer { app.terminate() }
+        openQueue(app)
+        let resume="继续全部未完成的批量下载（2 本）"
+        require(resume,in:app).tap()
+        require("书源请求次数已达上限",in:app)
+        require("后可点继续下载",in:app)
+        require("2 本因书源限制暂停，进度已保留",in:app)
+        require("已保存 1 / 2 章",in:app)
+        let button=app.descendants(matching:.any).matching(identifier:"batch.resume").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout:10))
+        XCTAssertFalse(button.isEnabled)
+        capture("quota-paused")
+        app.navigationBars.buttons.firstMatch.tap()
+        require("更多",in:app).tap()
+        require("缓存/导出",in:app).tap()
+        require("书源请求次数已达上限",in:app)
+        XCTAssertFalse(button.isEnabled)
+        app.terminate()
+        app.launchEnvironment["READER_UI_TEST_BATCH"]="finish"
+        openQueue(app)
+        let again=require(resume,in:app)
+        XCTAssertTrue(again.isEnabled)
+        require("已保存 1 / 2 章",in:app)
+        XCTAssertFalse(element("书源请求次数已达上限",in:app).exists)
+        capture("quota-reopened")
+        again.tap()
+        require("本次完成 2 本",in:app)
+        capture("quota-finished")
     }
 
     @MainActor func testCreatePauseResumeAndCancelBatchKeepsDownloadedChapter() {
@@ -155,6 +244,108 @@ final class ReaderNavigationTests: XCTestCase {
         _ = require("本次完成 2 本")
         XCTAssertFalse(matching(resume).exists)
         capture("batch-finished")
+    }
+
+    private struct Viewport {
+        let chapter:Int
+        let y:Double
+        let font:Double
+        let line:Range<Int>
+    }
+
+    @MainActor func testScrollReflowRotationAndAdjacentChapterReturn() throws {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_SCROLL"]="reflow"
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait;app.terminate() }
+
+        func viewport(_ chapter:Int) throws -> Viewport {
+            let prefix="reader.reflow.\(chapter)."
+            let text=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@",prefix)).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout:20),app.debugDescription)
+            let numbers=text.identifier.dropFirst(prefix.count).split(separator:".").compactMap { Int($0) }
+            guard numbers.count==4,numbers[2]<numbers[3] else {
+                throw NSError(domain:"Bad TextKit viewport \(text.identifier)",code:1)
+            }
+            return Viewport(chapter:chapter,y:Double(numbers[0])/100,font:Double(numbers[1])/100,line:numbers[2]..<numbers[3])
+        }
+        func launchBook() {
+            app.launch()
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+            let book=app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海边的信")).firstMatch
+            XCTAssertTrue(book.waitForExistence(timeout:20),app.debugDescription)
+            book.tap()
+        }
+        func drag(_ end:CGFloat) {
+            let start=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.75))
+            let destination=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:end))
+            start.press(forDuration:0.08,thenDragTo:destination,withVelocity:.slow,thenHoldForDuration:0.3)
+        }
+        func menuAction(_ label:String) {
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            let control=app.buttons.matching(NSPredicate(format:"label == %@",label)).firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout:10) && control.isEnabled,app.debugDescription)
+            control.tap()
+        }
+        func rotate(_ orientation:UIDeviceOrientation) {
+            XCUIDevice.shared.orientation=orientation
+            for _ in 0..<24 {
+                if (orientation == .portrait ? app.frame.height>app.frame.width : app.frame.width>app.frame.height) { break }
+                Thread.sleep(forTimeInterval:0.5)
+            }
+            if orientation == .portrait { XCTAssertGreaterThan(app.frame.height,app.frame.width) }
+            else { XCTAssertGreaterThan(app.frame.width,app.frame.height) }
+        }
+        func compare(_ expected:Viewport) throws {
+            let actual=try viewport(expected.chapter)
+            XCTAssertEqual(actual.font,expected.font,accuracy:0.01)
+            XCTAssertEqual(actual.y,expected.y,accuracy:0.5)
+            XCTAssertEqual(actual.line,expected.line)
+        }
+
+        launchBook()
+        XCTAssertEqual(try viewport(1).y,0,accuracy:0.5)
+        drag(0.29)
+        let original=try viewport(1)
+        XCTAssertGreaterThan(original.y,100)
+        XCTAssertGreaterThan(original.line.lowerBound,0)
+        capture("reflow-start")
+        menuAction("界面")
+        require("字体与排版",in:app).tap()
+        let plus=app.buttons.matching(NSPredicate(format:"label == %@", "增加字号")).firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout:15),app.debugDescription)
+        plus.tap()
+        plus.tap()
+        capture("reflow-size")
+        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        let adjusted=try viewport(1)
+        XCTAssertEqual(adjusted.font,original.font+1,accuracy:0.01)
+        XCTAssertTrue(adjusted.line.contains(original.line.lowerBound),"\(original) -> \(adjusted)")
+        capture("reflow-adjusted")
+        rotate(.landscapeLeft)
+        let wide=try viewport(1)
+        XCTAssertTrue(wide.line.contains(original.line.lowerBound),"\(original) -> \(wide)")
+        capture("reflow-landscape")
+        rotate(.portrait)
+        try compare(adjusted)
+        capture("reflow-portrait")
+        menuAction("下一章")
+        XCTAssertEqual(try viewport(2).y,0,accuracy:0.5)
+        drag(0.43)
+        let second=try viewport(2)
+        XCTAssertGreaterThan(second.y,100)
+        capture("reflow-next")
+        app.terminate()
+        launchBook()
+        try compare(second)
+        capture("reflow-reopened")
+        menuAction("上一章")
+        try compare(adjusted)
+        capture("reflow-return")
+        menuAction("下一章")
+        try compare(second)
     }
 
     @MainActor func testScrollingRestoresPartialLineAndToolbarDoesNotMoveText() throws {

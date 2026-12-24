@@ -739,7 +739,7 @@ extension SQLiteSourceStore {
                         digests[origin] = BackupFormat.digest(try SourceCodec.encode([source]))
                     }
                     guard let digest = digests[origin] else { throw ReadingStateError.conflict }
-                    let first = entire ? 0 : max(0,current.chapterIndex)
+                    let first = entire ? 0 : try offlineStart(db,book:current)
                     let urls = try offlineBatchURLs(db,bookID:current.id,first:first)
                     guard !urls.isEmpty else { continue }
                     let member = OfflineBatchMember(id:batchID,order:order,sourceDigest:digest)
@@ -756,6 +756,23 @@ extension SQLiteSourceStore {
                 try Task.checkCancellation()
                 return jobs
             }
+        }
+    }
+
+    // A refresh can insert chapters ahead of the saved position. Resolve
+    // its stable local key in the same transaction that creates the queue.
+    // Only legacy books without a key may fall back to a numeric index.
+    private func offlineStart(_ db:OpaquePointer,book:LibraryRecord) throws -> Int {
+        guard let key=book.fields["readerChapterURL"]?.string,!key.isEmpty else {
+            return max(0,book.chapterIndex)
+        }
+        return try statement(db,"SELECT ordinal FROM library_chapters WHERE book_id=? AND url=?") { stmt in
+            try bindText(db,stmt,1,book.id)
+            try bindText(db,stmt,2,key)
+            guard sqlite3_step(stmt)==SQLITE_ROW,let ordinal=Int(exactly:sqlite3_column_int64(stmt,0)),ordinal>=0 else {
+                throw ReadingStateError.conflict
+            }
+            return ordinal
         }
     }
 
@@ -841,6 +858,20 @@ extension SQLiteSourceStore {
                     saved[id] = Int(sqlite3_column_int64(stmt,2))
                 }
             }
+        }
+    }
+
+    /// Count only the saved URLs that belong to the queued range. At most
+    /// one book's URL set is materialized at a time, off the UI thread.
+    public func savedInRanges(_ jobs:[OfflineJob]) throws -> [UUID:Int] {
+        try withDatabase { db in
+            var counts:[UUID:Int]=[:]
+            for job in jobs {
+                try Task.checkCancellation()
+                let saved=try offlineURLs(db,bookID:job.bookID)
+                counts[job.id]=job.urls.reduce(0) { $0 + (saved.contains($1) ? 1:0) }
+            }
+            return counts
         }
     }
 
@@ -1505,6 +1536,7 @@ public actor SourceRepository {
     }
     public func cancelOfflineBatch(_ jobs:[OfflineJob])throws{try store.cancelOfflineBatch(jobs)}
     public func offlineCounts()throws->(total:[String:Int],saved:[String:Int]){try store.offlineCounts()}
+    public func savedInRanges(_ jobs:[OfflineJob])throws->[UUID:Int]{try store.savedInRanges(jobs)}
     public func finishOfflineJob(_ job:OfflineJob)throws->Bool{try store.finishOfflineJob(job)}
     public func offlineURLs(bookID:String)throws->Set<String>{try store.offlineURLs(bookID:bookID)}
     public func offlineChapter(bookID:String,url:String)throws->OfflineChapter?{try store.offlineChapter(bookID:bookID,url:url)}

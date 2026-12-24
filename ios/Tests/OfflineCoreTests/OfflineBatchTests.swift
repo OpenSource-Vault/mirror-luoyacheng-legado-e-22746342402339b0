@@ -112,9 +112,26 @@ final class OfflineBatchTests: XCTestCase {
         XCTAssertEqual(pending,Array(jobs.prefix(2)))
         let early = try await runner().run(jobs:pending,approved:sources,resuming:true) { _,_ in }
         XCTAssertEqual(early.pauses,first.pauses)
+        let otherBook=try add("another",1,from:other)
+        let extra=try store.enqueueOfflineBatch(books:[otherBook],sources:sources,entire:true)
+        let visible=[a,z,otherBook]
+        let selection=OfflineBatchSelection(jobs:pending+extra,visible:visible,sources:sources,
+                                            saved:try store.savedInRanges(pending+extra),grants:grants)
+        XCTAssertEqual(selection.ready,extra)
+        XCTAssertEqual(selection.holds.count,1)
+        XCTAssertEqual(selection.holds.first?.count,2)
+        XCTAssertEqual(selection.holds.first?.sourceName,primary.name)
+        XCTAssertEqual(selection.holds.first?.pause,first.pauses[a.id])
+        let complete=OfflineBatchSelection(jobs:pending,visible:[z],sources:sources,
+                                           saved:[pending[0].id:3],grants:grants)
+        XCTAssertEqual(complete.ready,[pending[0]])
+        try store.cancelOfflineBatch(extra)
         let before = await transport.history()
         XCTAssertEqual(before,["/z/0","/z/1","/b/0"])
         clock.advance()
+        let available=OfflineBatchSelection(jobs:pending,visible:visible,sources:sources,saved:[:],grants:grants)
+        XCTAssertTrue(available.holds.isEmpty)
+        XCTAssertEqual(available.ready,pending)
         let done = try await runner().run(jobs:pending,approved:sources,resuming:true) { _,_ in }
         XCTAssertEqual(done.finished,2)
         XCTAssertEqual(done.pending,0)
@@ -123,6 +140,73 @@ final class OfflineBatchTests: XCTestCase {
         XCTAssertEqual(after,before + ["/z/2","/a/0"])
         try await cache.clear()
         XCTAssertEqual(try store.offlineChapter(bookID:z.id,url:z.id+"/2")?.text,"船靠岸了。")
+    }
+
+    func testGroupAndKeywordResumeCancelOnlyVisibleJobs() async throws {
+        let s=source()
+        _=try store.merge([s])
+        let a=try add("a",4,from:s,start:2),b=try add("b",4,from:s,start:1)
+        let c=try add("c",1,from:s),single=try add("single",1,from:s)
+        let shelf=[try ShelfQuery.updatingGroups(a,groups:["甲","乙"],change:.replace),
+                   try ShelfQuery.updatingGroups(b,groups:["甲"],change:.replace),c,
+                   try ShelfQuery.updatingGroups(single,groups:["甲"],change:.replace)]
+        let existing=OfflineJob(bookID:single.id,origin:s.url,urls:[single.id+"/0"])
+        try store.setOfflineJob(existing)
+        let batch=try store.enqueueOfflineBatch(books:shelf,sources:[s],entire:false)
+        let grants=SourceAuthorizationStore()
+        func scope(_ group:String?,_ keyword:String="")throws->OfflineBatchSelection {
+            let jobs=try store.offlineJobs()
+            return OfflineBatchSelection(jobs:jobs,visible:ShelfQuery.filter(shelf,keyword:keyword,group:group),
+                                         sources:[s],saved:try store.savedInRanges(jobs),grants:grants)
+        }
+        XCTAssertEqual(try scope("甲").pending.map(\.bookID),[a.id,b.id])
+        XCTAssertEqual(try scope("乙").pending.map(\.bookID),[a.id])
+        XCTAssertEqual(try scope("").pending.map(\.bookID),[c.id])
+        XCTAssertEqual(try scope("甲","b").pending.map(\.bookID),[b.id])
+        XCTAssertTrue(try scope("缺少的分组").pending.isEmpty)
+        try store.cancelOfflineBatch(scope("甲","b").pending)
+        let transport=BatchFixture()
+        let runner=OfflineBatchRunner(repository:SourceRepository(store:store),transport:transport,cache:cache,grants:grants)
+        let result=try await runner.run(jobs:scope("乙").ready,approved:[s],resuming:true){ _,_ in }
+        XCTAssertEqual(result.finished,1)
+        let history=await transport.history()
+        XCTAssertEqual(history,["/a/2","/a/3"])
+        XCTAssertTrue(try scope("甲").pending.isEmpty)
+        XCTAssertEqual(try scope(nil).pending,[batch[2]])
+        XCTAssertEqual(try store.offlineJob(bookID:single.id),existing)
+    }
+
+    func testCurrentChapterUsesStableKeyAndMissingAnchorRollsBackBatch() throws {
+        let s=source()
+        _=try store.merge([s])
+        let first=try add("a",1,from:s)
+        let initial=try add("b",4,from:s)
+        let all=try store.chapters(bookID:initial.id)
+        let prior=OfflineJob(bookID:initial.id,origin:s.url,urls:all.map(\.url))
+        try store.setOfflineJob(prior)
+        for index in [0,2] {
+            try store.saveOffline(OfflineChapter(title:all[index].title,text:"保留"),chapter:all[index],job:prior)
+        }
+        try store.cancelOfflineJob(prior)
+        let anchor=ReadingPosition(chapterURL:all[2].url,chapterIndex:2,chapterTitle:"章2",offset:10)
+        let book=try store.updateReading(expected:initial,position:anchor,bookmark:nil)
+        let shifted=all.dropFirst().enumerated().map { pair -> ChapterRecord in
+            var fields=pair.element.fields
+            fields["index"] = .integer(Int64(pair.offset))
+            return ChapterRecord(fields:fields)
+        }
+        try store.replaceChapters(bookID:book.id,chapters:shifted,expected:book)
+        let range=try store.enqueueOfflineBatch(books:[initial],sources:[s],entire:false)
+        let job=try XCTUnwrap(range.first)
+        XCTAssertEqual(job.urls,[all[2].url,all[3].url])
+        XCTAssertEqual(try store.savedInRanges(range)[job.id],1)
+        try store.cancelOfflineBatch(range)
+        try store.replaceChapters(bookID:book.id,chapters:[shifted[0]],expected:book)
+        XCTAssertThrowsError(try store.enqueueOfflineBatch(books:[first,book],sources:[s],entire:false)) {
+            guard case ReadingStateError.conflict = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(try store.offlineJobs().isEmpty)
+        XCTAssertEqual(try store.enqueueOfflineBatch(books:[book],sources:[s],entire:true).first?.urls,[shifted[0].url])
     }
 
     func testInterruptBackupReopenAndAtomicCancelConflict() async throws {

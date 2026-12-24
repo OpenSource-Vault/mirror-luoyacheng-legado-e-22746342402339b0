@@ -95,7 +95,13 @@ public struct OfflineProgress:Sendable{
     }
     public func update(_ progress: OfflineProgress, for id: UUID) {
         if progress.completed == progress.total { clear(id); return }
-        guard let issue = progress.issue, !issue.isEmpty, issue.utf8.count <= 512,
+        // The budget belongs to the current process. Never present a date
+        // cached by a previous process as a restriction on today's queue.
+        let reason:String?
+        if case .quota(let state)? = progress.pause {
+            reason = state.exhausted ? "书源额度曾达上限，进度已保留" : "书源曾繁忙，进度已保留"
+        } else { reason=progress.issue }
+        guard let issue = reason, !issue.isEmpty, issue.utf8.count <= 512,
               self.issue(for:id) != issue else { return }
         var list = entries.filter { $0["id"] != id.uuidString }
         list.insert(["id":id.uuidString,"reason":issue],at:0)

@@ -104,7 +104,8 @@ import OfflineCore
                             OfflineIssueHistory().update(value,for:current.id)
                         }
                         self.progress = value
-                        self.message = value.summary
+                        if case .quota? = value.pause { self.message = "下载已暂停，进度已保留" }
+                        else { self.message = value.summary }
                     }
                 }
                 if progress?.completed == urls.count {
@@ -112,7 +113,7 @@ import OfflineCore
                 }
             } catch is CancellationError { message = "已暂停，已下载章节仍可阅读" }
             catch SourceAuthorizationError.quota {
-                message = OfflinePause.quota(transport.authorizationStore.quotaState(sourceKey:source.id)).message
+                message = "下载已暂停，进度已保留"
             }
             catch SourceAuthorizationError.denied { message = "书源访问已撤销，请检查书源后重新开始下载" }
             catch is ReadingStateError { message = "目录或任务已改变，请核对下载范围" }
@@ -147,6 +148,10 @@ import OfflineCore
     @ObservedObject private var batch = BatchDownloadActivity.shared
     private var queued: Bool { batch.participants.contains(input.book.id) }
 
+    private var resumeState:SourceQuotaState {
+        guard let source=input.source,let job=activity.job,!activity.stored.isSuperset(of:job.urls) else { return .available }
+        return input.transport.authorizationStore.downloadResumeState(sourceKey:source.id)
+    }
     private var valid: Bool {
         !input.chapters.isEmpty && (wholeBook || (start >= 1 && end >= start && end <= input.chapters.count))
     }
@@ -179,9 +184,17 @@ import OfflineCore
                         if activity.job == nil { run(resume: false) } else { confirmReplace = true }
                     }.disabled(!activity.ready || input.source == nil || !valid)
                     if activity.job != nil {
-                        Button(activity.job?.batch == nil ? "继续下载未完成章节" : "转为单本任务并继续") {
-                            if activity.job?.batch == nil { run(resume:true) } else { confirmDetach = true }
-                        }.disabled(!activity.ready || input.source == nil)
+                        TimelineView(.periodic(from:.now,by:5)) { _ in
+                            let state = resumeState
+                            VStack(alignment:.leading,spacing:8) {
+                                if state != .available {
+                                    Text(OfflinePause.quota(state).message).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Button(activity.job?.batch == nil ? "继续下载未完成章节" : "转为单本任务并继续") {
+                                    if activity.job?.batch == nil { run(resume:true) } else { confirmDetach = true }
+                                }.disabled(!activity.ready || input.source == nil || state != .available)
+                            }
+                        }
                         Button("取消任务", role: .destructive) { confirmCancel = true }
                     }
                 }
