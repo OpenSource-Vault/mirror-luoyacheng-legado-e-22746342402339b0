@@ -184,6 +184,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
                 NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
                 NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("正文净化","替换规则与内容整理","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
+                NavigationLink{HTTPSpeechView(text:"",start:0,onPosition:{_ in},managementOnly:true)}label:{preference("TTS 管理","管理在线朗读引擎","ic_speech")}
                 NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","查看已授权的书籍与规则","ic_cfg_web")}
             }
             Section("设置"){
@@ -241,6 +242,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
         case "ic_cfg_replace":return "text.badge.checkmark"
         case "ic_translate":return "character.book.closed"
         case "ic_cfg_theme":return "paintpalette"
+        case "ic_speech":return "waveform"
         case "ic_cfg_web":return "globe"
         case "ic_cfg_backup":return "externaldrive"
         case "ic_cfg_other":return "gearshape"

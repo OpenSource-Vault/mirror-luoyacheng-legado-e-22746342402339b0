@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
+import UniformTypeIdentifiers
 import AVFoundation
 import AudioCore
 import NetworkCore
@@ -9,6 +10,12 @@ import NetworkCore
     let start:Int
     let onPosition:(Int)->Void
     var onListeningSeconds:((Int)->Void)?=nil
+    var managementOnly=false
+    @State private var marked=Set<UUID>()
+    @State private var exportFile=SourceJSONFile()
+    @State private var confirmExport=false
+    @State private var exporting=false
+    @State private var priorID:UUID?
     @AppStorage("reader.tts.presets.v1") private var presetData=Data()
     @State private var presetName=""
     @State private var selectedID:UUID?
@@ -25,43 +32,89 @@ import NetworkCore
     @State private var nextOffset:Int?
     @State private var status=""
     @Environment(\.dismiss) private var dismiss
+    private var presets:[HTTPSpeechPreset]{(try? HTTPSpeechPresets.decode(presetData)) ?? []}
+    private var selection:Set<UUID>{managementOnly ? marked:Set([selectedID].compactMap{$0})}
     var body:some View{
-        NavigationStack{
+        if managementOnly{contents}
+        else{NavigationStack{contents}.onDisappear{work?.cancel();player?.pause()}}
+    }
+    private var contents:some View{
             Form{
                 Section("朗读引擎"){
                     if let presets=try? HTTPSpeechPresets.decode(presetData){
                         if presets.isEmpty{Text("添加你的在线朗读引擎").foregroundStyle(.secondary)}
                         ForEach(presets){preset in
                             HStack(spacing:12){
-                                Button{select(preset)}label:{ReaderChoiceRow(title:preset.name,symbol:"waveform",selected:selectedID==preset.id)}.buttonStyle(.plain)
-                                ReaderDeleteButton(message:"删除“\(preset.name)”？"){remove(preset)}
+                                Button{
+                                    if managementOnly{
+                                        if !marked.insert(preset.id).inserted{marked.remove(preset.id)}
+                                    }else{select(preset)}
+                                }label:{ReaderChoiceRow(title:preset.name,symbol:"waveform",selected:selection.contains(preset.id))}.buttonStyle(.plain)
+                                ReaderDeleteButton(message:"删除“\(preset.name)”？"){remove([preset.id])}
                             }
                         }
                     }else{Text("引擎配置无法读取，原数据已保留").foregroundStyle(.secondary)}
-                    Button{newPreset();editing=true}label:{ReaderActionRow(title:"添加引擎",symbol:"plus")}
+                    Button{edit(nil)}label:{ReaderActionRow(title:"添加引擎",symbol:"plus")}
                 }.disabled(work != nil)
-                Section("朗读"){
+                if managementOnly{
+                    if !status.isEmpty{Text(status).foregroundStyle(.secondary)}
+                    if !marked.isEmpty{
+                        Section("已选择 "+String(marked.count)+" 个引擎"){
+                            ReaderDeleteButton(message:"删除所选引擎？",showTitle:true){[ids=marked] in remove(ids)}
+                        }
+                    }
+                }else{Section("朗读"){
                     LabeledContent("当前引擎",value:presetName.isEmpty ? "未选择":presetName)
                     if work != nil{Button("停止朗读",systemImage:"stop.circle",role:.cancel){work?.cancel();player?.pause()}}
                     else{Button("朗读下一批",systemImage:"play.circle"){confirmation=true}.disabled(endpoint.isEmpty || (nextOffset ?? start)>=text.utf16.count)}
                     if !status.isEmpty{Text(status).font(.subheadline).foregroundStyle(.secondary)}
-                }
+                }}
                 Section{
                     NavigationLink{helpPage}label:{ReaderActionRow(title:"在线朗读帮助",symbol:"questionmark.circle")}
                 }
-            }.navigationTitle("在线朗读").readerThemedNavigation()
+            }.navigationTitle(managementOnly ? "TTS 管理":"在线朗读").readerThemedNavigation()
                 .toolbar{
-                    ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}
+                    if !managementOnly{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}
                     ToolbarItem(placement:.topBarTrailing){
                         ReaderAnchoredMenu(title:"引擎管理",symbol:"ellipsis"){
-                            ReaderMenuButton(title:"编辑当前引擎",symbol:"square.and.pencil"){editing=true}
-                            ReaderMenuButton(title:"添加引擎",symbol:"plus"){newPreset();editing=true}
+                            if managementOnly{
+                                ReaderMenuButton(title:marked.count==presets.count ? "取消全选":"全选",symbol:"checkmark.circle"){
+                                    marked=marked.count==presets.count ? []:Set(presets.map(\.id))
+                                }.disabled(presets.isEmpty)
+                            }
+                            ReaderMenuButton(title:"编辑选中引擎",symbol:"square.and.pencil"){
+                                if let item=presets.first(where:{selection.contains($0.id)}){edit(item)}
+                            }.disabled(selection.count != 1)
+                            ReaderMenuButton(title:"导出选中",symbol:"square.and.arrow.up"){prepareExport()}.disabled(selection.isEmpty)
+                            ReaderMenuButton(title:"添加引擎",symbol:"plus"){edit(nil)}
                         }.disabled(work != nil)
                     }
                 }
                 .navigationDestination(isPresented:$editing){engineSettings}
                 .confirmationDialog("将正文发送至自定义朗读服务？",isPresented:$confirmation,titleVisibility:.visible){Button("确认发送并朗读"){load()}}message:{Text("本次最多 12 个片段，仅发送至你配置的 HTTPS 引擎。")}
-        }.onDisappear{work?.cancel();player?.pause()}
+                .onChange(of:editing){_,open in
+                    guard !open else{return}
+                    if let original=presets.first(where:{$0.id==priorID}){select(original)}else{newPreset()}
+                }
+                .alert("导出选中的引擎配置？",isPresented:$confirmExport){
+                    Button("取消",role:.cancel){exportFile=SourceJSONFile()}
+                    Button("导出"){exporting=true}
+                }message:{Text("JSON 含完整服务地址，可能含私人参数。请仅保存到可信位置。")}
+                .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"reader-tts.json"){result in
+                    if case .failure = result{status="导出失败，请重新选择保存位置。"}
+                    exportFile=SourceJSONFile()
+                }
+    }
+    private func edit(_ preset:HTTPSpeechPreset?){
+        priorID=selectedID
+        if let preset{select(preset)}else{newPreset()}
+        configurationError=nil;editing=true
+    }
+    private func prepareExport(){
+        do{
+            exportFile=SourceJSONFile(data:try HTTPSpeechPresets.export(presetData,ids:selection))
+            confirmExport=true
+        }catch{status="选中的引擎已变更，请重新选择。"}
     }
     private var engineSettings:some View{
         Form{
@@ -100,11 +153,12 @@ import NetworkCore
         selectedID=preset.id;presetName=preset.name;endpoint=preset.endpoint;method=preset.method;textField=preset.textField;sendSpeed=preset.speed != nil;speed=preset.speed ?? 50
     }
     private func newPreset(){selectedID=nil;presetName="";endpoint="";method = .get;textField="text";sendSpeed=false}
-    private func remove(_ preset:HTTPSpeechPreset){
+    private func remove(_ ids:Set<UUID>){
         do{
-            let next=try HTTPSpeechPresets.decode(presetData).filter{$0.id != preset.id}
+            let next=try HTTPSpeechPresets.decode(presetData).filter{!ids.contains($0.id)}
             presetData=try HTTPSpeechPresets.encode(next)
-            if selectedID==preset.id{newPreset()}
+            marked.subtract(ids);status=""
+            if let selectedID,ids.contains(selectedID){newPreset()}
         }catch{status="配置保存失败"}
     }
     private func savePreset()->Bool{
@@ -112,7 +166,7 @@ import NetworkCore
         do{
             var list=try HTTPSpeechPresets.decode(presetData)
             if let i=list.firstIndex(where:{$0.id==value.id}){list[i]=value}else{list.append(value)}
-            presetData=try HTTPSpeechPresets.encode(list);selectedID=value.id;status="引擎已保存";return true
+            presetData=try HTTPSpeechPresets.encode(list);selectedID=value.id;priorID=value.id;status="引擎已保存";return true
         }catch{configurationError="请检查引擎名称、HTTPS 地址和参数；最多可以保存 32 个引擎。";return false}
     }
     private func load(){

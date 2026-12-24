@@ -110,7 +110,7 @@ struct AppearanceSettingsView:View{
                 Text("阅读，让文字更清晰").font(.system(size:20*fontScale,weight:.medium)).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,16)
             }
             Section("界面字号"){
-                ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05)
+                ReaderNumberRow(title:"字体缩放",value:$fontScale,range:0.85...1.30,step:0.05,unit:"%")
                 Button("恢复默认"){fontScale=1}
             }
         }.navigationTitle("界面字号").readerThemedNavigation()
@@ -183,7 +183,7 @@ struct AppearanceSettingsView:View{
         if theme.night{nightPrimary=theme.primary;nightAccent=theme.accent;nightBackground=theme.background;nightBottom=theme.bottom;nightImage=theme.backgroundJPEG ?? Data();nightPath=theme.backgroundImgPath ?? "";nightBlur=theme.backgroundImgBlur ?? 0;nightTransparent=theme.transparentNavBar ?? false;appearance = .dark}
         else{dayPrimary=theme.primary;dayAccent=theme.accent;dayBackground=theme.background;dayBottom=theme.bottom;dayImage=theme.backgroundJPEG ?? Data();dayPath=theme.backgroundImgPath ?? "";dayBlur=theme.backgroundImgBlur ?? 0;dayTransparent=theme.transparentNavBar ?? false;appearance = .light}
     }
-    private func blurRow(_ value:Binding<Int>)->some View{ReaderNumberRow(title:"背景图片模糊度",value:Binding(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0)}),range:0...100)}
+    private func blurRow(_ value:Binding<Int>)->some View{ReaderNumberRow(title:"背景图片模糊度",value:Binding(get:{Double(value.wrappedValue)},set:{value.wrappedValue=Int($0)}),range:0...100,unit:"")}
     private func color(_ title:String,_ subtitle:String,_ hex:Binding<String>)->some View{
         ColorPicker(selection:Binding(get:{Color(cgColor:ReadingPreferences.rgb(hex.wrappedValue) ?? CGColor(gray:0,alpha:1))},set:{value in
             let c=UIColor(value);var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0

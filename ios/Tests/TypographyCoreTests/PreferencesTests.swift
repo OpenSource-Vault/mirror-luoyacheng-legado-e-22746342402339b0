@@ -50,6 +50,14 @@ final class PreferencesTests:XCTestCase{
             XCTAssertEqual(decoded.layout.animation,mode)
             XCTAssertEqual(decoded.layout.left,23)
             XCTAssertEqual(decoded.controls.animationSeconds,0.35,accuracy:0.001)
+            value.layout.footer=[.chapterProgress,.progress,.page]
+            let style=try OriginalStyleExchange.Style.capture(value,name:"effect")
+            XCTAssertEqual(style.pageAnim,1)
+            XCTAssertEqual(style.tipFooterLeft,6)
+            let encoded=try OriginalStyleExchange.encode([style])
+            let restored=try XCTUnwrap(OriginalStyleExchange.decode(encoded).first).applying(to:ReadingPreferences(),shareLayout:false)
+            XCTAssertEqual(restored.layout.animation,mode)
+            XCTAssertEqual(restored.layout.footer,value.layout.footer)
         }
         for raw in ["simulation","cover","slide","scroll","none"]{
             let data=Data(("\""+raw+"\"").utf8)
@@ -73,7 +81,13 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(try OriginalAppThemeExchange.decode(bytes),values)
         XCTAssertTrue(String(decoding:bytes,as:UTF8.self).contains("themeName"))
         XCTAssertThrowsError(try OriginalAppThemeExchange.validate(.init(name:"bad",night:false,primary:"INVALID",accent:"000000",background:"000000",bottom:"000000")))
-        XCTAssertEqual(OriginalTipContent.allCases.count,12)
+        XCTAssertEqual(OriginalTipContent.allCases.count,13)
+        let androidTips:[OriginalTipContent]=[.none,.chapter,.time,.battery,.pageNumber,.progress,.page,.book,.timeBattery,.timeBatteryPercentage,.batteryPercentage,.progressInteger]
+        XCTAssertEqual(androidTips.count,12)
+        for (code,tip) in androidTips.enumerated(){
+            var prefs=ReadingPreferences();prefs.layout.header=[tip,.none,.none]
+            XCTAssertEqual(try OriginalStyleExchange.Style.capture(prefs,name:"legacy").tipHeaderLeft,code)
+        }
         for tip in OriginalTipContent.allCases{
             var prefs=ReadingPreferences();prefs.layout.header=[tip,.none,.none]
             let item=try OriginalStyleExchange.Style.capture(prefs,name:"tip")

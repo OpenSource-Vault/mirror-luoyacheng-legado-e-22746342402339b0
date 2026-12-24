@@ -8,21 +8,30 @@ struct ReaderNumberRow:View{
     @Binding var value:Double
     let range:ClosedRange<Double>
     var step:Double=1
+    var unit="pt"
+    private var display:String{
+        let number=unit=="%" ? value*100:value
+        return number.formatted(.number.precision(.fractionLength(0...2)))+(unit=="pt" ? " ":"")+unit
+    }
     var body:some View{
+        ViewThatFits(in:.horizontal){
+            HStack{Text(title).font(.subheadline).fixedSize().accessibilityHidden(true);Spacer(minLength:4);controls}
+            VStack(alignment:.leading){Text(title).font(.subheadline).accessibilityHidden(true);controls}
+        }.padding(.vertical,3)
+        .accessibilityElement(children:.contain)
+    }
+    private var controls:some View{
         HStack(spacing:8){
-            Text(title).font(.subheadline).accessibilityHidden(true)
-            Spacer(minLength:4)
             button("minus",delta:-step)
-            Text(value.formatted(.number.precision(.fractionLength(0...2))))
-                .font(.system(size:14,weight:.medium,design:.monospaced)).frame(minWidth:40)
+            Text(display)
+                .font(.subheadline.monospacedDigit()).fixedSize().frame(minWidth:42)
                 .accessibilityLabel(title)
-                .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
+                .accessibilityValue(display)
                 .accessibilityAdjustableAction{direction in
                     switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
                 }
             button("plus",delta:step)
-        }.padding(.vertical,3)
-        .accessibilityElement(children:.contain)
+        }
     }
     private func adjust(_ delta:Double){value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}
     private func button(_ symbol:String,delta:Double)->some View{

@@ -401,9 +401,9 @@ import LocalBookCore
     private func settingsSheets<V:View>(_ view:V)->some View{
         view
         .sheet(isPresented:$brightnessSheet){
-            NavigationStack{Form{ReaderNumberRow(title:"亮度",value:$readerBrightness,range:0.1...1,step:0.05);Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
+            NavigationStack{Form{ReaderNumberRow(title:"亮度",value:$readerBrightness,range:0.1...1,step:0.05,unit:"%");Button("恢复亮度"){readerBrightness=1}}.navigationTitle("亮度").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){brightnessSheet=false}}}}.presentationDetents([.medium])
         }
-        .sheet(isPresented:$autoPanel){NavigationStack{Form{ReaderNumberRow(title:"翻页间隔（秒）",value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),range:5...120);Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
+        .sheet(isPresented:$autoPanel){NavigationStack{Form{ReaderNumberRow(title:"翻页间隔",value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),range:5...120,unit:" 秒");Toggle("跨章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}));Button(autoReading ? "停止":"开始"){autoReading.toggle();autoPanel=false}}.navigationTitle("自动翻页").readerThemedNavigation().toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){autoPanel=false}}}}}
         .sheet(isPresented:$cacheSheet){NavigationStack{OfflineDownloadView(book:currentBook ?? book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}}
         .sheet(isPresented:$archiveSheet){ReaderArchiveView(book:currentBook ?? book,currentText:content?.text,currentChapter:chapter,digest:digest,onRestore:{item in enqueue(position:nil,bookmark:.addAnnotation(item))},onBookmark:{item in enqueue(position:nil,bookmark:.add(item))})}
 
@@ -684,41 +684,10 @@ import LocalBookCore
         case .scroll:return .asymmetric(insertion:.move(edge:turningForward ? .bottom:.top),removal:.move(edge:turningForward ? .top:.bottom))
         }
     }
-    private func tip(_ item:OriginalTipContent)->String{
-        switch item{
-        case .none:return ""
-        case .book:return book.title
-        case .chapter:return content?.title ?? chapter?.title ?? ""
-        case .page:return "\(page+1) / \(pages.count)"
-        case .pageNumber:return String(page+1)
-        case .battery,.batteryPercentage,.timeBattery,.timeBatteryPercentage:
-            let device=UIDevice.current
-            let previous=device.isBatteryMonitoringEnabled
-            device.isBatteryMonitoringEnabled=true
-            let level=device.batteryLevel
-            device.isBatteryMonitoringEnabled=previous
-            let percentage=level>=0 ? String(format:"%.0f%%",level*100):"—"
-            let time=Date().formatted(date:.omitted,time:.shortened)
-            return (item == .timeBattery || item == .timeBatteryPercentage) ? time+" "+percentage:percentage
-        case .progress,.progressInteger:
-            let fraction=Double(position)+Double(page+1)/Double(max(1,pages.count))
-            return String(format:item == .progressInteger ? "%.0f%%":"%.1f%%",100*fraction/Double(max(1,chapters.count)))
-        case .time:return Date().formatted(date:.omitted,time:.shortened)
-        }
-    }
     private func tipBar(header:Bool)->some View{
-        let values=header ? layout.header:layout.footer
-        let color=layout.tipColor.flatMap{ReadingPreferences.rgb($0)}.map{Color(cgColor:$0)} ?? Color(cgColor:palette.foreground).opacity(0.65)
-        let divider=layout.dividerColor.flatMap{ReadingPreferences.rgb($0)}.map{Color(cgColor:$0)} ?? color
-        return VStack(spacing:3){
-            if !header && layout.footerLine{Rectangle().fill(divider).frame(height:0.5)}
-            TimelineView(.periodic(from:.now,by:60)){_ in HStack{
-                Text(tip(values[0])).frame(maxWidth:.infinity,alignment:.leading)
-                Text(tip(values[1])).frame(maxWidth:.infinity,alignment:.center)
-                Text(tip(values[2])).frame(maxWidth:.infinity,alignment:.trailing)
-            }.font(.system(size:CGFloat(layout.tipSize))).lineLimit(1).foregroundStyle(color)}
-            if header && layout.headerLine{Rectangle().fill(divider).frame(height:0.5)}
-        }.padding(EdgeInsets(top:CGFloat(header ? layout.headerTop:layout.footerTop),leading:CGFloat(header ? layout.headerLeft:layout.footerLeft),bottom:CGFloat(header ? layout.headerBottom:layout.footerBottom),trailing:CGFloat(header ? layout.headerRight:layout.footerRight)))
+        ReaderTipBar(header:header,layout:layout,ink:palette.foreground,bookTitle:book.title,
+                     chapterTitle:content?.title ?? chapter?.title ?? "",page:page,pageCount:pages.count,
+                     position:position,chapterCount:chapters.count)
     }
     private var originalReadMenu:some View{
         VStack(spacing:5){
@@ -862,7 +831,7 @@ import LocalBookCore
     private func rebuild(){
         guard let content,size.width>=64,size.height>=64 else{return}
         let prefs=preferences.validated
-        let text=Paginator.attributed(content.text,fontName:UIFont(name:prefs.resolvedFontName,size:CGFloat(prefs.fontSize)) == nil ? prefs.font.postScriptName:prefs.resolvedFontName,fontSize:CGFloat(prefs.fontSize),lineSpacing:CGFloat(prefs.lineSpacing),paragraphSpacing:CGFloat(prefs.paragraphSpacing),color:palette.foreground,letterSpacing:CGFloat(layout.letterSpacing),indent:CGFloat(layout.indent),justify:layout.justify,underline:layout.underline)
+        let text=ReaderTypography.attributed(content.text,preferences:prefs,color:palette.foreground)
         do{
             let marked=NSMutableAttributedString(attributedString:text)
             if let chapter,let digest{
@@ -1088,7 +1057,7 @@ import LocalBookCore
         }
     }
 }
-private struct PageSurface:UIViewRepresentable{
+struct PageSurface:UIViewRepresentable{
     let text:NSAttributedString
     let span:PageSpan
     var onSelect:((CGPoint)->Void)?=nil

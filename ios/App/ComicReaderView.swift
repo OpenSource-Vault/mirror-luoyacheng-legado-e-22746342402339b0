@@ -40,7 +40,7 @@ import StorageCore
     var body:some View{
         VStack(spacing:8){
             Picker("阅读方式",selection:$vertical){Text("纵向滚动").tag(true);Text("横向翻页").tag(false)}.pickerStyle(.segmented).padding(.horizontal)
-            HStack{ReaderNumberRow(title:"缩放倍率",value:$zoom,range:1...3,step:0.25);Button("重置"){zoom=1}}.padding(.horizontal)
+            HStack{ReaderNumberRow(title:"缩放倍率",value:$zoom,range:1...3,step:0.25,unit:"×");Button("重置"){zoom=1}}.padding(.horizontal)
             Button(cdnAddress.isEmpty ? "设置可选图片 CDN":"图片 CDN 已设置"){cdnSheet=true}.font(.caption).disabled(work != nil)
             if total>0{ProgressView(value:Double(images.count),total:Double(total)).padding(.horizontal)}
             reader

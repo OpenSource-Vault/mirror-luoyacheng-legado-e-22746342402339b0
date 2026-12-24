@@ -57,6 +57,7 @@ enum ReaderLayoutRoute:Hashable{
     var onImages:(()->Void)?=nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("reader.ccssne.shareLayout") private var shareLayout=true
     private var activeAnimation:OriginalPageAnimation{bookAnimation ?? preferences.layout.animation}
     private func bind<T>(_ key:WritableKeyPath<OriginalReaderLayout,T>)->Binding<T>{
@@ -87,21 +88,22 @@ enum ReaderLayoutRoute:Hashable{
         GeometryReader{geo in
             ScrollView{
                 VStack(spacing:16){
-                    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12){
+                    let columns=typeSize.isAccessibilitySize || geo.size.width<320 ? 1:(geo.size.width>620 && geo.size.height<480 ? 3:2)
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:columns),spacing:12){
                         ForEach([ReaderLayoutRoute.font,.turns,.margins,.background,.headers,.other],id:\.self){item in
                             NavigationLink(value:item){
                                 VStack(alignment:.leading,spacing:12){
                                     Image(systemName:item.symbol).font(.title2)
                                     HStack{Text(item.title).font(.headline);Spacer(minLength:0);Image(systemName:"chevron.right").font(.caption)}
                                 }.frame(maxWidth:.infinity,alignment:.leading)
-                                    .frame(height:max(64,min(120,(geo.size.height-190)/3)))
+                                    .frame(minHeight:max(64,min(154,(geo.size.height-220)/CGFloat(6/columns))))
                                     .padding(.horizontal,16).padding(.vertical,10)
                                     .background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:20))
                             }.buttonStyle(.plain)
                         }
                     }
                     VStack(spacing:8){
-                        ReaderNumberRow(title:"亮度",value:$brightness,range:0.1...1,step:0.05)
+                        ReaderNumberRow(title:"亮度",value:$brightness,range:0.1...1,step:0.05,unit:"%")
                         Toggle(isOn:Binding(get:{preferences.theme == .dark},set:{preferences.theme=$0 ? .dark:.paper;preferences.originalStyleName=nil})){
                             Label("夜间模式",systemImage:"moon")
                         }
@@ -125,7 +127,7 @@ enum ReaderLayoutRoute:Hashable{
                 ReaderNumberRow(title:"行距",value:$preferences.lineSpacing,range:0...40)
                 ReaderNumberRow(title:"段距",value:$preferences.paragraphSpacing,range:0...40)
                 ReaderNumberRow(title:"字间距",value:bind(\.letterSpacing),range:0...12,step:0.1)
-                ReaderNumberRow(title:"段首缩进（字）",value:bind(\.indent),range:0...4)
+                ReaderNumberRow(title:"段首缩进",value:bind(\.indent),range:0...4,unit:" 字")
                 Toggle("两端对齐",isOn:bind(\.justify));Toggle("下划线",isOn:bind(\.underline))
             }
         case .margins:
@@ -174,7 +176,7 @@ enum ReaderLayoutRoute:Hashable{
                 NavigationLink(value:ReaderLayoutRoute.images){ReaderActionRow(title:"背景图片",symbol:"photo")}
                 Toggle("共用排版",isOn:$shareLayout)
                 if preferences.backgroundAsset != nil{
-                    ReaderNumberRow(title:"背景不透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05)
+                    ReaderNumberRow(title:"背景不透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05,unit:"%")
                     Button("移除背景图片",role:.destructive){preferences.backgroundAsset=nil}
                 }
                 if preferences.theme == .custom{
@@ -201,11 +203,11 @@ enum ReaderLayoutRoute:Hashable{
                 Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))
                 Toggle("启用滑动翻页",isOn:Binding(get:{preferences.controls.allowSwipe},set:{preferences.controls.allowSwipe=$0}))
                 Toggle("从右往左阅读",isOn:Binding(get:{preferences.controls.rightToLeft},set:{preferences.controls.rightToLeft=$0}))
-                ReaderNumberRow(title:"动画时长（秒）",value:Binding(get:{preferences.controls.animationSeconds},set:{preferences.controls.animationSeconds=$0}),range:0.1...0.65,step:0.05)
+                ReaderNumberRow(title:"动画时长",value:Binding(get:{preferences.controls.animationSeconds},set:{preferences.controls.animationSeconds=$0}),range:0.1...0.65,step:0.05,unit:" 秒")
                 ReaderNumberRow(title:"触摸阈值",value:bind(\.touchSlop),range:15...100,step:5)
             }
             Section("自动翻页"){
-                ReaderNumberRow(title:"间隔（秒）",value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),range:5...120)
+                ReaderNumberRow(title:"间隔",value:Binding(get:{preferences.controls.interval},set:{preferences.controls.interval=$0}),range:5...120,unit:" 秒")
                 Toggle("自动进入下一章",isOn:Binding(get:{preferences.controls.crossChapter},set:{preferences.controls.crossChapter=$0}))
             }
         case .other:
@@ -259,22 +261,32 @@ enum ReaderLayoutRoute:Hashable{
     }
 }
 
-private struct ReaderTypographyPreview:View{
+@MainActor private struct ReaderTypographyPreview:View{
     let preferences:ReadingPreferences
     @Environment(\.colorScheme) private var scheme
+    private let sample="山间的风轻轻翻过书页，远处的灯火渐次亮起。\n文字的呼吸，藏在行距与留白之间。\n雨后的山谷一片清亮。"
     var body:some View{
         let value=preferences.validated,palette=value.palette(dark:scheme == .dark)
-        VStack(alignment:.leading,spacing:10){
-            if value.layout.headerVisible{HStack{Text("第一章 山间来信");Spacer();Text("18:32")}.font(.system(size:value.layout.tipSize)).foregroundStyle(.secondary)}
-            Text("山间的风轻轻翻过书页，远处的灯火渐次亮起。\n文字的呼吸，藏在行距与留白之间。")
-                .font(.custom(value.resolvedFontName,size:value.fontSize)).lineSpacing(value.lineSpacing)
-                .kerning(value.layout.letterSpacing).lineLimit(4).frame(maxWidth:.infinity,alignment:.leading)
-            if value.layout.footerVisible{HStack{Text("1 / 12 页");Spacer();Text("山间来信");Spacer();Text("8%")}.font(.system(size:value.layout.tipSize)).foregroundStyle(.secondary)}
-        }.padding(.horizontal,max(12,value.layout.left*0.6)).padding(.vertical,14)
-            .foregroundStyle(Color(cgColor:palette.foreground))
+        let layout=value.layout
+        let text=ReaderTypography.attributed(sample,preferences:value,color:palette.foreground)
+        VStack(spacing:12){
+            if layout.headerVisible{bar(true,layout,palette.foreground)}
+            GeometryReader{geo in
+                if let first=(try? Paginator.pages(text,size:geo.size))?.first{
+                    PageSurface(text:text,span:first)
+                        .accessibilityIdentifier("reader.typography.preview")
+                        .allowsHitTesting(false)
+                }else{Text("请减小页边距或字号").font(.caption)}
+            }.frame(height:max(132,CGFloat(value.fontSize+value.lineSpacing)*4)).clipped()
+            if layout.footerVisible{bar(false,layout,palette.foreground)}
+        }.padding(EdgeInsets(top:layout.top,leading:layout.left,bottom:layout.bottom,trailing:layout.right))
             .background{
                 ZStack{Color(cgColor:palette.background);if let asset=value.backgroundAsset{Image(asset).resizable().scaledToFill().opacity(value.backgroundOpacity)}}
             }.clipped()
+    }
+    private func bar(_ header:Bool,_ layout:OriginalReaderLayout,_ color:CGColor)->some View{
+        ReaderTipBar(header:header,layout:layout,ink:color,bookTitle:"山间来信",chapterTitle:"第一章 风声",
+                     page:0,pageCount:12,position:0,chapterCount:10)
     }
 }
 

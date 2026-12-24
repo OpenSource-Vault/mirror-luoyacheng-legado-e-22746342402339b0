@@ -91,6 +91,11 @@ public enum HTTPSpeechPresets{
         guard data.count<=128*1024 else{throw HTTPSpeechError.invalid}
         return data
     }
+    public static func export(_ data:Data,ids:Set<UUID>)throws->Data{
+        let selected=try decode(data).filter{ids.contains($0.id)}
+        guard !ids.isEmpty,selected.count==ids.count else{throw HTTPSpeechError.invalid}
+        return try encode(selected)
+    }
     private static func validate(_ values:[HTTPSpeechPreset])throws{
         guard values.count<=32,values.allSatisfy(\.valid),Set(values.map(\.id)).count==values.count else{throw HTTPSpeechError.invalid}
     }

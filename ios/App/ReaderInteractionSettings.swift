@@ -6,11 +6,11 @@ struct ReaderInteractionSettings:View{
     @Binding var value:ReaderInteraction
     private let names=["左上","上方","右上","左侧","中央","右侧","左下","下方","右下"]
     var body:some View{
-        ReaderNumberRow(title:"自动翻页间隔（秒）",value:$value.interval,range:5...120)
+        ReaderNumberRow(title:"自动翻页间隔",value:$value.interval,range:5...120,unit:" 秒")
         Toggle("启用点击翻页",isOn:$value.allowTap)
         Toggle("启用滑动翻页",isOn:$value.allowSwipe)
         Toggle("从右往左阅读",isOn:$value.rightToLeft)
-        ReaderNumberRow(title:"动画时长（秒）",value:$value.animationSeconds,range:0.1...0.65,step:0.05)
+        ReaderNumberRow(title:"动画时长",value:$value.animationSeconds,range:0.1...0.65,step:0.05,unit:" 秒")
         Toggle("自动进入下一已保存章节",isOn:$value.crossChapter)
         Toggle("预加载下一章（匿名静态规则）",isOn:$value.shouldPreload)
         NavigationLink("自定义阅读菜单"){

@@ -209,7 +209,7 @@ import MediaPlayer
                             Text(item.name+" · "+item.language).tag(item.identifier)
                         }
                     }
-                    ReaderNumberRow(title:"语速",value:$speed,range:0.5...2,step:0.05)
+                    ReaderNumberRow(title:"语速",value:$speed,range:0.5...2,step:0.05,unit:"×")
                 }
                 Section{DisclosureGroup("朗读帮助"){
                     Text("系统声音可以在 iOS 设置中安装。朗读保存当前位置；关闭朗读界面会停止播放。在线引擎使用你配置的 HTTPS 服务，发送正文前会确认。")

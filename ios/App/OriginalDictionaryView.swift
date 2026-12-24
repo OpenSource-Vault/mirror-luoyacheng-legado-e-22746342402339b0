@@ -55,8 +55,8 @@ import NetworkCore
                 Button(selection.count==rules.count && !rules.isEmpty ? "取消全选":"全选"){selection=selection.count==rules.count ? []:Set(rules.map(\.id))}
                 Text("\(selection.count)/\(rules.count)").foregroundStyle(.secondary)
                 Spacer()
-                ReaderDeleteButton(message:"删除所选 \(selection.count) 条字典规则？",showTitle:true){
-                    persist(rules.filter{!selection.contains($0.id)})
+                ReaderDeleteButton(message:"删除所选 \(selection.count) 条字典规则？",showTitle:true){[ids=selection] in
+                    persist(rules.filter{!ids.contains($0.id)})
                 }.disabled(selection.isEmpty)
                 ReaderAnchoredMenu(title:"批量操作",symbol:"ellipsis"){batchActions}.disabled(selection.isEmpty)
             }.readerBatchBar()
