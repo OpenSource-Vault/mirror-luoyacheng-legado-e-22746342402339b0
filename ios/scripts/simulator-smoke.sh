@@ -5,7 +5,8 @@ app="$1"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 mkdir -p simulator-evidence
 xcrun simctl list devices available -j > simulator-evidence/devices.json
-for family in iPhone iPad; do
+case "$2" in iPhone|iPad) family="$2" ;; *) exit 2 ;; esac
+{
   udid=$(python3 - "$family" <<'PY'
 import json, sys
 with open("simulator-evidence/devices.json") as f:
@@ -16,6 +17,7 @@ choices = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))), device["udid"
 print(max(choices)[1])
 PY
 )
+  printf '%s\n' "$udid" > "simulator-evidence/$family-udid.txt"
   xcrun simctl bootstatus "$udid" -b
   xcrun simctl install "$udid" "$app"
   xcrun simctl launch "$udid" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN | tee "simulator-evidence/$family-launch.txt"
@@ -33,4 +35,4 @@ PY
   xcrun simctl io "$udid" screenshot "simulator-evidence/$family-dark-large.png"
   xcrun simctl terminate "$udid" "$bundle"
   xcrun simctl shutdown "$udid"
-done
+}

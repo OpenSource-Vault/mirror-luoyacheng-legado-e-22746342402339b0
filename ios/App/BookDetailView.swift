@@ -263,6 +263,7 @@ import UniformTypeIdentifiers
     let records:[SourceDocument]
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
+    let importSourceFile: () -> Void
     @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
     @State private var shelfMenuDestination:String?
@@ -476,6 +477,30 @@ import UniformTypeIdentifiers
         await reload()
         if !selecting,refreshSelection.contains(where:{book in !book.isLocalBook && book.fields["canUpdate"] != .bool(false) && records.contains{$0.kind == .book && $0.enabled && $0.url==book.origin}}){batchRefresh=true}
     }
+    private var emptyShelf:some View {
+        let hasSources = records.contains { $0.kind == .book && $0.enabled }
+        return ContentUnavailableView {
+            Label("书架为空",systemImage:"books.vertical")
+        } description: {
+            Text(hasSources ? "搜索感兴趣的书，也可以导入本地书籍。" : "导入 TXT 或 EPUB 即可阅读。在线搜索需要先添加书源。")
+        } actions: {
+            VStack(spacing:12) {
+                if hasSources {
+                    NavigationLink {
+                        BookSearchView(records:records,repository:repository,transport:transport)
+                    } label: { Label("搜索书籍",systemImage:"magnifyingglass") }
+                    .readerGlassProminentButton()
+                } else {
+                    Button(action:importSourceFile) {
+                        Label("导入书源文件",systemImage:"doc.badge.plus")
+                    }.readerGlassProminentButton()
+                }
+                Button { localChoice=true } label: {
+                    Label("导入本地书籍",systemImage:"square.and.arrow.down")
+                }.readerGlassButton()
+            }.controlSize(.large)
+        }
+    }
     private var shelfList:some View{
         VStack(spacing:0){
             if !selecting,showPending || quickActions{
@@ -489,13 +514,17 @@ import UniformTypeIdentifiers
                     }
                 }.buttonStyle(.plain).font(.subheadline).padding(.horizontal,16).padding(.vertical,8)
             }
-            if visible.isEmpty{
+            if books.isEmpty, error.isEmpty, keyword.isEmpty, !selecting {
+                emptyShelf
+            } else if visible.isEmpty {
                 VStack(spacing:8){
                     Spacer()
                     Text(error.isEmpty ? (books.isEmpty ? "书架为空":(!keyword.isEmpty ? "没有匹配的书籍":"当前分组为空")):error)
                         .font(.system(size:17*chrome.fontScale)).foregroundStyle(error.isEmpty ? Color.secondary:.red)
                         .multilineTextAlignment(.center).padding(.horizontal,24)
-                    if !keyword.isEmpty{Button("清除筛选"){keyword=""}.buttonStyle(.bordered)}
+                    if !error.isEmpty { Button("重新加载") { Task { await reload() } }.buttonStyle(.bordered) }
+                    else if !keyword.isEmpty { Button("清除筛选"){keyword=""}.buttonStyle(.bordered) }
+                    else if !books.isEmpty { Button("显示全部书籍"){group=nil;systemGroup=nil}.buttonStyle(.bordered) }
                     Spacer()
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }else if columns>=3 && !selecting{

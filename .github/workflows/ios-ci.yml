@@ -143,10 +143,14 @@ jobs:
           path: ios/builder/
           if-no-files-found: error
           retention-days: 30
-      - name: Launch on iPhone and iPad simulators
+      - name: Launch on iPhone simulator
         if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
         timeout-minutes: 10
-        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app"
+        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPhone
+      - name: Launch on iPad simulator
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        timeout-minutes: 10
+        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPad
       - name: Retain simulator evidence
         if: always() && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
         uses: actions/upload-artifact@v4
