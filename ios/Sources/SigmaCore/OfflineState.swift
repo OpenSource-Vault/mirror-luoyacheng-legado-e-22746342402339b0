@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
+/// Optional on legacy and single-book jobs. A batch records the approved
+/// source revision, never a permission, cookie, or executable definition.
+public struct OfflineBatchMember: Codable, Equatable, Sendable {
+    public let id: UUID
+    public let order: Int
+    public let sourceDigest: String
+
+    public init(id: UUID, order: Int, sourceDigest: String) {
+        self.id = id
+        self.order = order
+        self.sourceDigest = sourceDigest
+    }
+    public var isValid: Bool {
+        order >= 0 && sourceDigest.utf8.count == 64 &&
+        sourceDigest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+}
+
 public struct OfflineJob:Codable,Equatable,Sendable{
-    public static let maximumChapters=5000
+    public static let maximumChapters=10_000
     public let id:UUID
     public let bookID:String
     public let origin:String
     public let urls:[String]
-    public init(bookID:String,origin:String,urls:[String]){
-        id=UUID();self.bookID=bookID;self.origin=origin;self.urls=urls
+    public let batch: OfflineBatchMember?
+    public init(bookID:String,origin:String,urls:[String],batch:OfflineBatchMember?=nil){
+        id=UUID();self.bookID=bookID;self.origin=origin;self.urls=urls;self.batch=batch
     }
 }
 public struct OfflineChapter:Codable,Equatable,Sendable{

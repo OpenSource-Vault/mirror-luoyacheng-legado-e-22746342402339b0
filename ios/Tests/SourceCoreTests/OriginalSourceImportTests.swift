@@ -17,6 +17,19 @@ final class OriginalSourceImportTests:XCTestCase{
         XCTAssertEqual(selected.first?.groups,["旧组","新组"])
         XCTAssertEqual(selected.first?.enabled,false)
     }
+    func testLegacyDisabledSurvivesModernImportAndExport() throws {
+        let old = try SourceCodec.decode(Data(#"{"bookSourceUrl":"a","bookSourceEnabled":false}"#.utf8))
+        XCTAssertFalse(old[0].enabled)
+        let modern = try SourceCodec.decode(Data(#"{"bookSourceUrl":"a","enabled":true,"extension":{"x":1}}"#.utf8))
+        let preview = try OriginalSourceImport(incoming:modern,current:old,kind:.book)
+        let chosen = try preview.selected([old[0].id],keepName:false,keepGroup:false,keepEnable:true)
+        let saved = try XCTUnwrap(SourceCodec.decode(SourceCodec.encode(chosen)).first)
+        XCTAssertFalse(saved.enabled)
+        XCTAssertEqual(saved.fields["extension"],modern[0].fields["extension"])
+        let edited = try saved.updating(SourceMetadataPatch(enabled:true))
+        XCTAssertTrue(edited.enabled)
+        XCTAssertEqual(edited.fields["bookSourceEnabled"], .bool(true))
+    }
     func testManifestAndEditablePreview()throws{
         let manifest=Data(#"{"sourceUrls":["https://example.test/a","https://example.test/a","https://example.test/b#requestWithoutUA"]}"#.utf8)
         XCTAssertEqual(try OriginalSourceManifest.urls(in:manifest),["https://example.test/a","https://example.test/b#requestWithoutUA"])

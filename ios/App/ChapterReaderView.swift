@@ -84,7 +84,10 @@ import LocalBookCore
     @State private var currentBook:LibraryRecord?
     @State private var saveTask:Task<LibraryRecord?,Never>?
     @State private var anchor=0
+    @State private var scrollLineOffset:Int?
+    @State private var scrollReturns=ScrollChapterHistory()
     @State private var expectedDigest:String?
+    @State private var expectedParagraph:String?
     @State private var digest:String?
     @State private var saveError=""
     @State private var initialized=false
@@ -97,6 +100,7 @@ import LocalBookCore
     @AppStorage("reader.comments.hidden") private var commentsHidden=false
     @State private var reviewSheet=false
     @State private var reviewParagraph:Int?
+    @State private var reviewAvailability:ReviewAvailability?
     @State private var reviewMatches:[ReviewParagraphMatcher.Match]=[]
     @State private var imageSheet=false
     @State private var speechSheet=false
@@ -112,9 +116,14 @@ import LocalBookCore
     @State private var page=0
     @State private var size=CGSize.zero
     @State private var rendered:NSAttributedString?
+    @State private var scrollText:NSAttributedString?
     @Environment(\.colorScheme) private var scheme
     private var palette:(background:CGColor,foreground:CGColor){preferences.palette(dark:scheme == .dark)}
-    private var layout:OriginalReaderLayout{preferences.layout}
+    private var layout:OriginalReaderLayout {
+        var result = preferences.layout
+        if let bookAnimation { result.animation = bookAnimation }
+        return result
+    }
     private var chapter:ChapterRecord?{chapters.indices.contains(position) ? chapters[position]:nil}
     var body:some View{
         let toolbarLayer = AnyView(readerToolbar(readerCanvas))
@@ -133,7 +142,7 @@ import LocalBookCore
     }
     private var readerCanvas:some View{
         VStack(spacing:12){
-            if let content,let rendered,pages.indices.contains(page){
+            if content != nil,let rendered,pages.indices.contains(page){
                 if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
                     readerPage(rendered:rendered,viewport:geo.size)
@@ -168,15 +177,21 @@ import LocalBookCore
         .persistentSystemOverlays(layout.hideStatusBar ? .hidden:.automatic)
         .overlay{if readerBrightness<1{Color.black.opacity((1-readerBrightness)*0.7).ignoresSafeArea().allowsHitTesting(false)}}
         .overlay(alignment:.bottom){if inlineSelection{selectionMenu}else if readerMenuVisible && !interfaceSheet{originalReadMenu}}
-        .overlay{
-            if interfaceSheet{ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,onClose:{interfaceSheet=false}).transition(.opacity)}
-        }.animation(reduceMotion ? nil:.smooth(duration:0.3),value:interfaceSheet)
+        .overlay {
+            if interfaceSheet { liveLayoutPanel.transition(.opacity) }
+        }
+        .animation(reduceMotion ? nil : Animation.smooth(duration:0.3),value:interfaceSheet)
+    }
+    private var liveLayoutPanel:ReaderLiveLayoutPanel {
+        ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,
+                              onClose:{ interfaceSheet=false },canSetBookAnimation:currentBook != nil,
+                              bookAnimation:bookAnimation,changeBookAnimation:{ value in setBookAnimation(value) })
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
         if inlineSelection{
             OriginalInlineSelection(text:rendered.attributedSubstring(from:pages[page].range),selection:$selectionRange)
         }else if layout.animation == .scroll{
-            OriginalContinuousReader(text:continuousText(rendered),anchor:anchor,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:beginSelection)
+            OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:beginSelection)
                 .id(chapter?.url)
         }else if layout.animation == .simulation{
             OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:beginSelection)
@@ -198,11 +213,16 @@ import LocalBookCore
     }
     private func loadReviewMatches()async{
         reviewMatches=[]
-        guard !commentsHidden,let chapter,let source,let content,let digest,
-              case .object(let rules)=source.fields["ruleReview"],rules["summaryParagraphTextRule"]?.string != nil,
+        reviewAvailability=nil
+        guard !commentsHidden,!book.isLocalBook,let chapter,let source,let content,let digest,
+              case .object(let rules)=source.fields["ruleReview"],
               let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{return}
         do{
-            guard try await repository.load().contains(source) else{return}
+            guard try await repository.load().contains(source), !Task.isCancelled else{return}
+            let available = ReviewAvailability(source:source,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin))
+            guard available.available else { return }
+            reviewAvailability = available
+            guard available.threads, let rule=rules["summaryParagraphTextRule"]?.string, !rule.isEmpty else { return }
             let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
             let plan=try ChapterReviewSummaryPlan(source:source,chapter:chapter,permission:SearchPermission(sourceID:source.id,origin:origin,authorization:lease))
             let values=try await plan.load(using:transport)
@@ -251,14 +271,15 @@ import LocalBookCore
     }
     private func recordCurlPage(_ next:Int){
         guard work==nil,pages.indices.contains(next),next != page else{return}
-        turningForward=next>page;page=next;anchor=pages[next].location
+        turningForward=next>page;page=next;scrollLineOffset=nil;anchor=pages[next].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
-    private func recordScrollPosition(_ offset:Int){
+    private func recordScrollPosition(_ offset:Int,_ shift:Int?){
         guard work==nil,let content else{return}
         let ns=content.text as NSString;guard ns.length>0 else{return}
         let next=ns.rangeOfComposedCharacterSequence(at:min(max(0,offset),ns.length-1)).location
-        guard anchor != next else{return}
+        guard anchor != next || scrollLineOffset != shift else{return}
+        scrollLineOffset=shift
         anchor=next;page=Paginator.pageIndex(for:next,in:pages)
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
@@ -295,7 +316,7 @@ import LocalBookCore
                             Button("编辑正文",systemImage:"square.and.pencil"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
                             Toggle("替换净化",isOn:$replaceEnabled)
                             Toggle("移除重复标题",isOn:$removeDuplicateTitle)
-                            if !commentsHidden,source?.fields["ruleReview"] != nil{Button("章节评论"){reviewParagraph=nil;reviewSheet=true}}
+                            if !commentsHidden,reviewAvailability?.available == true{Button("章节评论"){reviewParagraph=nil;reviewSheet=true}}
                             ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage,.reviews].contains($0)},id:\.self){item in
                                 Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
                             }
@@ -391,12 +412,12 @@ import LocalBookCore
         .sheet(isPresented:$cleanupSheet){CleanupSettingsView(preferences:$cleanup)}
         .sheet(isPresented:$speechSheet){if let content{
             SpeechReaderView(text:content.text,start:anchor,onPosition:{offset in
-                anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
+                scrollLineOffset=nil;anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
                 if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
             },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil)
         }}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
-        .sheet(isPresented:$reviewSheet,onDismiss:{reviewParagraph=nil}){if let chapter,let source{ChapterReviewView(source:source,chapter:chapter,transport:transport,initialParagraph:reviewParagraph)}}
+        .sheet(isPresented:$reviewSheet,onDismiss:{reviewParagraph=nil}){if let chapter,let source,let reviewAvailability{ChapterReviewView(source:source,chapter:chapter,transport:transport,availability:reviewAvailability,initialParagraph:reviewParagraph)}}
         .task(id:(chapter?.url ?? "")+"|"+(digest ?? "")+"|"+String(commentsHidden)){await loadReviewMatches()}
 
     }
@@ -413,7 +434,8 @@ import LocalBookCore
                         Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
                     }
             }}}else{
-                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:(currentBook ?? book).completedChapterURLs.contains(item.url))}.disabled(work != nil).id(item.url)}}
+                let completed = (currentBook ?? book).completedChapterURLs
+                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:completed.contains(item.url))}.disabled(work != nil).id(item.url)}}
             }
             }.listStyle(.plain).tint(.primary)
             .onAppear{if let key=chapter?.url,directoryTab==0,directoryQuery.isEmpty{Task{@MainActor in await Task.yield();proxy.scrollTo(key,anchor:.center)}}}
@@ -443,15 +465,16 @@ import LocalBookCore
             position=chapters.firstIndex(where:{$0.index==initialIndex}) ?? 0
             do{
                 currentBook=try await repository.libraryBook(id:book.id)
+                scrollReturns=currentBook?.scrollChapterHistory ?? ScrollChapterHistory()
                 bookAnimation=currentBook?.readerPageAnimation.flatMap(OriginalPageAnimation.init(rawValue:))
                 if resume,let saved=currentBook?.readingPosition{
                     if let index=chapters.firstIndex(where:{$0.url==saved.chapterURL}){
-                        position=index;anchor=saved.offset;expectedDigest=saved.contentDigest
+                        position=index;anchor=saved.offset;scrollLineOffset=saved.scrollLineOffset;expectedDigest=saved.contentDigest;expectedParagraph=saved.paragraphAnchor
                     }else{
-                        anchor=0;expectedDigest=nil;saveError="原章节地址已经变化，请核对目录"
+                        anchor=0;scrollLineOffset=nil;expectedDigest=nil;saveError="原章节地址已经变化，请核对目录"
                     }
                 }else if resume,let saved=currentBook,let index=chapters.firstIndex(where:{$0.index==saved.chapterIndex}){
-                    position=index;anchor=0
+                    position=index;anchor=0;scrollLineOffset=nil
                 }
             }catch{saveError="读取进度失败"}
             if !book.isLocalBook,let source,source.enabled,let url=URL(string:source.url),let origin=HTTPSOrigin(url){
@@ -479,6 +502,7 @@ import LocalBookCore
         view
         .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
         .onChange(of:page){_,_ in inlineSelection=false;selectionRange=NSRange(location:0,length:0);if layout.pageSlider{sliderPosition=Double(page)}}
+        .onChange(of:bookAnimation){_,_ in rebuild()}
         .onChange(of:preferences){_,_ in
             layoutUpdate?.cancel()
             layoutUpdate=Task{@MainActor in
@@ -577,7 +601,7 @@ import LocalBookCore
                 Slider(value:$sliderPosition,in:0...Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),step:1,onEditingChanged:{editing in
                     if !editing{
                         let index=Int(sliderPosition.rounded())
-                        if layout.pageSlider,pages.indices.contains(index){page=index;anchor=pages[page].location;if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}}
+                        if layout.pageSlider,pages.indices.contains(index){page=index;scrollLineOffset=nil;anchor=pages[page].location;if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}}
                         else if !layout.pageSlider,chapters.indices.contains(index),index != position,work==nil{
                             let target=chapters[index];jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
                         }
@@ -648,7 +672,7 @@ import LocalBookCore
                 applyCleanup()
                 if cached != nil{preloadNext()}
             }catch is CancellationError{message="已取消，可重试"}
-            catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+error.localizedDescription+"。可重试或换源。"}
+            catch{message=book.isLocalBook ? "本地章节读取失败":"正文加载失败："+SearchDiagnostic.message(error)+"。可重试或换源。"}
         }
     }
     private func loadNetwork(allowScript:Bool=false){
@@ -662,7 +686,7 @@ import LocalBookCore
                 originalAvailable=true;originalContent=loaded
                 message="";applyCleanup()
                 preloadNext()
-            }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+error.localizedDescription+"。可重试或换源。"}
+            }catch is CancellationError{message="已取消"}catch{message="正文加载失败："+SearchDiagnostic.message(error)+"。可重试或换源。"}
         }
     }
     private func preloadNext(){
@@ -679,11 +703,19 @@ import LocalBookCore
             }catch{}
         }
     }
-    private func changeChapter(_ delta:Int,lastPage:Bool=false){
+    private func changeChapter(_ delta:Int,lastPage:Bool=false,scrollBoundary:Bool=false){
         guard work==nil else{return}
-        if delta>0{recordCompletedChapter()}
+        // The last paginated page is not reliable evidence of a scroll
+        // reaching the end. Only a real bottom pull completes a scroll chapter.
+        if delta>0,layout.animation != .scroll || scrollBoundary {
+            recordCompletedChapter(scrollBoundary:scrollBoundary)
+        }
         guard chapters.indices.contains(position+delta) else{return}
         let target=chapters[position+delta]
+        if layout.animation == .scroll,!scrollBoundary,!lastPage,let saved=scrollReturns.position(for:target) {
+            jump(to:saved)
+            return
+        }
         jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0),lastPage:lastPage)
     }
     private func updateSize(_ value:CGSize){
@@ -707,7 +739,9 @@ import LocalBookCore
                     marked.addAttribute(NSAttributedString.Key(kCTUnderlineColorAttributeName as String),value:UIColor.systemOrange.cgColor,range:range)
                 }
             }
-            pages=try Paginator.pages(marked,size:size);rendered=marked;contentRevision=UUID()
+            pages=try Paginator.pages(marked,size:size);rendered=marked
+            scrollText = layout.animation == .scroll ? continuousText(marked) : nil
+            contentRevision=UUID()
             page=Paginator.pageIndex(for:anchor,in:pages)
             if layout.pageSlider{sliderPosition=Double(page)}
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
@@ -717,15 +751,18 @@ import LocalBookCore
         guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
         withAnimation(layout.animation == .none || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
-        anchor=pages[page].location
+        scrollLineOffset=nil;anchor=pages[page].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private var currentPosition:ReadingPosition?{
-        guard let chapter,let digest,content != nil else{return nil}
-        return ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:anchor,contentDigest:digest)
+        guard let chapter,let digest,let content else{return nil}
+        return ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:anchor,contentDigest:digest,paragraphAnchor:ParagraphAnchor.capture(content.text,offset:anchor),scrollLineOffset:layout.animation == .scroll ? scrollLineOffset:nil)
     }
     private func applyCleanup(){
         guard let originalContent else{return}
+        if let content, expectedDigest == nil {
+            expectedParagraph = ParagraphAnchor.capture(content.text,offset:anchor)
+        }
         let edit=currentBook?.chapterEdits[chapter?.url ?? ""]
         var raw=edit.map{ChapterContent(title:$0.title,text:$0.text)} ?? originalContent
         if removeDuplicateTitle,raw.text.hasPrefix(raw.title+"\n"){let body=String(raw.text.dropFirst(raw.title.count+1));if !body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{raw=ChapterContent(title:raw.title,text:body)}}
@@ -737,10 +774,19 @@ import LocalBookCore
     private func acceptContent(){
         guard let content else{return}
         let next=SHA256.hash(data:Data(content.text.utf8)).map{String(format:"%02x",$0)}.joined()
-        if let old=expectedDigest ?? digest,old != next{anchor=0;message="正文已变化，从章节开头恢复"}
-        digest=next;expectedDigest=nil
+        if let old=expectedDigest ?? digest,old != next {
+            if let restored = ParagraphAnchor.restore(expectedParagraph,in:content.text) {
+                anchor = restored
+                scrollLineOffset=nil
+                message = "正文已更新，已定位到原段落"
+            } else {
+                anchor = 0;scrollLineOffset=nil
+                message = "正文已变化，从章节开头恢复"
+            }
+        }
+        digest=next;expectedDigest=nil;expectedParagraph=nil
         let ns=content.text as NSString
-        if openAtLastPage{anchor=max(0,ns.length-1);openAtLastPage=false}
+        if openAtLastPage{scrollLineOffset=nil;anchor=max(0,ns.length-1);openAtLastPage=false}
         anchor=min(max(0,anchor),max(0,ns.length-1))
         if ns.length>0{anchor=ns.rangeOfComposedCharacterSequence(at:anchor).location}
         rebuild()
@@ -817,7 +863,7 @@ import LocalBookCore
         switch item{
         case .speech,.autoPage:return content != nil
         case .cleanup,.directory:return true
-        case .reviews:return !commentsHidden && chapter != nil && source?.fields["ruleReview"] != nil && !book.isLocalBook
+        case .reviews:return !commentsHidden && chapter != nil && reviewAvailability?.available == true && !book.isLocalBook
         case .images:return !(chapter?.localImageAssets.isEmpty ?? true)
         case .bookmark:return currentPosition != nil && currentBook != nil
         case .search:return book.isTextBook
@@ -860,8 +906,11 @@ import LocalBookCore
         guard work==nil,let index=chapters.firstIndex(where:{$0.url==target.chapterURL}) else{return}
         preloadTask?.cancel()
         if !keepAuto{autoReading=false}
+        // The serialized database save can still be in flight during a fast
+        // next/previous pair. Capture the outgoing viewport synchronously too.
+        if index != position,let outgoing=currentPosition { scrollReturns.remember(outgoing) }
         openAtLastPage=lastPage
-        inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;page=0;anchor=target.offset;expectedDigest=target.contentDigest;digest=nil;message="";readCache()
+        inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;scrollText=nil;page=0;anchor=target.offset;scrollLineOffset=target.scrollLineOffset;expectedDigest=target.contentDigest;expectedParagraph=target.paragraphAnchor;digest=nil;message="";readCache()
     }
     private func setBookAnimation(_ value:OriginalPageAnimation?){
         guard let baseline=currentBook,work==nil else{return}
@@ -875,8 +924,10 @@ import LocalBookCore
             }catch{saveError="本书翻页动画保存失败";return nil}
         }
     }
-    private func recordCompletedChapter(){
-        guard !pages.isEmpty,page==pages.count-1,chapter?.fields["isVolume"] != .bool(true),let pos=currentPosition,!(currentBook ?? book).completedChapterURLs.contains(pos.chapterURL) else{return}
+    private func recordCompletedChapter(scrollBoundary:Bool=false){
+        // The top visible glyph at the bottom of a scroll can still be on
+        // the penultimate paginated page. Trust an actual bottom overscroll.
+        guard !pages.isEmpty,scrollBoundary || page==pages.count-1,chapter?.fields["isVolume"] != .bool(true),let pos=currentPosition,!(currentBook ?? book).completedChapterURLs.contains(pos.chapterURL) else{return}
         enqueue(position:nil,bookmark:nil,completedChapter:pos)
     }
     private func enqueue(position:ReadingPosition?,bookmark:BookmarkChange?,completedChapter:ReadingPosition?=nil){
@@ -914,6 +965,7 @@ final class CoreTextPageView:UIView{
         super.init(frame:frame)
         backgroundColor = .clear;isOpaque=false;contentMode = .redraw
         isAccessibilityElement=true
+        accessibilityIdentifier = "reader.page"
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     override var accessibilityLabel:String? {

@@ -41,8 +41,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore ?? loginRegistry?.authorizationStore ?? SourceAuthorizationStore()
     }
     /// Only call at an explicit host/user confirmation boundary.
-    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false)throws->SourceAuthorizationLease{
-        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer)
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false,explicitDownloadResume:Bool=false)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer,explicitDownloadResume:explicitDownloadResume)
     }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
@@ -156,8 +156,12 @@ public struct SearchCoordinator:Sendable {
                         }
                         try Task.checkCancellation()
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:hits,error:nil)
-                    }catch is CancellationError{throw CancellationError()}
-                    catch{
+                    } catch is CancellationError {
+                        // A revoked source session may cancel its own transport.
+                        // Only a cancelled task should terminate sibling searches.
+                        try Task.checkCancellation()
+                        return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:[],error:"该书源请求已中断，请重试")
+                    } catch {
                         try Task.checkCancellation()
                         let message=SearchDiagnostic.message(error)
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:[],error:message)
@@ -177,6 +181,7 @@ public struct SearchCoordinator:Sendable {
 
 public enum SearchDiagnostic{
     public static func message(_ error:Error)->String{
+        if error is LoginCheckFailure { return "登录状态校验失败，请重新登录或检查书源" }
         if let error=error as? SearchFailure{return error.errorDescription ?? "规则执行失败"}
         if let error=error as? NetworkError{
             switch error{

@@ -79,6 +79,12 @@ final class ContentTests:XCTestCase{
         }
         let chapters=try ChapterIdentity.normalize([row(0,"p=1"),row(1,"p=3")])
         let plan=try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:grant,knownChapters:chapters)
+        let directory = try ChapterContentPlan.Directory(source:source,book:book,permission:grant,chapters:chapters)
+        let indexed = try ChapterContentPlan(directory:directory,chapter:chapters[0])
+        XCTAssertEqual(plan.cacheKey,indexed.cacheKey)
+        XCTAssertThrowsError(try ChapterContentPlan(directory:directory,chapter:row(0,"p=99")))
+        let single = try ChapterContentPlan(source:source,book:book,chapter:chapters[0],permission:grant,knownChapters:[chapters[0]])
+        XCTAssertNotEqual(single.cacheKey,indexed.cacheKey)
         func response(_ body:String)throws->SourceResponse{
             let link="https://example.test/read,{\"method\":\"POST\",\"body\":\""+body+"\"}"
             return SourceResponse(data:try JSONSerialization.data(withJSONObject:["body":"text","next":link]),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
@@ -87,6 +93,9 @@ final class ContentTests:XCTestCase{
         XCTAssertEqual(page?.body,Data("p=2".utf8))
         let nextChapter=try await plan.nextRequestOnline(response("p=3"))
         XCTAssertNil(nextChapter)
+        let second = try ChapterContentPlan(directory:directory,chapter:chapters[1])
+        let previousChapter = try await second.nextRequestOnline(response("p=1"))
+        XCTAssertNil(previousChapter)
     }
     func testRevokedCacheCommitCannotWrite()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

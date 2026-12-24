@@ -4,6 +4,65 @@ import SigmaCore
 import StorageCore
 
 final class ReadingStateTests:XCTestCase{
+    func testScrollProgressAndBookmarkSurviveBackupThenClearOnlyProgressShift() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let file=folder.appendingPathComponent("db.sqlite")
+        let store=SQLiteSourceStore(file:file)
+        let original=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("书"),"customTag":.string("keep")])
+        let book=try original.updatingReaderPageAnimation("scroll")
+        let row=ChapterRecord(fields:["bookUrl":.string("book"),"url":.string("one"),"index":.integer(0),"title":.string("一")])
+        try store.addBookWithChapters(book,chapters:[row])
+        let position=ReadingPosition(chapterURL:"one",chapterIndex:0,chapterTitle:"一",offset:42,scrollLineOffset:3750)
+        let bookmark=ReadingBookmark(position:position,note:"半行")
+        let stored=try store.updateReading(expected:book,position:position,bookmark:.add(bookmark))
+        let reopened=SQLiteSourceStore(file:file)
+        XCTAssertEqual(try reopened.book(id:book.id),stored)
+        let data=try reopened.exportBackup()
+        let restored=SQLiteSourceStore(file:folder.appendingPathComponent("restored.sqlite"))
+        _=try restored.restoreBackup(data,preview:restored.previewBackup(data))
+        let saved=try XCTUnwrap(restored.book(id:book.id))
+        XCTAssertEqual(saved.readingPosition,position)
+        XCTAssertEqual(saved.readerPageAnimation,"scroll")
+        XCTAssertEqual(saved.readingBookmarks,[bookmark])
+        let page=ReadingPosition(chapterURL:"one",chapterIndex:0,chapterTitle:"一",offset:57)
+        let moved=try restored.updateReading(expected:saved,position:page,bookmark:nil)
+        XCTAssertEqual(moved.readingPosition,page)
+        XCTAssertNil(moved.fields["readerScrollLineOffset"])
+        XCTAssertEqual(moved.readingBookmarks,[bookmark])
+        XCTAssertTrue(moved.completedChapterURLs.isEmpty)
+        XCTAssertEqual(moved.fields["customTag"],.string("keep"))
+    }
+
+    func testAdjacentChapterScrollReturnSurvivesRestartAndRestore() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let file=folder.appendingPathComponent("db")
+        let db=SQLiteSourceStore(file:file)
+        let book=LibraryRecord(fields:["bookUrl":.string("b"),"name":.string("书")])
+        let rows=(0..<2).map { i in
+            ChapterRecord(fields:["bookUrl":.string("b"),"url":.string("c\(i)"),"title":.string("正文"),"index":.integer(Int64(i))])
+        }
+        try db.addBookWithChapters(book,chapters:rows)
+        let prior=ReadingPosition(chapterURL:"c0",chapterIndex:0,chapterTitle:"正文",offset:233,
+                                  contentDigest:String(repeating:"1",count:64),scrollLineOffset:4400)
+        let current=ReadingPosition(chapterURL:"c1",chapterIndex:1,chapterTitle:"正文",offset:50,
+                                    contentDigest:String(repeating:"2",count:64),scrollLineOffset:3200)
+        let saved=try db.updateReading(expected:book,position:prior,bookmark:nil)
+        _=try db.updateReading(expected:saved,position:current,bookmark:nil)
+        XCTAssertThrowsError(try db.updateReading(expected:saved,position:prior,bookmark:nil))
+        let reopened=SQLiteSourceStore(file:file)
+        let backup=try reopened.exportBackup()
+        let restored=SQLiteSourceStore(file:folder.appendingPathComponent("restored"))
+        _=try restored.restoreBackup(backup,preview:restored.previewBackup(backup))
+        let loaded=try XCTUnwrap(restored.book(id:book.id))
+        XCTAssertEqual(loaded.readingPosition,current)
+        XCTAssertEqual(loaded.scrollChapterHistory.position(for:rows[0]),prior)
+        let returned=try restored.updateReading(expected:loaded,position:prior,bookmark:nil)
+        XCTAssertEqual(returned.scrollChapterHistory.position(for:rows[1]),current)
+        XCTAssertTrue(returned.completedChapterURLs.isEmpty)
+    }
+
     func testReadingHistorySurvivesShelfDeletion()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

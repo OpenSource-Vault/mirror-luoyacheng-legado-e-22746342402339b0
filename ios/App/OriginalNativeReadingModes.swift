@@ -2,13 +2,15 @@
 import SwiftUI
 import UIKit
 import TypographyCore
+import SigmaCore
 
 // Native TextKit continuous vertical reading; character offsets remain UTF-16.
 @MainActor struct OriginalContinuousReader:UIViewRepresentable{
     let text:NSAttributedString
     let anchor:Int
+    let lineOffset:Int?
     let revision:UUID
-    let onPosition:(Int)->Void
+    let onPosition:(Int,Int?)->Void
     let onBoundary:(Int)->Void
     let onMenu:()->Void
     let onSelect:()->Void
@@ -24,71 +26,184 @@ import TypographyCore
         let long=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.longPress(_:)))
         long.cancelsTouchesInView=false;view.addGestureRecognizer(long);tap.require(toFail:long)
         view.onLayout={[weak coordinator=context.coordinator,weak view] in if let view{coordinator?.restore(view)}}
+        view.accessibilityIdentifier="reader.scroll"
+        #if DEBUG && targetEnvironment(simulator)
+        let mode=ProcessInfo.processInfo.environment["READER_UI_TEST_SCROLL"]
+        if mode == "1" || mode == "reflow" {
+            view.isAccessibilityElement=true
+            view.measureOffset=true
+            view.measureLine=mode == "reflow"
+        }
+        #endif
+        context.coordinator.view=view
+        NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.resigning),
+                                               name:UIApplication.willResignActiveNotification,object:nil)
         return view
     }
-    func updateUIView(_ view:ContinuousTextView,context:Context){
-        let coordinator=context.coordinator;coordinator.parent=self
-        if coordinator.revision != revision{
-            coordinator.revision=revision;coordinator.pending=anchor;coordinator.lastAnchor=anchor
-            view.attributedText=text
-        }else if coordinator.lastAnchor != anchor{
-            coordinator.pending=anchor;coordinator.lastAnchor=anchor
-        }
-        coordinator.restore(view)
+
+    static func dismantleUIView(_ view:ContinuousTextView,coordinator:Coordinator){
+        view.onLayout=nil
+        view.delegate=nil
+        coordinator.stopTracking()
+        NotificationCenter.default.removeObserver(coordinator)
     }
+
+    func updateUIView(_ view:ContinuousTextView,context:Context){
+        let coordinator=context.coordinator
+        coordinator.parent=self
+        let changed=coordinator.revision != revision
+        let target=Position(anchor:anchor,shift:lineOffset)
+        guard changed || coordinator.last != target else{return}
+        coordinator.stopTracking()
+        coordinator.revision=revision
+        coordinator.last=target
+        coordinator.pending=target
+        if changed { view.attributedText=text }
+        view.setNeedsLayout()
+    }
+
+    struct Position:Equatable {
+        let anchor:Int
+        let shift:Int?
+    }
+
     final class ContinuousTextView:UITextView{
         var onLayout:(()->Void)?
-        override func layoutSubviews(){super.layoutSubviews();onLayout?()}
+        #if DEBUG && targetEnvironment(simulator)
+        var measureOffset=false
+        var measureLine=false
+        // Inspect actual glyph geometry after layout, independently of the
+        // requested position. Never send text through test identifiers.
+        private func geometryID(y:Int)->String? {
+            let manager=layoutManager
+            guard textStorage.length>0,manager.numberOfGlyphs>0,
+                  let font=textStorage.attribute(.font,at:0,effectiveRange:nil) as? UIFont else { return nil }
+            let top=CGPoint(x:0,y:max(0,contentOffset.y))
+            let glyph=min(manager.numberOfGlyphs-1,manager.glyphIndex(for:top,in:textContainer))
+            var glyphs=NSRange()
+            _=manager.lineFragmentRect(forGlyphAt:glyph,effectiveRange:&glyphs)
+            let chars=manager.characterRange(forGlyphRange:glyphs,actualGlyphRange:nil)
+            let chapter=textStorage.string.contains("白帆靠岸") ? 2:1
+            return "reader.reflow.\(chapter).\(y).\(Int((font.pointSize*100).rounded())).\(chars.location).\(NSMaxRange(chars))"
+        }
+        #endif
+        override func layoutSubviews(){
+            super.layoutSubviews()
+            onLayout?()
+            #if DEBUG && targetEnvironment(simulator)
+            if measureOffset,let y=Int(exactly:(contentOffset.y*100).rounded()){
+                let id=measureLine ? geometryID(y:y) : "reader.scroll.\(y)"
+                if let id,accessibilityIdentifier != id { accessibilityIdentifier=id }
+            }
+            #endif
+        }
     }
+
     @MainActor final class Coordinator:NSObject,UITextViewDelegate{
         var parent:OriginalContinuousReader
+        weak var view:UITextView?
         var revision:UUID?
-        var pending:Int?
-        var lastAnchor:Int?
+        var pending:Position?
+        var last:Position?
+        private var size:CGSize = .zero
+        private var containerWidth:CGFloat=0
+        private var restoredHeight:CGFloat?
         private var restoring=false
+        private var tracking=false
+        private var checkpoint:Task<Void,Never>?
         private var startedAtTop=false
         private var startedAtBottom=false
         init(_ parent:OriginalContinuousReader){self.parent=parent}
         private func maximum(_ view:UIScrollView)->CGFloat{max(0,view.contentSize.height-view.bounds.height)}
+
         func restore(_ view:UITextView){
-            guard !restoring,let target=pending,view.bounds.width>0,view.bounds.height>0,view.attributedText.length>0 else{return}
-            restoring=true;defer{restoring=false}
-            let manager=view.layoutManager;manager.ensureLayout(for:view.textContainer)
-            let index=min(max(0,target),view.attributedText.length-1)
-            let glyph=manager.glyphRange(forCharacterRange:NSRange(location:index,length:1),actualCharacterRange:nil)
-            guard glyph.length>0,glyph.location<manager.numberOfGlyphs else{return}
-            let rect=manager.boundingRect(forGlyphRange:glyph,in:view.textContainer)
+            guard !restoring,view.bounds.width>0,view.bounds.height>0,view.textStorage.length>0 else{return}
+            // UIKit can publish the new bounds before TextKit updates the
+            // wrapping width or content height. Reuse the original character
+            // through those layouts, never the first glyph of an interim line.
+            let width=view.textContainer.size.width
+            if size != view.bounds.size || containerWidth != width {
+                size=view.bounds.size
+                containerWidth=width
+                stopTracking()
+                pending=last
+            } else if !tracking,let restoredHeight,abs(restoredHeight-view.contentSize.height)>0.5 {
+                pending=last
+            }
+            guard let target=pending,width>0 else{return}
+            restoring=true
+            defer{restoring=false}
+            let manager=view.layoutManager
+            manager.ensureLayout(for:view.textContainer)
+            let index=min(max(0,target.anchor),view.textStorage.length-1)
+            let glyph=manager.glyphIndexForCharacter(at:index)
+            guard glyph<manager.numberOfGlyphs else{return}
+            let rect=manager.lineFragmentRect(forGlyphAt:glyph,effectiveRange:nil)
+            guard rect.height>0 else{return}
+            let maxY=max(maximum(view),manager.usedRect(for:view.textContainer).maxY-view.bounds.height)
+            let y=ScrollLineOffset.restored(target.shift,lineY:rect.minY,height:rect.height,maximum:maxY)
             pending=nil
-            let maxY=max(maximum(view),max(0,manager.usedRect(for:view.textContainer).height-view.bounds.height))
-            view.setContentOffset(CGPoint(x:0,y:min(maxY,max(0,rect.minY))),animated:false)
+            restoredHeight=view.contentSize.height
+            view.setContentOffset(CGPoint(x:0,y:y),animated:false)
         }
-        private func report(_ scrollView:UIScrollView){
-            guard !restoring,pending==nil,let view=scrollView as? UITextView,view.attributedText.length>0 else{return}
-            let manager=view.layoutManager;manager.ensureLayout(for:view.textContainer)
+
+        // Use the same TextKit fragment for measurement and restoration. Neither
+        // a tap on the overlay nor layout-induced scrolling updates the anchor.
+        private func report(){
+            guard tracking,!restoring,pending==nil,let view,view.textStorage.length>0 else{return}
+            let manager=view.layoutManager
             guard manager.numberOfGlyphs>0 else{return}
-            let point=CGPoint(x:0,y:max(0,view.contentOffset.y))
-            let glyph=min(manager.numberOfGlyphs-1,manager.glyphIndex(for:point,in:view.textContainer))
-            let offset=manager.characterIndexForGlyph(at:glyph)
-            if lastAnchor != offset{lastAnchor=offset;parent.onPosition(offset)}
+            let y=min(maximum(view),max(0,view.contentOffset.y))
+            let glyph=min(manager.numberOfGlyphs-1,manager.glyphIndex(for:CGPoint(x:0,y:y),in:view.textContainer))
+            var range=NSRange()
+            let rect=manager.lineFragmentRect(forGlyphAt:glyph,effectiveRange:&range)
+            guard range.length>0 else{return}
+            let offset=manager.characterRange(forGlyphRange:range,actualGlyphRange:nil).location
+            guard offset<view.textStorage.length else{return}
+            let shift=ScrollLineOffset.capture(y:y,lineY:rect.minY,height:rect.height)
+            let next=Position(anchor:offset,shift:shift)
+            guard last != next else{return}
+            last=next
+            parent.onPosition(offset,shift)
+        }
+
+        func stopTracking(){
+            tracking=false
+            checkpoint?.cancel()
+            checkpoint=nil
+        }
+        @objc func resigning(){report()}
+        func scrollViewDidScroll(_ scrollView:UIScrollView){
+            guard tracking,!restoring,checkpoint==nil else{return}
+            checkpoint=Task { @MainActor [weak self] in
+                do { try await Task.sleep(for:.milliseconds(350)) } catch { return }
+                self?.checkpoint=nil
+                self?.report()
+            }
         }
         func scrollViewWillBeginDragging(_ scrollView:UIScrollView){
+            restoredHeight=nil
+            tracking=true
             startedAtTop=scrollView.contentOffset.y<=2
             startedAtBottom=scrollView.contentOffset.y>=maximum(scrollView)-2
         }
         func scrollViewDidEndDragging(_ scrollView:UIScrollView,willDecelerate decelerate:Bool){
+            guard tracking else{return}
             let movement=scrollView.panGestureRecognizer.translation(in:scrollView).y
-            if startedAtTop && movement>50 && scrollView.contentOffset.y<=2{parent.onBoundary(-1);return}
-            if startedAtBottom && movement < -50 && scrollView.contentOffset.y>=maximum(scrollView)-2{parent.onBoundary(1);return}
-            if !decelerate{report(scrollView)}
+            report()
+            if startedAtTop && movement>50 && scrollView.contentOffset.y<=2{stopTracking();parent.onBoundary(-1);return}
+            if startedAtBottom && movement < -50 && scrollView.contentOffset.y>=maximum(scrollView)-2{stopTracking();parent.onBoundary(1);return}
+            if !decelerate{stopTracking()}
         }
-        func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){report(scrollView)}
+        func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){report();stopTracking()}
+        func scrollViewDidScrollToTop(_ scrollView:UIScrollView){restoredHeight=nil;tracking=true;report();stopTracking()}
         @objc func tap(_ recognizer:UITapGestureRecognizer){
-            guard recognizer.state == .ended,let view=recognizer.view as? UITextView else{return}
-            report(view);parent.onMenu()
+            guard recognizer.state == .ended else{return}
+            report();parent.onMenu()
         }
         @objc func longPress(_ recognizer:UILongPressGestureRecognizer){
-            guard recognizer.state == .began,let view=recognizer.view as? UITextView else{return}
-            report(view);parent.onSelect()
+            guard recognizer.state == .began else{return}
+            report();parent.onSelect()
         }
     }
 }

@@ -18,6 +18,7 @@ private actor SearchFixture:BookSearchTransport {
     func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         count+=1;active+=1;peak=max(peak,active);defer{active-=1}
         try await Task.sleep(nanoseconds:20_000_000)
+        if plan.source.name=="interrupted"{throw CancellationError()}
         if plan.source.name=="failure"{throw SearchFailure.invalidResponse}
         return SourceResponse(data:Data(#"{"books":[{"name":"示例","author":"作者","url":"/book/1"}]}"#.utf8),url:plan.request.url,status:200,contentType:"application/json",charset:nil)
     }
@@ -140,6 +141,18 @@ final class SearchTests:XCTestCase {
         let result=await collector.get(),stats=await fixture.stats()
         XCTAssertEqual(result.count,5);XCTAssertEqual(result.filter{$0.error != nil}.count,1)
         XCTAssertEqual(result.flatMap(\.hits).count,4);XCTAssertEqual(stats.0,5);XCTAssertLessThanOrEqual(stats.1,3)
+    }
+    func testSourceInterruptionDoesNotCancelOtherSearches() async throws {
+        let sources = try [source("interrupted",host:"first.example.test"), source()]
+        let permissions = try Dictionary(uniqueKeysWithValues:sources.map { ($0.id,try permission($0)) })
+        let results = Collector()
+        try await SearchCoordinator(transport:SearchFixture()).search(sources:sources,keyword:"x",permissions:permissions) {
+            await results.add($0)
+        }
+        let outcomes = await results.get()
+        XCTAssertEqual(outcomes.count,2)
+        XCTAssertNotNil(outcomes.first { $0.sourceID == sources[0].id }?.error)
+        XCTAssertEqual(outcomes.first { $0.sourceID == sources[1].id }?.hits.count,1)
     }
     func testCancellationDuringOutcomeStopsAdditionalDelivery()async throws{
         let sources=try (0..<5).map{try source(host:"cancel\($0).example.test")}

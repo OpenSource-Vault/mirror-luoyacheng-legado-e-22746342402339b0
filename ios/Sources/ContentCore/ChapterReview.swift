@@ -6,6 +6,25 @@ import NetworkCore
 import RuleEngine
 import BookSearchCore
 
+/// Build the same static plans used by the loader without issuing a grant
+/// or making a request. A summary by itself cannot open a comment thread.
+public struct ReviewAvailability: Sendable {
+    public let chapterComments: Bool
+    public let summaries: Bool
+    public let threads: Bool
+    public var available: Bool { chapterComments || summaries }
+
+    public init(source: SourceDocument, chapter: ChapterRecord, permission: SearchPermission) {
+        chapterComments = (try? ChapterReviewPlan(source:source,chapter:chapter,permission:permission)) != nil
+        let summary = try? ChapterReviewSummaryPlan(source:source,chapter:chapter,permission:permission)
+        summaries = summary != nil
+        threads = summary != nil && (
+            (try? ReviewDetailPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:0)) != nil ||
+            (try? ChapterReviewPlan(source:source,chapter:chapter,permission:permission,paragraphIndex:0)) != nil
+        )
+    }
+}
+
 /// Read-only opt-in subset. Explicit URL placeholders are an iOS extension;
 /// arbitrary Android JavaScript review URLs are not supported.
 public struct ChapterReviewPlan:Sendable {

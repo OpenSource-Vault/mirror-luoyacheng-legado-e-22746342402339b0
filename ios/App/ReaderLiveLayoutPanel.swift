@@ -10,19 +10,19 @@ struct ReaderNumberRow:View{
     var step:Double=1
     var body:some View{
         HStack(spacing:8){
-            Text(title).font(.subheadline)
+            Text(title).font(.subheadline).accessibilityHidden(true)
             Spacer(minLength:4)
             button("minus",delta:-step)
             Text(value.formatted(.number.precision(.fractionLength(0...2))))
                 .font(.system(size:14,weight:.medium,design:.monospaced)).frame(minWidth:40)
+                .accessibilityLabel(title)
+                .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
+                .accessibilityAdjustableAction{direction in
+                    switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
+                }
             button("plus",delta:step)
         }.padding(.vertical,3)
-        .accessibilityElement(children:.ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value.formatted(.number.precision(.fractionLength(0...2))))
-        .accessibilityAdjustableAction{direction in
-            switch direction{case .increment:adjust(step);case .decrement:adjust(-step);@unknown default:break}
-        }
+        .accessibilityElement(children:.contain)
     }
     private func adjust(_ delta:Double){value=(min(range.upperBound,max(range.lowerBound,value+delta))*100).rounded()/100}
     private func button(_ symbol:String,delta:Double)->some View{
@@ -37,6 +37,10 @@ struct ReaderLiveLayoutPanel:View{
     @Binding var preferences:ReadingPreferences
     @Binding var conversion:ChineseConversion
     let onClose:()->Void
+    let canSetBookAnimation:Bool
+    let bookAnimation:OriginalPageAnimation?
+    let changeBookAnimation:(OriginalPageAnimation?) -> Void
+    private var activeAnimation:OriginalPageAnimation { bookAnimation ?? preferences.layout.animation }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var section=0
@@ -59,7 +63,7 @@ struct ReaderLiveLayoutPanel:View{
                         if section != 0{Button{navigate(0)}label:{Image(systemName:"chevron.left")}}
                         Text(names[section]).font(.headline)
                         Spacer()
-                        Button(action:onClose){Image(systemName:"xmark")}.accessibilityLabel("关闭")
+                        Button(action:onClose){Image(systemName:"xmark")}.accessibilityLabel("关闭").accessibilityIdentifier("reader.layout.close")
                     }.font(.subheadline).buttonStyle(.borderless).padding(12)
                     Divider()
                     ScrollView{VStack(alignment:.leading,spacing:10){panelContent}.padding(14)}
@@ -136,14 +140,22 @@ struct ReaderLiveLayoutPanel:View{
         case 6:
             ReaderCommentStyleControls()
         default:
+            if canSetBookAnimation {
+                Toggle("仅为本书设置翻页方式",isOn:Binding(get:{bookAnimation != nil},set:{enabled in
+                    changeBookAnimation(enabled ? preferences.layout.animation : nil)
+                }))
+            }
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:10){
                 ForEach(OriginalPageAnimation.allCases,id:\.self){mode in
-                    Button{preferences.layout.animation=mode}label:{
+                    Button{
+                        if bookAnimation != nil { changeBookAnimation(mode) }
+                        else { preferences.layout.animation=mode }
+                    }label:{
                         VStack(spacing:5){Image(systemName:mode == .scroll ? "arrow.up.arrow.down":mode == .none ? "doc.text":"book.pages").font(.title2);Text(mode.title).font(.caption)}
                             .frame(maxWidth:.infinity,minHeight:48)
                     }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
-                        .tint(preferences.layout.animation==mode ? Color.accentColor:Color.secondary)
-                        .accessibilityAddTraits(preferences.layout.animation==mode ? .isSelected:[])
+                        .tint(activeAnimation==mode ? Color.accentColor:Color.secondary)
+                        .accessibilityAddTraits(activeAnimation==mode ? .isSelected:[])
                 }
             }
             Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))

@@ -79,6 +79,22 @@ final class StageBTests:XCTestCase{
         do{try await LoginResponseCheck.verify(failed,source:source,permission:grant);XCTFail("expired session")}catch{}
         try await LoginResponseCheck.verify(failed,source:source,permission:SearchPermission(sourceID:source.id,origin:origin))
     }
+    func testLoginDiagnosticDoesNotIncludePageOrException() async throws {
+        var fields = try source().fields
+        fields["loginCheckJs"] = .string("throw Error(result.body())")
+        let src = SourceDocument(kind:.book,fields:fields)
+        let base = try XCTUnwrap(URL(string:src.url))
+        let grant = SearchPermission(sourceID:src.id,origin:try XCTUnwrap(HTTPSOrigin(base)),allowScript:true,allowLogin:true)
+        let response = SourceResponse(data:Data("sensitive-page".utf8),url:base,status:200,contentType:"text/plain",charset:nil)
+        do {
+            try await LoginResponseCheck.verify(response,source:src,permission:grant)
+            XCTFail("invalid login must fail")
+        } catch {
+            let reason = SearchDiagnostic.message(error)
+            XCTAssertTrue(reason.contains("重新登录"))
+            XCTAssertFalse(reason.contains("sensitive-page"))
+        }
+    }
     func testLoginCheckPureJavaUtilitiesWithoutNetwork()async throws{
         let original=try source()
         var fields=original.fields
@@ -517,6 +533,53 @@ final class StageBTests:XCTestCase{
         XCTAssertEqual(result.chapters.count,1)
         XCTAssertEqual(try plan.tocRequest(result.book).body,Data("id=1".utf8))
         XCTAssertEqual(try plan.tocRequest(result.book).method,.post)
+    }
+    func testRefreshOnlyScriptAndOriginChecks() async throws {
+        let original = try source()
+        func edited(_ js:String) throws -> SourceDocument {
+            var fields = original.fields
+            guard case .object(var rules) = fields["ruleToc"] else { throw SearchFailure.invalidResponse }
+            rules["preUpdateJs"] = .string(js)
+            fields["ruleToc"] = .object(rules)
+            return SourceDocument(kind:.book,fields:fields)
+        }
+        let src = try edited("book.tocUrl = '/updated'")
+        let fixture = TOCFixture(pages:[
+            "/book":#"{"name":"书","toc":"/toc"}"#,
+            "/toc":#"{"chapters":[{"name":"一","url":"/1"}]}"#,
+            "/updated":#"{"chapters":[{"name":"二","url":"/2"}]}"#
+        ])
+        let initial = try await detail(src).load(using:fixture)
+        XCTAssertEqual(initial.chapters.map(\.title),["一"])
+        let grant = try permission(src)
+        do {
+            _ = try await BookDetailPlan(source:src,book:initial.book,permission:grant).load(using:fixture)
+            XCTFail("refresh requires script permission")
+        } catch SearchFailure.permission {}
+        let allowed = grant.grantingScript(true)
+        let refreshed = try await BookDetailPlan(source:src,book:initial.book,permission:allowed).load(using:fixture)
+        XCTAssertEqual(refreshed.chapters.map(\.title),["二"])
+        do {
+            let other = try edited("book.tocUrl = 'https://elsewhere.example.test/toc'")
+            _ = try await BookDetailPlan(source:other,book:initial.book,permission:allowed).load(using:fixture)
+            XCTFail("cross-origin TOC")
+        } catch SearchFailure.permission {}
+    }
+
+    func testNinthDirectoryPageAndTotalLimit() async throws {
+        let plan = try detail(source())
+        var pages = ["/book":#"{"name":"书","toc":"/p1"}"#]
+        for i in 1...33 {
+            let next = i == 9 ? "" : "/p\(i+1)"
+            pages["/p\(i)"] = #"{"chapters":[{"name":"章\#(i)","url":"/c\#(i)"}],"next":"\#(next)"}"#
+        }
+        let result = try await plan.load(using:TOCFixture(pages:pages))
+        XCTAssertEqual(result.chapters.count,9)
+        pages["/p9"] = #"{"chapters":[{"name":"章9","url":"/c9"}],"next":"/p10"}"#
+        do {
+            _ = try await plan.load(using:TOCFixture(pages:pages))
+            XCTFail("unbounded directory")
+        } catch SearchFailure.limit {}
     }
     func testMultiPageTOC()async throws{
         let plan=try detail(source())

@@ -63,7 +63,7 @@ public enum MainSourceEngine {
         fields["enabled"] = .bool(false)
         return SourceDocument(kind:.book,fields:fields)
     }
-    private static func execute(_ expression:String,source:SourceDocument,permission:SearchPermission,context:SourceScriptContext,transport:(any BookPageTransport)?)async throws->JSONValue{
+    private static func execute(_ expression:String,source:SourceDocument,permission:SearchPermission,context:SourceScriptContext,transport:(any BookPageTransport)?,directory:ScriptChapterDirectory?=nil)async throws->JSONValue{
         guard permission.allowScript,source.kind == .book,source.bookType == .text,source.enabled,source.id==permission.sourceID,
               let base=URL(string:source.url),HTTPSOrigin(base)==permission.origin,
               let script=source.fields["mainJs"]?.string,isMain(source) else{throw SearchFailure.permission}
@@ -76,7 +76,16 @@ public enum MainSourceEngine {
         }else{network=nil}
         // Legacy scripts may declare source as their config. The host bindings
         // are metadata only; no cookie/cache platform objects are injected.
-        return try await permission.scriptSession(source:source).evaluate(expression,context:context,library:library,limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:network)
+        let utilities: (any ScriptUtilityProvider)?
+        if let directory { utilities = ScriptChapterDirectory.Bridge(directory:directory,network:network) }
+        else { utilities = network }
+        do {
+            return try await permission.scriptSession(source:source).evaluate(expression,context:context,library:library,limits:ScriptLimits(milliseconds:permission.allowScriptNetwork ? 15000:1000),additional:utilities)
+        } catch {
+            try Task.checkCancellation()
+            if directory?.didReject == true { throw SearchFailure.limit }
+            throw error
+        }
     }
     private static func normalized(_ value:JSONValue)throws->JSONValue{
         if let text=value.string,let parsed=try? JSONDecoder().decode(JSONValue.self,from:Data(text.utf8)){return parsed}
@@ -125,21 +134,43 @@ public enum MainSourceEngine {
             }
         }
         guard let tocURL=address(fields["tocUrl"]?.string,base:hit.bookURL,permission:permission) else{throw SearchFailure.permission}
-        let value=try await execute("getChapters(book)",source:source,permission:permission,context:SourceScriptContext(book:fields,source:source.fields,baseURL:tocURL),transport:transport)
-        guard case .array(let rows)=try normalized(value),rows.count<=5000 else{throw SearchFailure.invalidResponse}
+        let directory = ScriptChapterDirectory()
+        let value = try await execute(ScriptChapterDirectory.expression,source:source,permission:permission,
+                                      context:SourceScriptContext(book:fields,source:source.fields,baseURL:tocURL),
+                                      transport:transport,directory:directory)
         var chapters:[ChapterRecord]=[]
-        for row in rows{
-            guard case .object(let v)=row,let title=v["title"]?.string,!title.isEmpty,let url=address(v["url"]?.string,base:tocURL,permission:permission) else{continue}
-            func flag(_ key:String)->JSONValue{.bool(v[key] == .bool(true) || v[key] == .integer(1) || v[key] == .string("true"))}
-            chapters.append(ChapterRecord(fields:["title":.string(String(title.prefix(1024))),"url":.string(url.absoluteString),"bookUrl":.string(hit.bookURL.absoluteString),"index":.integer(Int64(chapters.count)),"isVolume":flag("isVolume"),"isVip":flag("isVip"),"isPay":flag("isPay")]))
+        var expandedBytes = 0
+        let bookURL = hit.bookURL.absoluteString
+        try directory.consume(value) { row in
+            try Task.checkCancellation()
+            guard permission.allows(SourceRequest(url:tocURL)) else { throw SearchFailure.permission }
+            let title = String(row.title.prefix(1024))
+            guard !title.isEmpty, !title.contains("\0") else { return }
+            var item: [String:JSONValue] = ["title":.string(title),"bookUrl":.string(bookURL),
+                "index":.integer(Int64(chapters.count)),"isVolume":.bool(row.volume),
+                "isVip":.bool(row.vip),"isPay":.bool(row.paid)]
+            let key: String
+            if row.volume && row.url.isEmpty {
+                key = title + String(chapters.count)
+                item["readerVolumeHeading"] = .bool(true)
+            } else {
+                guard let url = address(row.url,base:tocURL,permission:permission) else { return }
+                key = url.absoluteString
+            }
+            expandedBytes += title.utf8.count + key.utf8.count + bookURL.utf8.count
+            guard key.utf8.count <= 8192, expandedBytes <= 32*1024*1024 else { throw SearchFailure.limit }
+            item["url"] = .string(key)
+            chapters.append(ChapterRecord(fields:item))
         }
         chapters=try ChapterIdentity.normalize(chapters)
+        try Task.checkCancellation()
+        guard permission.allows(SourceRequest(url:tocURL)) else { throw SearchFailure.permission }
         guard !chapters.isEmpty else{throw SearchFailure.invalidResponse}
         fields["totalChapterNum"] = .integer(Int64(chapters.count))
         return BookDetail(book:LibraryRecord(fields:fields),chapters:chapters)
     }
     public static func content(source:SourceDocument,book:[String:JSONValue],chapter:ChapterRecord,nextChapterURL:String?,permission:SearchPermission,transport:any BookPageTransport)async throws->String{
-        guard chapter.fields["isPay"] != .bool(true),chapter.fields["isVip"] != .bool(true),let raw=book["bookUrl"]?.string,raw==chapter.bookURL,book["origin"]?.string==source.url,
+        guard chapter.fields["isVolume"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVip"] != .bool(true),let raw=book["bookUrl"]?.string,raw==chapter.bookURL,book["origin"]?.string==source.url,
               let url=URL(string:chapter.requestURL),permission.origin.allows(url) else{throw SearchFailure.permission}
         let result=try await execute("getContent(chapter,book,nextChapterUrl)",source:source,permission:permission,context:SourceScriptContext(book:book,chapter:chapter.fields,source:source.fields,baseURL:url,nextChapterURL:nextChapterURL),transport:transport)
         guard let text=result.string,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf8.count<=512*1024 else{throw SearchFailure.invalidResponse}

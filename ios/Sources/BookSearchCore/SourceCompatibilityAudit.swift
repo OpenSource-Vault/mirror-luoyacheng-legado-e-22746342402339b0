@@ -128,7 +128,10 @@ public enum SourceCompatibilityAudit{
             for (group,keys) in [("ruleBookInfo",["downloadUrls"]),("ruleToc",["preUpdateJs"])]{
                 if case .object(let fields)=source.fields[group]{
                     for key in keys where !(fields[key]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
-                        rejected.append(group+"."+key)
+                        if key == "downloadUrls", source.bookType != .file { continue }
+                        if key == "preUpdateJs", fields[key]?.string?.contains("book.tocUrl") == true {
+                            findings.append("刷新前目录地址脚本需授权，仅支持隔离环境内更新 book.tocUrl")
+                        } else { rejected.append(group+"."+key) }
                     }
                 }
             }

@@ -6,6 +6,8 @@ import NetworkCore
 import JavaScriptRuntime
 import JavaScriptBridge
 
+public enum LoginCheckFailure: Error { case rejected }
+
 /// Conservative StrResponse compatibility. Only explicitly authorized login
 /// checks see the response. No host networking, cookies, credentials, retries,
 /// response fabrication, or persistent state. The original response is retained.
@@ -51,7 +53,8 @@ public enum LoginResponseCheck{
         catch{
             try Task.checkCancellation()
             // Never expose script-thrown errors that could contain response data.
-            throw SearchFailure.permission
+            guard permission.allows(SourceRequest(url:response.url)) else { throw SearchFailure.permission }
+            throw LoginCheckFailure.rejected
         }
     }
 }

@@ -534,8 +534,9 @@ struct ReaderOriginalCheck:View{
             .alert("无法读取封面",isPresented:$showError){Button("确定"){}}
     }
     private var picker:some View{
-        PhotosPicker(selection:$selected,matching:.images){
-            preview.frame(width:88,height:124).clipped()
+        let label = preview.frame(width:88,height:124).clipped()
+        return PhotosPicker(selection:$selected,matching:.images){
+            label
         }
         .buttonStyle(.plain)
         .accessibilityLabel("选择分组封面")

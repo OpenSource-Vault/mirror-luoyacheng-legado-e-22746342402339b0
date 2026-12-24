@@ -14,7 +14,20 @@ import BackgroundTasks
 
 @main
 struct ReaderApp:App{
-    var body:some Scene{WindowGroup{RootView()}.backgroundTask(.appRefresh(RuleTaskRunner.identifier)){await RuleTaskRunner.shared.background()}}
+    var body:some Scene {
+        WindowGroup {
+            #if DEBUG && targetEnvironment(simulator)
+            if let raw=ProcessInfo.processInfo.environment["READER_UI_TEST_LIBRARY"],
+               let id=UUID(uuidString:raw),let defaults=UserDefaults(suiteName:"ReaderUITests."+id.uuidString) {
+                RootView().defaultAppStorage(defaults)
+            } else {
+                RootView()
+            }
+            #else
+            RootView()
+            #endif
+        }.backgroundTask(.appRefresh(RuleTaskRunner.identifier)){await RuleTaskRunner.shared.background()}
+    }
 }
 private enum ReaderSection:String,CaseIterable,Identifiable{
     case shelf,discover,feeds,profile
@@ -74,7 +87,16 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     init(){
-        let grants=SourceAuthorizationStore.keychain()
+        var grants=SourceAuthorizationStore.keychain()
+        #if DEBUG && targetEnvironment(simulator)
+        if let input = ProcessInfo.processInfo.environment["READER_UI_TEST_LIBRARY"],
+           let id = UUID(uuidString:input) {
+            _repository = State(initialValue:ReaderSimulatorLibrary.make(id))
+            if ProcessInfo.processInfo.environment["READER_UI_TEST_BATCH"] == "quota" {
+                grants=SourceAuthorizationStore(maxRequests:1)
+            }
+        }
+        #endif
         let registry=LoginRegistry(vault:KeychainCookieVault(),authorizationStore:grants)
         _loginRegistry=State(initialValue:registry)
         _searchTransport=State(initialValue:AnonymousSearchTransport(loginRegistry:registry,authorizationStore:grants))
@@ -146,7 +168,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
-        case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache)
+        case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache,importSourceFile:{importing=true})
         case .discover:ExploreView(records:$sources,transport:searchTransport,repository:repository,loginRegistry:loginRegistry)
         case .feeds:OriginalRSSHomeView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
         case .profile:profile

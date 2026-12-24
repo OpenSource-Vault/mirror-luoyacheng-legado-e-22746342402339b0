@@ -22,9 +22,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/legado-E-iOS' || github.ref == 'refs/heads/legado-E-iOS-e1-validation'
-    runs-on: macos-15
-    timeout-minutes: 45
+    if: >-
+      github.ref == 'refs/heads/legado-E-iOS' ||
+      github.ref == 'refs/heads/legado-E-iOS-e1-validation' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ios-legado-completion' &&
+       inputs.stage == 'E' && inputs.build_device == true)
+    # Keep the usual Apple Silicon host. A manual second attempt on the task
+    # branch can use Intel during capacity shortages. Both target iPhoneOS ARM64.
+    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 105 || 45 }}
     outputs:
       stage: ${{ steps.options.outputs.stage }}
     defaults:
@@ -48,6 +54,10 @@ jobs:
           case "$STAGE" in T|A|B|C|D|E|F) ;; *) echo 'Invalid stage' >&2; exit 1 ;; esac
           if [[ "$GITHUB_REF" == refs/heads/legado-E-iOS-e1-validation && "$STAGE" != E ]]; then
             echo 'Validation branch is restricted to stage E.' >&2; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion ]] &&
+             [[ "$EVENT" != workflow_dispatch || "$STAGE" != E || "$DEVICE" != true ]]; then
+            echo 'Task branch requires a manual Stage E validation with ARM64.' >&2; exit 1
           fi
           if [[ "$STAGE" == T ]]; then DEVICE=false; fi
           case "$DEVICE" in true|false) ;; *) echo 'Invalid device option' >&2; exit 1 ;; esac
@@ -94,13 +104,35 @@ jobs:
       - name: Generate project
         if: steps.options.outputs.stage != 'T'
         run: |
-          brew install xcodegen librsvg
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion && "$(uname -m)" == x86_64 ]]; then
+            # No current Intel macOS Homebrew bottles. Use upstream universal
+            # XcodeGen and conda-forge librsvg, isolated from the app build.
+            root="$RUNNER_TEMP/project-tools"
+            mkdir -p "$root"
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.artifactbundle.zip -o "$root/generator.zip"
+            curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+              https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64 -o "$root/micromamba"
+            (cd "$root" && printf '%s\n' \
+              'ff0f326038509375ba0406181d6c3c395250c0a451e0a4cf4e7f918a6ee27529  generator.zip' \
+              '0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  micromamba' | shasum -a 256 -c -)
+            unzip -q "$root/generator.zip" -d "$root"
+            chmod +x "$root/micromamba"
+            MAMBA_ROOT_PREFIX="$root/mamba" "$root/micromamba" create -y --no-rc -p "$root/svg" \
+              --override-channels -c conda-forge 'librsvg=2.62.4=h43ae438_0'
+            export PATH="$root/xcodegen.artifactbundle/xcodegen-2.49.1-macosx/bin:$PATH:$root/svg/bin"
+            xcodegen --version
+            rsvg-convert --version
+          else
+            brew install xcodegen librsvg
+          fi
           bash scripts/generate-project.sh
       - name: Build unsigned simulator app
         if: steps.options.outputs.stage != 'T'
         run: |
           set -o pipefail
-          xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
+          xcodebuild -project Reader.xcodeproj -scheme Reader -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" CODE_SIGNING_ALLOWED=NO build 2>&1 | tee simulator-build.log
       - name: Build unsigned ARM64 device app
         if: steps.options.outputs.device == 'true'
         run: |
@@ -133,6 +165,56 @@ jobs:
         with:
           name: reader-stage-e-builder-${{ github.sha }}
           path: ios/builder/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build simulator navigation tests
+        id: ui
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Reader.xcodeproj -scheme ReaderNavigation -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" ARCHS="$(uname -m)" 2>&1 | tee ui-build.log
+      - name: Launch on iPhone simulator
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        timeout-minutes: 32
+        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPhone
+      - name: Launch on iPad simulator
+        if: "!cancelled() && steps.ui.outcome == 'success' && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'"
+        timeout-minutes: 32
+        run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPad
+      - name: Retain simulator evidence
+        if: always() && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-simulator-${{ github.sha }}
+          path: ios/simulator-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Package and verify unsigned development IPA
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        env:
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/reader-device/Build/Products/Release-iphoneos/Reader.app"
+          [[ "$(lipo -archs "$app/Reader")" == arm64 ]]
+          xcrun vtool -show-build "$app/Reader" | grep -E 'platform IOS$'
+          channel=$(/usr/libexec/PlistBuddy -c 'Print ReaderReleaseChannel' "$app/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/Payload" development-ipa
+          ditto "$app" "$tmp/Payload/Reader.app"
+          ipa="$PWD/development-ipa/Reader-iOS-dev-${BUILD_SHA:0:12}-unsigned.ipa"
+          (cd "$tmp" && zip -qry "$ipa" Payload)
+          unzip -tq "$ipa"
+          python3 scripts/verify-ipa.py "$ipa" "$channel" "$build"
+          cp builder/BUILD-INFO.txt development-ipa/
+          (cd development-ipa && shasum -a 256 *.ipa > SHA256SUMS.txt)
+      - name: Upload verified development IPA
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reader-development-ipa-${{ github.sha }}
+          path: ios/development-ipa/
           if-no-files-found: error
           retention-days: 30
       - name: F entry gate and package candidate

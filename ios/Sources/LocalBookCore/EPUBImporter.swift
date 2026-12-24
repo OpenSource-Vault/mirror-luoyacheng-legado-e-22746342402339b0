@@ -209,17 +209,28 @@ public enum EPUBImporter{
             let doc=try Kanna.HTML(html:html,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING]))
             let heading=doc.css("h1,h2,h3,title").first?.text
             let label=String((labels[item.path] ?? heading ?? "第 \(chapters.count+1) 章").prefix(200))
-            // Split only when distinct TOC anchors correspond to top-level body
-            // blocks and all body nodes can be serialized; retain leading content.
-            // Nested anchors remain in the original unsplit spine document.
+            // Descend through sole structural wrappers only. Never discard
+            // sibling text, images or a wrapper that is itself a TOC target.
             var fragments:[(String,String)]=[(label,html)]
             if let names=anchors[item.path],names.count>=2{
-                let nodes=Array(doc.xpath("//body/node()"))
-                let markers=nodes.enumerated().compactMap{index,node -> (Int,String)? in
-                    guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
-                    return (index,name)
+                var nodes=Array(doc.xpath("//body/node()"))
+                for _ in 0..<12 {
+                    let content = nodes.filter { node in
+                        if node.tagName == nil || node.tagName == "text" {
+                            return !(node.text ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+                        }
+                        return true
+                    }
+                    guard content.count == 1, let wrapper = content.first,
+                          ["div","section","article","main"].contains(wrapper.tagName?.lowercased() ?? ""),
+                          names[wrapper["id"] ?? wrapper["name"] ?? ""] == nil else { break }
+                    nodes = Array(wrapper.xpath("./node()"))
                 }
-                if markers.count>=2,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
+                let markers=nodes.enumerated().compactMap{index,node -> (Int,String,String)? in
+                    guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
+                    return (index,name,id)
+                }
+                if markers.count>=2,markers.count==names.count,Set(markers.map { $0.2 }).count==markers.count,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
                     var parts:[(String,String)]=[]
                     for i in markers.indices{
                         let start=i==0 ? 0:markers[i].0
