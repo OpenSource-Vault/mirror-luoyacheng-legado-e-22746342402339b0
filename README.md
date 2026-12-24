@@ -17,7 +17,7 @@
 
 </div>
 
-> **2026-12-24 恢复开发** · 当前工作在 [Draft PR #2](../../pull/2)。最近发行候选仍为 RC.12 / Build 36。[iPhone / iPad 开发版未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51619633557/artifacts/17783864583) 对应提交 `1cdca02`。任务分支的代码、测试、已知限制及验收状态见[开发交接](ios/docs/CODEX-RESUME.md)。尚待真实书源与真机验收。
+> **2026-12-24 恢复开发** · 当前工作在 [Draft PR #2](../../pull/2)。最近发行候选仍为 RC.12 / Build 36。[iPhone / iPad 开发版未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51634342251/artifacts/17790596284) 对应提交 `8f942c1`。任务分支的代码、测试、已知限制及验收状态见[开发交接](ios/docs/CODEX-RESUME.md)。尚待真实书源与真机验收。
 
 ## 项目介绍
 
@@ -41,7 +41,7 @@
 | 安装包 | 未签名 IPA；需合法签名，不能直接安装 |
 | 真机验收 | RC.11 已收到导航回归反馈；RC.12 尚待安装验证 |
 
-开发验证包请从 [Stage E 产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51619633557/artifacts/17783864583) 下载并解压外层 ZIP，取出 `Reader-iOS-dev-1cdca024c4c1-unsigned.ipa`。版本字段与 RC.12 相同，请用 `BUILD-INFO.txt` 中的提交号区分。开发包需要签名，Actions 产物保留 30 天。
+开发验证包请从 [Stage E 产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51634342251/artifacts/17790596284) 下载并解压外层 ZIP，取出 `Reader-iOS-dev-8f942c1c3bf9-unsigned.ipa`。版本字段与 RC.12 相同，请用 `BUILD-INFO.txt` 中的提交号区分。开发包需要签名，Actions 产物保留 30 天。
 
 历史发行请前往 [GitHub Releases](../../releases)，选择已经成功发行的最新 iOS 候选版本。已核对 RC.12 附件 `Reader-iOS-1.0.0-rc.12-unsigned.ipa`。
 
@@ -129,7 +129,7 @@ RC.11 已实际完成 CI 和发行，但用户真机截图暴露了一级页面�
 
 从 `legado-E-iOS` 派生 `codex/ios-legado-completion`。普通推送不请求构建。该分支仅允许手动运行 iOS CI 的 E 阶段，须开启 ARM64 编译。双端模拟器检查通过后，在 Actions 的 `reader-development-ipa-<提交>` 产物中提供未签名 IPA、SHA-256 校验清单和提交信息。开发包沿用原版本字段，以文件名中的提交号区分，不创建标签或 Release。后续发行前需统一更新版本、脚本及附件校验。
 
-[50563bd 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51581331625) 已完成 Swift 测试、模拟器及 ARM64 编译。iPhone 17 和 iPad Air 11 英寸（M2）模拟器均通过四个主页、搜索返回、阅读工具浮层、离线翻页和重开定位测试。真实书源和真机仍待验收。[交接与证据](ios/docs/CODEX-RESUME.md) 记录了测试范围、跳过项和产物。
+[8f942c1 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51634342251) 通过。Swift 470 项通过，4 项因缺少私有输入跳过。完成工程生成、模拟器和 ARM64 设备编译以及未签名 IPA 校验。iPhone 17 和 iPad Air 11 英寸（M2）模拟器各通过 5 项界面测试，覆盖全本建批、暂停、继续、取消保留下载、离页与重启、滚动定位、翻页和导航。独立脚本目录用本地生成的一万章样例验证。真实书源和真机待验收。[交接与证据](ios/docs/CODEX-RESUME.md) 包含本次结果、适用边界和运行截图。
 
 ## 源码构建
 
