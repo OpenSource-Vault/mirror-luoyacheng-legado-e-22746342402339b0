@@ -1015,7 +1015,7 @@ extension SQLiteSourceStore {
     public func moveShelf(ids:Set<String>,group:String)throws{
         try changeShelfGroups(ids:ids,groups:[group],change:.replace)
     }
-    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{
+    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange,expectedGroups:[String:[String]]?=nil)throws{
         guard !ids.isEmpty,ids.count<=4096 else{throw StorageError("Invalid shelf group selection")}
         let groups=try ShelfQuery.validatedGroups(groups)
         try withDatabase{db in try transaction(db){
@@ -1024,6 +1024,7 @@ extension SQLiteSourceStore {
                     try bindText(db,stmt,1,id);return try readRecords(db,stmt,as:LibraryRecord.self).first
                 }
                 guard let current else{throw ReadingStateError.conflict}
+                if let expectedGroups,expectedGroups[id] != current.shelfGroups{throw ReadingStateError.conflict}
                 let fields=try ShelfQuery.updatingGroups(current,groups:groups,change:change).fields
                 try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
                     try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,id)
@@ -1593,7 +1594,7 @@ public actor SourceRepository {
     public func renameShelfGroup(_ old:String,to new:String?)throws{try store.renameShelfGroup(old,to:new)}
     public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}
     public func moveShelf(ids:Set<String>,group:String)throws{try store.moveShelf(ids:ids,group:group)}
-    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change)}
+    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange,expectedGroups:[String:[String]]?=nil)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change,expectedGroups:expectedGroups)}
     public func editShelf(bookID:String,title:String,author:String,groups:[String])throws{try store.editShelf(bookID:bookID,title:title,author:author,groups:groups)}
     public func setShelfCover(bookID:String,url:String?)throws{try store.setShelfCover(bookID:bookID,url:url)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}

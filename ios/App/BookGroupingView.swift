@@ -12,6 +12,7 @@ import StorageCore
     let onSaved:(LibraryRecord)->Void
     @AppStorage("reader.ccssne.shelf.groups") private var groupData=Data()
     @State private var groups:[String]=[]
+    @State private var originalGroups:[String]=[]
     @State private var selection=Set<String>()
     @State private var newName=""
     @State private var creating=false
@@ -49,7 +50,9 @@ import StorageCore
             do{
                 let shelf=try await repository.libraryBooks()
                 let current=shelf.first{$0.id==book.id};existing=current != nil
-                selection=Set((current ?? book).shelfGroups)
+                if let current,current.origin != book.origin{throw ReadingStateError.conflict}
+                originalGroups=(current ?? book).shelfGroups
+                selection=Set(originalGroups)
                 let stored=(try? JSONDecoder().decode([String].self,from:groupData)) ?? []
                 groups=Array(Set(stored+shelf.flatMap(\.shelfGroups)+Array(selection))).sorted()
                 loaded=true
@@ -61,14 +64,18 @@ import StorageCore
         Task{@MainActor in
             defer{saving=false}
             do{
-                if try await repository.libraryBook(id:book.id)==nil{
-                    try await repository.addBook(book,chapters:chapters,expectedSource:source)
+                let chosen=Array(selection).sorted()
+                if existing{
+                    try await repository.changeShelfGroups(ids:[book.id],groups:chosen,change:.replace,
+                                                           expectedGroups:[book.id:originalGroups])
+                }else{
+                    let grouped=try ShelfQuery.updatingGroups(book,groups:chosen,change:.replace)
+                    try await repository.addBook(grouped,chapters:chapters,expectedSource:source)
                 }
-                try await repository.changeShelfGroups(ids:[book.id],groups:Array(selection).sorted(),change:.replace)
                 if let current=try await repository.libraryBook(id:book.id){
                     groupData=try JSONEncoder().encode(groups.sorted());onSaved(current);dismiss()
                 }
-            }catch{self.error="分组保存失败，原有阅读进度已保留。"}
+            }catch{self.error="分组保存失败，书架可能已更新。请返回后重新选择。"}
         }
     }
 }
