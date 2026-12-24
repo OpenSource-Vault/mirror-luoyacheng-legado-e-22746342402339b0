@@ -28,11 +28,17 @@ import UIKit
         return view
     }
     func updateUIView(_ view:Slider,context:Context){
+        if view.maximumValue != Float(max(1,maximum)){context.coordinator.dragStart=nil}
         context.coordinator.parent=self
         view.maximumValue=Float(max(1,maximum))
         if !view.isTracking,context.coordinator.dragStart==nil{view.value=Float(value)}
         view.accessibilityLabel=label
         view.accessibilityValue="\(Int(value)+1) / \(Int(maximum)+1)"
+    }
+    static func dismantleUIView(_ view:Slider,coordinator:Coordinator){
+        coordinator.dragStart=nil
+        view.onAccessibilityAdjustment=nil
+        view.removeTarget(coordinator,action:nil,for:.allEvents)
     }
     final class Slider:UISlider{
         var onAccessibilityAdjustment:((Float)->Void)?
@@ -41,8 +47,14 @@ import UIKit
             let rect=super.trackRect(forBounds:bounds)
             return CGRect(x:rect.minX,y:bounds.midY-1.5,width:rect.width,height:3)
         }
-        override func accessibilityIncrement(){value=min(maximumValue,value+1);onAccessibilityAdjustment?(value)}
-        override func accessibilityDecrement(){value=max(minimumValue,value-1);onAccessibilityAdjustment?(value)}
+        override func accessibilityIncrement(){
+            guard isEnabled,value<maximumValue else{return}
+            value=min(maximumValue,value+1);onAccessibilityAdjustment?(value)
+        }
+        override func accessibilityDecrement(){
+            guard isEnabled,value>minimumValue else{return}
+            value=max(minimumValue,value-1);onAccessibilityAdjustment?(value)
+        }
     }
     @MainActor final class Coordinator:NSObject{
         var parent:ReaderCompactSlider
@@ -54,8 +66,10 @@ import UIKit
             parent.value=Double(slider.value.rounded())
         }
         @objc func finished(_ slider:UISlider){
-            guard dragStart != nil else{return}
-            dragStart=nil;parent.value=Double(slider.value.rounded());parent.onCommit()
+            guard let original=dragStart else{return}
+            let target=Double(slider.value.rounded())
+            dragStart=nil;parent.value=target
+            if target != original{parent.onCommit()}
         }
         @objc func cancelled(_ slider:UISlider){
             guard let original=dragStart else{return}

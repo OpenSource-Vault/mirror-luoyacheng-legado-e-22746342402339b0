@@ -1540,9 +1540,9 @@ public actor SourceRepository {
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func readingHistory()throws->[ReaderHistoryEntry]{try store.readingHistory()}
-    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int)throws{try store.recordReadingHistory(bookID:bookID,chapter:chapter,seconds:seconds)}
+    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{try store.recordReadingHistory(bookID:bookID,chapter:chapter,seconds:seconds,now:now)}
     public func readingActivity()throws->[ReaderActivityEntry]{try store.readingActivity()}
-    public func recordListeningHistory(bookID:String,chapter:String,seconds:Int)throws{try store.recordListeningHistory(bookID:bookID,chapter:chapter,seconds:seconds)}
+    public func recordListeningHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{try store.recordListeningHistory(bookID:bookID,chapter:chapter,seconds:seconds,now:now)}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func markShelfRefreshFailure(expected:LibraryRecord,source:SourceDocument)throws{try store.markShelfRefreshFailure(expected:expected,source:source)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}

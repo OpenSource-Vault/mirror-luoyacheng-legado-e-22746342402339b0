@@ -80,11 +80,20 @@ import LocalBookCore
     @State private var archiveSheet=false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("reader.history.enabled") private var historyEnabled=true
+    @State private var acceptTurnAfter:TimeInterval=0
     @State private var readingClockID:UUID?
-    @State private var readingMeasuredAt:TimeInterval?
-    @State private var readingFraction:TimeInterval=0
+    @State private var readingClock=ReaderActivityClock()
     @State private var historyWriteTask:Task<Void,Never>?
-    private var shouldTrackHistory:Bool{historyEnabled && scenePhase == .active && content != nil && !readerMenuVisible && !interfaceSheet && !directory && !settings && !cacheSheet && !textToolsSheet && !speechSheet && !lookupSheet && !annotationSheet && !archiveSheet && !switchSheet && !editingContent}
+    private var shouldTrackHistory:Bool{
+        guard historyEnabled,scenePhase == .active,content != nil,rendered != nil,
+              pages.indices.contains(page),work==nil else{return false}
+        guard !readerMenuVisible,!interfaceSheet,!directory,!settings,!cacheSheet,!textToolsSheet,
+              !speechSheet,!lookupSheet,!annotationSheet,!archiveSheet,!switchSheet,!editingContent,
+              !brightnessSheet,!sourceAdvancedSheet,!bookmarkSheet,!cleanupSheet,!reviewSheet,
+              !imageSheet,!autoPanel,!rechapterSheet,!inlineSelection,!noteSelection,!selectedCleanup,
+              dictionarySelection==nil,!confirming else{return false}
+        return true
+    }
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
     @State private var editingNote=""
@@ -309,13 +318,12 @@ import LocalBookCore
         autoReading=false;endSelection();readerMenuVisible=false;settingsRoute=route;interfaceSheet=true
     }
     private func recordCurlPage(_ next:Int){
-        guard work==nil,pages.indices.contains(next),next != page else{return}
-        endSelection()
+        guard work==nil,!inlineSelection,pages.indices.contains(next),next != page else{return}
         turningForward=next>page;page=next;scrollLineOffset=nil;anchor=pages[next].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private func recordScrollPosition(_ offset:Int,_ shift:Int?){
-        guard work==nil,let content else{return}
+        guard work==nil,!inlineSelection,let content else{return}
         let ns=content.text as NSString;guard ns.length>0 else{return}
         let next=ns.rangeOfComposedCharacterSequence(at:min(max(0,offset),ns.length-1)).location
         guard anchor != next || scrollLineOffset != shift else{return}
@@ -455,7 +463,7 @@ import LocalBookCore
                 scrollLineOffset=nil;anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
                 if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
             },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil,onListeningSeconds:{seconds in
-                Task{try? await repository.recordListeningHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:seconds)}
+                if historyEnabled{enqueueReadingTime(seconds:seconds,listening:true)}
             })
         }}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
@@ -622,7 +630,7 @@ import LocalBookCore
             // started reading interval after a fast menu open/close.
             flushReadingTime(stopping:true)
             let token=UUID()
-            readingClockID=token;readingMeasuredAt=ProcessInfo.processInfo.systemUptime
+            readingClockID=token;readingClock.start(at:ProcessInfo.processInfo.systemUptime)
             enqueueReadingTime(seconds:0)
             defer{flushReadingTime(token,stopping:true)}
             do{
@@ -634,7 +642,7 @@ import LocalBookCore
             }catch is CancellationError{}catch{}
         }
         .onChange(of:scenePhase){_,phase in
-            if phase != .active{flushReadingTime(stopping:true);autoReading=false;preloadTask?.cancel()}
+            if phase != .active{acceptTurnAfter=0;flushReadingTime(stopping:true);autoReading=false;preloadTask?.cancel()}
         }
         .onDisappear{
             flushReadingTime(stopping:true)
@@ -645,31 +653,29 @@ import LocalBookCore
     }
     private func flushReadingTime(_ expected:UUID?=nil,stopping:Bool=false){
         if let expected,readingClockID != expected{return}
-        guard let previous=readingMeasuredAt else{return}
-        let now=ProcessInfo.processInfo.systemUptime
-        readingFraction += max(0,now-previous)
-        readingMeasuredAt=stopping ? nil:now
+        let whole=readingClock.measure(at:ProcessInfo.processInfo.systemUptime,stopping:stopping)
         if stopping{readingClockID=nil}
-        // Carry fractional seconds across ticks and interrupted intervals. Four
-        // seconds spent reading before opening a menu must still record four.
-        let whole=Int(readingFraction)
-        readingFraction -= Double(whole)
         if whole>0{enqueueReadingTime(seconds:whole)}
     }
-    private func enqueueReadingTime(seconds:Int){
+    private func enqueueReadingTime(seconds:Int,listening:Bool=false){
+        let end=Date()
         let previous=historyWriteTask
         let repository=self.repository,id=book.id,title=chapter?.title ?? ""
         historyWriteTask=Task{@MainActor in
             if let previous{await previous.value}
             do{
-                if seconds==0{try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:0);return}
-                var remaining=seconds
-                while remaining>0{
-                    let part=min(60,remaining)
-                    try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:part)
-                    remaining-=part
+                if seconds==0{
+                    try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:0,now:end)
+                    return
                 }
-            }catch{ /* Reading remains usable when its history cannot be saved. */ }
+                for part in ReaderActivityCalendar.pulses(seconds:seconds,endingAt:end){
+                    if listening{
+                        try await repository.recordListeningHistory(bookID:id,chapter:title,seconds:part.seconds,now:part.end)
+                    }else{
+                        try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:part.seconds,now:part.end)
+                    }
+                }
+            }catch{message="阅读统计保存失败，请检查可用空间。"}
         }
     }
     private var directoryChapters:[ChapterRecord]{
@@ -716,7 +722,7 @@ import LocalBookCore
         endSelection()
         let index=Int(sliderPosition.rounded())
         if layout.pageSlider,pages.indices.contains(index){
-            page=index;scrollLineOffset=nil;anchor=pages[page].location
+            turningForward=index>page;page=index;scrollLineOffset=nil;anchor=pages[page].location
             if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
         }else if !layout.pageSlider,chapters.indices.contains(index),index != position,work==nil{
             let target=chapters[index]
@@ -826,7 +832,7 @@ import LocalBookCore
     }
     private func updateSize(_ value:CGSize){
         guard value != size else{return}
-        size=value;rebuild()
+        acceptTurnAfter=0;size=value;rebuild()
     }
     private func rebuild(){
         guard let content,size.width>=64,size.height>=64 else{return}
@@ -853,7 +859,12 @@ import LocalBookCore
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
-        guard work==nil,!inlineSelection,delta != 0 else{return}
+        guard work==nil,!inlineSelection,delta != 0,scenePhase == .active else{return}
+        if layout.animation.usesPageEffect,!reduceMotion{
+            let now=ProcessInfo.processInfo.systemUptime
+            guard now>=acceptTurnAfter else{return}
+            acceptTurnAfter=now+preferences.controls.animationSeconds
+        }
         guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
         withAnimation(layout.animation == .none || layout.animation.usesPageEffect || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
@@ -1016,6 +1027,7 @@ import LocalBookCore
         // The serialized database save can still be in flight during a fast
         // next/previous pair. Capture the outgoing viewport synchronously too.
         if index != position,let outgoing=currentPosition { scrollReturns.remember(outgoing) }
+        flushReadingTime()
         openAtLastPage=lastPage
         endSelection();position=index;content=nil;originalContent=nil;pages=[];rendered=nil;scrollText=nil;page=0;anchor=target.offset;scrollLineOffset=target.scrollLineOffset;expectedDigest=target.contentDigest;expectedParagraph=target.paragraphAnchor;digest=nil;message="";readCache()
     }

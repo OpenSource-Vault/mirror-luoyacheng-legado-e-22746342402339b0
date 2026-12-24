@@ -30,7 +30,42 @@ public struct ReaderActivityDay:Equatable,Sendable,Identifiable {
     public var totalSeconds:Int { readingSeconds + listeningSeconds }
 }
 
+/// Counts only explicitly started intervals. Repeated stop notifications and
+/// late ticks cannot restart the clock or count a paused interval.
+public struct ReaderActivityClock: Sendable {
+    private var measuredAt: TimeInterval?
+    private var fraction: TimeInterval = 0
+    public init() {}
+
+    public mutating func start(at now: TimeInterval) {
+        guard measuredAt == nil, now.isFinite else { return }
+        measuredAt = now
+    }
+
+    public mutating func measure(at now: TimeInterval, stopping: Bool = false) -> Int {
+        guard let previous=measuredAt else { return 0 }
+        if stopping { measuredAt=nil }
+        guard now.isFinite, now >= previous else { return 0 }
+        if !stopping { measuredAt=now }
+        let elapsed=fraction+now-previous
+        guard elapsed < Double(Int.max) else { return 0 }
+        let whole=Int(elapsed)
+        fraction=elapsed-Double(whole)
+        return whole
+    }
+}
+
 public enum ReaderActivityCalendar {
+    /// The writer may run after midnight. Retain the observed end time and
+    /// give each bounded write its own interval, oldest first.
+    public static func pulses(seconds:Int,endingAt end:Date)->[(seconds:Int,end:Date)]{
+        guard (1...86400).contains(seconds),end.timeIntervalSince1970.isFinite else{return []}
+        return stride(from:0,to:seconds,by:60).map{start in
+            let count=min(60,seconds-start)
+            return (count,end.addingTimeInterval(Double(start+count-seconds)))
+        }
+    }
+
     public static func dayKey(_ date:Date,calendar:Calendar = .current)->String {
         var gregorian=Calendar(identifier:.gregorian)
         gregorian.timeZone=calendar.timeZone

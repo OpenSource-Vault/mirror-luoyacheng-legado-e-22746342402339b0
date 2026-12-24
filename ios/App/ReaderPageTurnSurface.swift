@@ -35,12 +35,13 @@ extension OriginalPageAnimation {
     let asset:String?
     let backgroundOpacity:Double
     let onSelect:(CGPoint)->Void
+    @Environment(\.scenePhase) private var scenePhase
 
     func makeUIView(context:Context)->ReaderEffectPageView { ReaderEffectPageView() }
     func updateUIView(_ view:ReaderEffectPageView,context:Context){
         view.onSelect=onSelect
         view.update(text:text,span:span,page:page,revision:revision,effect:effect,forward:forward,
-                    duration:duration,reduceMotion:reduceMotion,background:background,
+                    duration:duration,reduceMotion:reduceMotion || scenePhase != .active,background:background,
                     asset:asset,opacity:backgroundOpacity)
     }
     static func dismantleUIView(_ view:ReaderEffectPageView,coordinator:()){
@@ -83,8 +84,9 @@ extension OriginalPageAnimation {
     }
     func update(text:NSAttributedString,span:PageSpan,page:Int,revision:UUID,effect:OriginalPageAnimation,
                 forward:Bool,duration:Double,reduceMotion:Bool,background:UIColor,asset:String?,opacity:Double){
-        let changed=self.page != page || self.revision != revision
-        let canAnimate=changed && self.revision==revision && self.page != nil && !reduceMotion && effect != .none && effect != .scroll && effect != .simulation
+        if reduceMotion,link != nil{stopAnimation()}
+        let changed=self.page != page || self.revision != revision || self.effect != effect
+        let canAnimate=changed && self.page != page && self.effect==effect && self.revision==revision && self.page != nil && !reduceMotion && effect != .none && effect != .scroll && effect != .simulation
         self.text=text;self.span=span;self.effect=effect;self.forward=forward
         self.duration=max(0.1,min(0.65,duration));paper=background;self.asset=asset;paperOpacity=opacity
         accessibilityLabel=(text.string as NSString).substring(with:span.range)
@@ -109,7 +111,7 @@ extension OriginalPageAnimation {
     override func didMoveToWindow(){super.didMoveToWindow();if window==nil{stopAnimation()}}
     func stopAnimation(){link?.invalidate();link=nil;previous=nil;progress=1;setNeedsDisplay()}
     fileprivate func advance(_ timer:CADisplayLink){
-        progress=min(1,CGFloat((timer.timestamp-started)/duration))
+        progress=max(0,min(1,CGFloat((timer.timestamp-started)/duration)))
         if progress>=1{stopAnimation()}else{setNeedsDisplay()}
     }
     private func renderPage()->UIImage?{
