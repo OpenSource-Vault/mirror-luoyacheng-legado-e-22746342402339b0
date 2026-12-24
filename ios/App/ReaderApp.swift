@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import UniformTypeIdentifiers
+import SigmaCore
 import SourceCore
 import StorageCore
 import RuleEngine

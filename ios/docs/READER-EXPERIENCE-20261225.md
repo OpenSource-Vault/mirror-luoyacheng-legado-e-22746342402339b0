@@ -193,6 +193,8 @@
 
 - 阶段 5 TXT 新增带 BOM 的 UTF-32 大小端识别和手动选择，拒绝半个码元。EPUB 按导航角色区分目录与页码表，支持分节首个子元素为锚点的目录，保留章节插图归属。复杂表格、脚注和完整 CSS 仍按原版预览能力验收。
 
+- 阶段 6 [首次 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51662690797) 在 1df1031 通过 Swift 498 项，4 项因缺少外部输入跳过。模拟器编译在 ReaderApp.swift 第 78 行失败。统计页使用的 LibraryRecord 缺少 SigmaCore 导入，补齐后复验。本次运行未生成 IPA。
+
 ## 6. 关键实现与兼容性说明
 
 ### 6.1 发现与订阅
@@ -257,21 +259,29 @@
 
 ### 7.1 小说功能核查矩阵
 
-Android 官方文档明确区分“书源规则”和“书籍内容”；应用本身不提供小说内容。用户目标应拆解成可逐步验证的完整流程，而不是只列出相似按钮。
+规则语义以固定快照为准。源字段、规则解析、目录分页、更新前脚本、内容订阅和累计记录分别核对了 [BookSource](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/data/entities/BookSource.kt)、[AnalyzeRule](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/analyzeRule/AnalyzeRule.kt)、[BookChapterList](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/webBook/BookChapterList.kt#L49-L120)、[WebBook](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/webBook/WebBook.kt#L199-L235)、[Rss](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/model/rss/Rss.kt#L21-L66) 和 [ReadRecord](https://github.com/CCSSNE/legado/blob/aa8819f383933923c4355801420e531aa80482f5/app/src/main/java/io/legado/app/data/entities/ReadRecord.kt)。官方说明另用于核对用户操作。[导入来源](https://gedoor.github.io/docs/get-started-quickly/add-sources)、[搜索和停止](https://gedoor.github.io/docs/get-started-quickly/search-book)、[本地书籍](https://gedoor.github.io/docs/get-started-quickly/add-book)。
 
-| 能力 | 已核实的 Android 基线 | 当前 iOS 本轮处理与剩余验证 |
-| --- | --- | --- |
-| 书源导入与管理 | 文件、URL 导入；来源规则决定搜索、目录和正文提取 | 保留已有源模型及授权；本轮整理入口和状态，复杂规则兼容仍需样例集 |
-| 多源搜索 | 按书名或作者搜索，结果随各源完成逐步出现，可停止 | 修复请求归属、进度和筛选 UI；需真实成功源、失败源、慢源回归 |
-| 换源 | 同一本书可切换来源继续阅读 | 详情来源行接换源；待验证章节匹配、进度与缓存衔接 |
-| 目录 | 在线目录和本地 TXT 目录规则 | 加入顶底与当前章定位；大目录、目录分页和规则管理仍需真实数据验收 |
-| 缓存与下载 | 缓存书籍以离线阅读，提供相应导出 | 本轮不重写下载引擎；下一阶段必须验完整目录、断点、重试和离线重启 |
-| 正文净化 | 作用域及正则替换等规则 | 统一正文净化入口，保留既有规则模型；需实际规则前后对比 |
-| 发现 | 源可提供探索分类或榜单，不是每个源都支持同样能力 | 改二级导航和生命周期；不能对没有发现规则的源生成虚构分类 |
-| RSS/订阅 | 独立订阅源、文章列表、正文和分页规则 | 合并 UI 入口，保留独立文章模型；真实正文与动态分类待验 |
-| TTS | 系统或外部朗读服务 | 设置整理与真实听书计时；语音资源、HTTP 引擎和系统中断待验 |
-| 阅读记录与统计 | 记录阅读活动与时长 | 本轮新增每日活动及可视化，不宣称已对齐全部 Android 统计指标 |
-| 备份 | 书架、进度、来源、规则、设置等备份与还原 | 本轮补 v2 统计备份和 v1 兼容；完整新旧备份、冲突和空备份待原生回归 |
+下表将参考行为与本轮验证范围分开。代码从 ios/ 起算，省略 .swift 后缀。测试名称可在 Stage E 的 swift-test.log 或模拟器日志中逐项检索。所有本地样例均为生成数据。
+
+| 参考行为 | iOS 现状和问题 | 主要代码 | 验收用例与结果 |
+| --- | --- | --- | --- |
+| 1 书源文件、链接、分组、启停、检测与更新 | 部分支持。导入保留未知字段，登录、复杂脚本检测仍依赖具体来源 | App/SourceManagerView、SourceCheckView、SourceCore/SourceManagement | OriginalSourceImportTests、ManagedSourcesTests，复查禁用源与订阅并发回滚 |
+| 2 多源逐步返回、精准、范围、排序、取消 | 部分支持。新查询失效旧请求，按实际书源集合求范围。逐源权限仍独立 | App/BookSearchView、BookSearchCore/SearchGrouping | SearchTests、SourceManagementTests，慢源与搜索返回位置仍需交互验证 |
+| 3 书籍详情、来源、封面和分组 | 部分支持。分组和入架一次写入，已有书校验分组冲突。跨域封面需授权 | App/BookDetailView、BookGroupingView、ReaderUIComponents | BookShelfTests、ReadingJourneyTests，跨域图床及完整页面交互待验 |
+| 4 目录下一页、多地址、避免循环 | 部分支持。限制章节与页数，超限报错，按稳定 URL 定位 | BookSearchCore/BookDetail、App/ChapterReaderView | SourceChainTests、OfflineBatchTests，一万章样例及翻页链 |
+| 5 正文分页、章节衔接和规则 | 部分支持。CSS、XPath、JSONPath、正则、脚本各有边界。文件书下载链接和更新前脚本不能等同普通章节 | ContentCore/ChapterContent、RuleEngine、BookSearchCore | SourceChainTests 的 JSON、POST、DOM、脚本、分页和显式页列表，StageBTests 的受限 XPath/JSONPath |
+| 6 同书换源、章节位置延续 | 部分支持。作者缺失需确认，重名不盲猜。换源保留原书及下载 | BookSearchCore/SearchGrouping、ContentCore/ParagraphAnchor、StorageCore/SQLiteSourceStore | GroupingSwitchTests、SwitchBookTests、ReadingJourneyTests，检查唯一段落和重复回退 |
+| 7 下载、失败重试和恢复 | 部分支持。范围、整本、分组、当前章与额度等待。iOS 不保证后台持续 | OfflineCore/OfflineBatchRunner、App/BatchDownloadActivity | OfflineBatchTests、ReaderNavigationTests，断网、挂起、重启、冲突 |
+| 8 断网阅读和清缓存 | 已实现待验证。明确下载的正文独立于临时缓存 | StorageCore/SQLiteSourceStore、App/StorageManagementView | ReadingJourneyTests.testImportThroughOfflineReopen、testOfflinePagingAndRestoration |
+| 9 本地 TXT、EPUB | 部分支持。新增 UTF-32 与分节目录，原版资源隔离。复杂脚注、图文混排和表格待验 | LocalBookCore/TXTImporter、EPUBImporter | TXTTests、EPUBTests，编码截断、目录锚点、插图、原书与级联清理 |
+| 10 书架、分组、历史、书签 | 部分支持。保留旧位置和累计时长，日统计从实际活动开始 | SigmaCore/ReadingState、ReaderActivity、App/ReadingStatisticsView | BookShelfTests、ReadingStateTests、ReaderActivityTests，旧库模拟迁移和历史保留 |
+| 11 净化与替换 | 部分支持。独立正文编辑及作用域规则，简繁转换。未实现自动语言翻译 | ContentCore、App/ReaderLayoutSettingsContent | CleanupPagingReviewTests，启停、作用域和分页合并后替换 |
+| 12 系统语音和第三方朗读 | 平台差异。AVSpeechSynthesizer、HTTPS 引擎和本地管理。Android 系统插件不能直接运行 | App/SpeechReaderView、HTTPSpeechView、AudioCore/HTTPSpeechPlan | AudioTests、ReaderActivityClockTests，音色、打断、实际播放及自动跨章待验 |
+| 13 发现、RSS 内容与规则订阅 | 部分支持。共享入口，缓存、收藏与源订阅分别存储 | App/ExploreView、FeedReaderView、RuleSubscriptionView | FeedTests、DiscoverSubscriptionNavigationTests、ManagedSourcesTests，联网与登录待验 |
+| 14 备份恢复、同步 | 部分支持。v2 带真实活动，v1 补缺失位置记录。WebDAV 服务需另验 | StorageCore/SQLiteSourceStore、BackupCore | ReaderActivityTests、BackupTests，旧版、空备份、冲突与失败 |
+| 15 导出本地书、正文与设置 | 部分支持。原文件与重建 EPUB 分开，正文为空不导出，TTS 只导出所选 | LocalBookCore/EPUBExporter、AudioCore/HTTPSpeechPlan、StorageCore | EPUBTests.testReconstructedEPUBRoundTrip、ReaderTextToolsTests.testExportRequiresTextAndRespectsLimit、AudioTests |
+
+Android 专有 Java、WebView 和脚本网络接口按签名逐项验证。iOS 使用受限脚本运行时、DOM 与显式授权的同源请求。静态清单含 157 个条目，其中 69 个只核对名称，报告标记为等价测试的条目为 0。按站点运行跨页与登录用例后才能扩大兼容结论。
 
 ### 7.2 已核实的 iOS 参考
 
@@ -281,7 +291,7 @@ Android 官方文档明确区分“书源规则”和“书籍内容”；应用
 | Reeden | 官方文档有主题/配色/排版/字体、正文/标题/页面/页眉/页脚、作用范围和实时调节 | 适合作为本地阅读排版与设置层级参考，不复制专有界面资产或把其完整功能算作本轮完成 |
 | Readest | 官方 iOS 说明包括本地书籍、阅读定制、选择与笔记、统计及跨设备能力 | 适合参考本地内容模型与阅读体验；不能作为 Legado 书源兼容的证明 |
 
-用户此前称呼为 **iEDEN**，本次口述出现 iEDN/IEDN。部分截图的菜单结构与 Reeden 官方文档高度对应，因此 Reeden 可以作为已核查参考。**这不等于已经确认用户所说 iEDEN 就是 Reeden。** 产品身份暂不做武断归一，也不阻塞当前仓库的缺陷修复。
+用户此前称呼为 **iEDEN**，本次口述出现 iEDN/IEDN。当前工作区没有这 20 张原图，按文字和第 2 节映射继续实现。Reeden 仅作独立参考。**这不等于已经确认用户所说 iEDEN 就是 Reeden。** 产品身份暂不做武断归一，也不阻塞当前仓库的缺陷修复。
 
 Reeden 官方可核查的翻页类型不等于本轮新增效果清单。圆形水纹、直线水纹和碎片按用户本次要求设计，不应对外表述为某产品现成功能的完整移植。
 
@@ -319,7 +329,7 @@ Reeden 官方可核查的翻页类型不等于本轮新增效果清单。圆形�
 
 当前工作流为任务分支开放手动 Stage E 及设备构建，普通推送不触发整套流水线。Intel 重试分支的工程生成条件也需与任务分支白名单保持同步，本轮已同步调整该条件。
 
-只有在具体代码完成并通过本地静态检查后，才对真实提交运行以下手动流程。此处是接手步骤，**不是已运行记录**。
+复验时遵循以下步骤，实际执行情况见第 13 节。
 
 1. 记录当前候选提交，确认 `project.yml` 为 rc.13、Build 37，Bundle ID 未更改；不回写旧版本历史和标签。
 2. 使用任务分支手动触发 `ios-ci.yml`，`stage=E`、`build_device=true`。
