@@ -53,6 +53,18 @@ final class EPUBTests:XCTestCase{
         XCTAssertTrue(value.chapters[0].localImageAssets.isEmpty)
         XCTAssertEqual(value.chapters[1].localImageAssets.count,1)
     }
+    func testNavigationExcludesPageListAndKeepsSectionIllustrations()throws{
+        var f=files()
+        f["OPS/nav.xhtml"]=Data(#"<html><body><nav role="doc-pagelist"><a href="Text/a.xhtml#page">23</a></nav><nav role="doc-toc"><a href="Text/a.xhtml#a"> 甲章 </a><a href="Text/a.xhtml#b">乙章</a></nav></body></html>"#.utf8)
+        f["OPS/Text/a.xhtml"]=Data(#"<html><body><section><h2 id="a">甲</h2><p id="page">潮来</p></section><section><h2 id="b">乙</h2><p>潮去</p><img src="../Images/cover.png"/></section></body></html>"#.utf8)
+        let result=try EPUBImporter.prepare(data:archive(f),fallbackTitle:"file")
+        XCTAssertEqual(result.chapters.map(\.title),["甲章","乙章"])
+        let first=try XCTUnwrap(result.chapters.first),last=try XCTUnwrap(result.chapters.last)
+        let body=try XCTUnwrap(result.bodies[first.url])
+        XCTAssertTrue(body.contains("潮来"));XCTAssertFalse(body.contains("潮去"))
+        XCTAssertTrue(try XCTUnwrap(result.bodies[last.url]).contains("潮去"))
+        XCTAssertTrue(first.localImageAssets.isEmpty);XCTAssertEqual(last.localImageAssets.count,1)
+    }
     func testNestedTOCInsideStructuralWrappers() throws {
         var f = files()
         f["OPS/nav.xhtml"] = Data(#"<html><body><nav><ol><li>卷一<ol><li><a href="Text/a.xhtml#a">甲章</a></li><li><a href="Text/a.xhtml#b">乙章</a></li></ol></li></ol></nav></body></html>"#.utf8)

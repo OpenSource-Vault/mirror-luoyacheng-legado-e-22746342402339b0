@@ -68,6 +68,47 @@ final class ReaderNavigationTests: XCTestCase {
         require("缓存/导出",in:app).tap()
     }
 
+    @MainActor func testSelectedRulesAndSpeechEnginesKeepToolbarActions(){
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_RULES"]="1"
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        defer{app.terminate()}
+        let settings=app.tabBars.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout:15));settings.tap()
+        for (page,menu) in [("TXT 目录规则","规则管理"),("字典规则","字典管理")]{
+            require(page,in:app).tap()
+            let all=app.buttons["全选"]
+            XCTAssertTrue(all.waitForExistence(timeout:10),app.debugDescription);all.tap()
+            let toolbar=app.buttons[menu]
+            XCTAssertTrue(toolbar.waitForExistence(timeout:10));toolbar.tap()
+            let export=app.buttons["导出选中"]
+            XCTAssertTrue(export.waitForExistence(timeout:10),app.debugDescription)
+            XCTAssertTrue(export.isEnabled)
+            capture(page=="字典规则" ? "dictionary-multi":"toc-multi")
+            app.buttons["帮助"].tap()
+            let ok=app.alerts.buttons["确定"]
+            XCTAssertTrue(ok.waitForExistence(timeout:10));ok.tap()
+            XCTAssertTrue(app.buttons["取消全选"].waitForExistence(timeout:10))
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        require("TTS 管理",in:app).tap()
+        require("海风测试语音",in:app).tap()
+        app.buttons["引擎管理"].tap()
+        let edit=app.buttons["编辑选中引擎"]
+        XCTAssertTrue(edit.waitForExistence(timeout:10));XCTAssertTrue(edit.isEnabled)
+        XCTAssertTrue(app.buttons["导出选中"].isEnabled)
+        capture("speech-menu")
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["编辑引擎"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.textFields.matching(NSPredicate(format:"value == %@","海风测试语音")).firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        require("松林测试语音",in:app).tap()
+        require("已选择 2 个引擎",in:app)
+    }
+
     @MainActor func testGroupDownloadsEachCurrentChapterWithoutTouchingAnotherQueue() {
         continueAfterFailure=false
         let app=application()

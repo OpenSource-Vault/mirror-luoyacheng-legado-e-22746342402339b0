@@ -7,6 +7,7 @@ import SourceCore
 import BookSearchCore
 import NetworkCore
 import RSSCore
+import AudioCore
 
 /// Isolated, generated test data. The batch fixture never performs network I/O.
 /// A relaunch with the same suite UUID must read the existing position.
@@ -15,6 +16,11 @@ enum ReaderSimulatorLibrary {
         let root = URL.cachesDirectory.appendingPathComponent("ReaderUITests",isDirectory:true)
         let store = SQLiteSourceStore(file:root.appendingPathComponent(id.uuidString + ".sqlite"))
         do {
+            if ProcessInfo.processInfo.environment["READER_UI_TEST_RULES"] == "1" {
+                let engines=[HTTPSpeechPreset(name:"海风测试语音",endpoint:"https://speech.example.test/one",method:.json),
+                             HTTPSpeechPreset(name:"松林测试语音",endpoint:"https://speech.example.test/two",method:.form)]
+                UserDefaults.standard.register(defaults:["reader.tts.presets.v1":try HTTPSpeechPresets.encode(engines)])
+            }
             if ProcessInfo.processInfo.environment["READER_UI_TEST_DISCOVERY"] == "1" {
                 try prepareDiscovery(store:store)
                 return SourceRepository(store:store)

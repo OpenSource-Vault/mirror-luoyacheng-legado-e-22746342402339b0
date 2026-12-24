@@ -6,6 +6,19 @@ import SigmaCore
 import StorageCore
 
 final class TXTTests:XCTestCase{
+    func testUTF32BOMBeforeUTF16AndRejectTruncatedUnit()throws{
+        let text="第一章 过海\n\n海风和帆船⛵在远方。"
+        let cases:[(Data,String.Encoding,TXTEncoding)]=[
+            (Data([0xff,0xfe,0,0]),.utf32LittleEndian,.utf32LE),
+            (Data([0,0,0xfe,0xff]),.utf32BigEndian,.utf32BE)]
+        for (mark,encoding,kind) in cases{
+            let data=try mark+XCTUnwrap(text.data(using:encoding))
+            let decoded=try TXTEncoding.decode(data,as:.automatic)
+            XCTAssertEqual(decoded.1,kind);XCTAssertEqual(decoded.0,text)
+            XCTAssertThrowsError(try TXTEncoding.decode(data,as:.utf16LE))
+            XCTAssertThrowsError(try TXTEncoding.decode(Data(data.dropLast()),as:.automatic))
+        }
+    }
     func testEncodingBOMAndManual()throws{
         let text="第一章\n閱讀測試"
         let utf16=Data([0xFF,0xFE])+text.data(using:.utf16LittleEndian)!

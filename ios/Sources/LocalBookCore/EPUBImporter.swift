@@ -173,8 +173,21 @@ public enum EPUBImporter{
            let bytes=try? zip.read(nav.path,limit:512*1024),let raw=String(data:bytes,encoding:.utf8),
            !raw.uppercased().contains("<!ENTITY"),!raw.uppercased().contains(" SYSTEM "),!raw.uppercased().contains(" PUBLIC "),
            let doc=try? Kanna.HTML(html:raw,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING])){
-            for a in doc.css("nav a"){
-                if let href=a["href"],let title=a.text{addLabel(href,base:nav.path,title:title)}
+            // A page list and a landmarks list often point inside the same spine
+            // item as the TOC. Their page numbers must not become chapter names.
+            let navigation=Array(doc.css("nav"))
+            let toc=navigation.filter{node in
+                let type=node["epub:type"] ?? node["type"] ?? ""
+                return type.split(separator:" ").contains("toc") || node["role"]=="doc-toc"
+            }
+            for section in toc.isEmpty ? navigation:toc{
+                let type=section["epub:type"] ?? section["type"] ?? ""
+                if ["landmarks","page-list"].contains(type) || ["doc-pagelist","doc-landmarks"].contains(section["role"] ?? ""){continue}
+                for a in section.css("a"){
+                    if let href=a["href"],let title=a.text?.trimmingCharacters(in:.whitespacesAndNewlines){
+                        addLabel(href,base:nav.path,title:title)
+                    }
+                }
             }
         }
         if let id=spine.attrs["toc"],let ncx=items[id],let root=try? XMLTree.parse(zip.read(ncx.path,limit:2*1024*1024)){
@@ -227,7 +240,12 @@ public enum EPUBImporter{
                     nodes = Array(wrapper.xpath("./node()"))
                 }
                 let markers=nodes.enumerated().compactMap{index,node -> (Int,String,String)? in
-                    guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
+                    if let id=node["id"] ?? node["name"],let name=names[id]{return (index,name,id)}
+                    // A heading is commonly the first child of a chapter section.
+                    // Keep the wrapper and all illustrations with that heading.
+                    guard ["section","article","div"].contains(node.tagName?.lowercased() ?? ""),
+                          let first=node.xpath("./*[1]").first,
+                          let id=first["id"] ?? first["name"],let name=names[id] else{return nil}
                     return (index,name,id)
                 }
                 if markers.count>=2,markers.count==names.count,Set(markers.map { $0.2 }).count==markers.count,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){

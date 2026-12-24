@@ -39,6 +39,8 @@ import StorageCore
                         Text("UTF-8").tag(TXTEncoding.utf8)
                         Text("UTF-16 LE").tag(TXTEncoding.utf16LE)
                         Text("UTF-16 BE").tag(TXTEncoding.utf16BE)
+                        Text("UTF-32 LE").tag(TXTEncoding.utf32LE)
+                        Text("UTF-32 BE").tag(TXTEncoding.utf32BE)
                         Text("GB18030 / GBK").tag(TXTEncoding.gb18030)
                         Text("Big5").tag(TXTEncoding.big5)
                     }

@@ -7,13 +7,15 @@ import StorageCore
 import RuleEngine
 
 public enum TXTEncoding:String,CaseIterable,Sendable {
-    case automatic,utf8,utf16LE,utf16BE,gb18030,big5
+    case automatic,utf8,utf16LE,utf16BE,gb18030,big5,utf32LE,utf32BE
     private var foundation:String.Encoding? {
         switch self {
         case .automatic:return nil
         case .utf8:return .utf8
         case .utf16LE:return .utf16LittleEndian
         case .utf16BE:return .utf16BigEndian
+        case .utf32LE:return .utf32LittleEndian
+        case .utf32BE:return .utf32BigEndian
         case .gb18030,.big5:
             let name=self == .gb18030 ? "GB18030":"Big5"
             let cf=CFStringConvertIANACharSetNameToEncoding(name as CFString)
@@ -26,6 +28,8 @@ public enum TXTEncoding:String,CaseIterable,Sendable {
         var bytes=data
         let bom:TXTEncoding?
         if data.starts(with:[0xEF,0xBB,0xBF]){bom = .utf8;bytes=Data(data.dropFirst(3))}
+        else if data.starts(with:[0xFF,0xFE,0,0]){bom = .utf32LE;bytes=Data(data.dropFirst(4))}
+        else if data.starts(with:[0,0,0xFE,0xFF]){bom = .utf32BE;bytes=Data(data.dropFirst(4))}
         else if data.starts(with:[0xFF,0xFE]){bom = .utf16LE;bytes=Data(data.dropFirst(2))}
         else if data.starts(with:[0xFE,0xFF]){bom = .utf16BE;bytes=Data(data.dropFirst(2))}
         else{bom=nil}
@@ -45,6 +49,8 @@ public enum TXTEncoding:String,CaseIterable,Sendable {
             if big >= 4 && big > little * 4 { choices.insert(.utf16BE, at: 0) }
         }
         for candidate in choices {
+            if [.utf32LE,.utf32BE].contains(candidate),!bytes.count.isMultiple(of:4){continue}
+            if [.utf16LE,.utf16BE].contains(candidate),!bytes.count.isMultiple(of:2){continue}
             guard let encoding=candidate.foundation,let value=String(data:bytes,encoding:encoding),
                   !value.contains("\0"),!value.contains("\u{FFFD}"),value.utf8.count<=TXTImporter.maxDecodedBytes else{continue}
             // Reject binary/control-heavy data rather than guessing a readable encoding.
