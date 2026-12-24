@@ -57,7 +57,7 @@ import OfflineCore
     func start(book: LibraryRecord, chapters: [ChapterRecord], source: SourceDocument,
                repository: SourceRepository, transport: AnonymousSearchTransport,
                cache: ChapterCache, range: Range<Int>?) {
-        guard work == nil, ready else { return }
+        guard work == nil, ready, !BatchDownloadActivity.shared.participants.contains(book.id) else { return }
         let urls: [String]
         if let range {
             guard range.lowerBound >= 0, range.upperBound <= chapters.count else { return }
@@ -68,21 +68,32 @@ import OfflineCore
         }
         guard !urls.isEmpty else { message = "没有可下载的章节"; return }
         guard urls.count <= OfflineJob.maximumChapters else { message = "请缩小下载范围"; return }
-        let current = OfflineJob(bookID: book.id, origin: source.url, urls: urls)
         let prior = job
+        let current: OfflineJob
+        if range == nil, let prior, prior.batch == nil { current = prior }
+        else { current = OfflineJob(bookID: book.id, origin: source.url, urls: urls) }
         message = "正在准备下载"
         work = Task {
             defer { work = nil; progress = nil }
             do {
                 guard let base = URL(string: source.url), let origin = HTTPSOrigin(base),
                       try await repository.load().contains(source) else { throw SearchFailure.permission }
+                let saved = try await repository.offlineURLs(bookID:book.id)
+                if range == nil, saved.isSuperset(of:urls), try await repository.finishOfflineJob(prior ?? current) {
+                    OfflineIssueHistory().clear((prior ?? current).id)
+                    message = "下载完成"
+                    await reload(repository,bookID:book.id)
+                    return
+                }
                 let batch = BatchChapterLoader.size(for: source) != nil
                 let network = batch || MainSourceEngine.needsNetwork(source, contentOnly: true)
                 let lease = try transport.authorize(sourceID: source.id, origin: origin, allowPOST: !batch,
-                                                    allowScriptNetwork: network, purpose: .detail)
+                                                    allowScriptNetwork: network, purpose: .detail, explicitDownloadResume: range == nil)
                 try Task.checkCancellation()
-                try await repository.replaceOfflineJob(current, expected: prior)
-                if let prior { OfflineIssueHistory().clear(prior.id) }
+                if prior != current {
+                    try await repository.replaceOfflineJob(current, expected: prior)
+                    if let prior { OfflineIssueHistory().clear(prior.id) }
+                }
                 job = current
                 let runner = OfflineDownloader(repository: repository, transport: transport, cache: cache)
                 try await runner.run(job: current, book: book, chapters: chapters, source: source,
@@ -96,8 +107,14 @@ import OfflineCore
                         self.message = value.summary
                     }
                 }
-                if progress?.completed == urls.count { try await repository.cancelOfflineJob(current) }
+                if progress?.completed == urls.count {
+                    guard try await repository.finishOfflineJob(current) else { throw ReadingStateError.conflict }
+                }
             } catch is CancellationError { message = "已暂停，已下载章节仍可阅读" }
+            catch SourceAuthorizationError.quota {
+                message = OfflinePause.quota(transport.authorizationStore.quotaState(sourceKey:source.id)).message
+            }
+            catch SourceAuthorizationError.denied { message = "书源访问已撤销，请检查书源后重新开始下载" }
             catch is ReadingStateError { message = "目录或任务已改变，请核对下载范围" }
             catch { message = "下载失败，" + SearchDiagnostic.message(error) }
             await reload(repository, bookID: book.id)
@@ -112,7 +129,6 @@ import OfflineCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
-    var resumeOnAppear=false
     var body: some View {
         DownloadForm(input: self, activity: BookDownloadActivity.session(book.id))
     }
@@ -127,6 +143,9 @@ import OfflineCore
     @State private var confirmCancel = false
     @State private var confirmReplace = false
     @State private var appeared = false
+    @State private var confirmDetach = false
+    @ObservedObject private var batch = BatchDownloadActivity.shared
+    private var queued: Bool { batch.participants.contains(input.book.id) }
 
     private var valid: Bool {
         !input.chapters.isEmpty && (wholeBook || (start >= 1 && end >= start && end <= input.chapters.count))
@@ -147,20 +166,26 @@ import OfflineCore
                     TextField("结束章", value: $end, format: .number).keyboardType(.numberPad)
                 }
                 Text("共 \(input.chapters.count) 章，跳过卷名和付费章节").font(.footnote)
-            }.disabled(activity.work != nil)
+            }.disabled(activity.work != nil || queued)
             Section {
-                if activity.work != nil {
+                if queued {
+                    Text("正在批量下载，可在书架的缓存/导出页面管理整批任务")
+                    if let value = batch.progress[input.book.id] { Text(value.summary) }
+                    Button("暂停批量下载") { batch.pause() }
+                } else if activity.work != nil {
                     Button("暂停下载") { activity.work?.cancel() }
                 } else {
                     Button("开始下载") {
                         if activity.job == nil { run(resume: false) } else { confirmReplace = true }
                     }.disabled(!activity.ready || input.source == nil || !valid)
                     if activity.job != nil {
-                        Button("继续下载未完成章节") { run(resume: true) }.disabled(!activity.ready || input.source == nil)
+                        Button(activity.job?.batch == nil ? "继续下载未完成章节" : "转为单本任务并继续") {
+                            if activity.job?.batch == nil { run(resume:true) } else { confirmDetach = true }
+                        }.disabled(!activity.ready || input.source == nil)
                         Button("取消任务", role: .destructive) { confirmCancel = true }
                     }
                 }
-                if let job = activity.job, !job.urls.isEmpty {
+                if !queued, let job = activity.job, !job.urls.isEmpty {
                     let done = activity.progress?.completed ?? job.urls.filter { activity.stored.contains($0) }.count
                     ProgressView(value: Double(done), total: Double(job.urls.count))
                     Text("本次已保存 \(done) / \(job.urls.count) 章").font(.caption)
@@ -170,8 +195,8 @@ import OfflineCore
                             Text("待下载 · 第 \(chapter.index + 1) 章 \(chapter.title)").font(.caption)
                         }
                     }
-                } else if activity.ready { Text("已下载 \(activity.stored.count) 章") }
-                if !activity.message.isEmpty { Text(activity.message).font(.subheadline) }
+                } else if !queued, activity.ready { Text("已下载 \(activity.stored.count) 章") }
+                if !queued, !activity.message.isEmpty { Text(activity.message).font(.subheadline) }
                 if input.source == nil { Text("当前书源不可用，已下载章节可离线阅读。") }
             } footer: {
                 Text("返回阅读时可继续下载。系统可能暂停后台任务，重新打开后可继续未完成的章节。")
@@ -184,13 +209,15 @@ import OfflineCore
         .confirmationDialog("用新范围替换当前任务？已下载章节会保留。", isPresented: $confirmReplace, titleVisibility: .visible) {
             Button("替换任务") { run(resume: false) }
         }
-        .task {
-            guard !appeared else { return }
-            appeared = true
-            end = max(1, input.chapters.count)
-            guard activity.work == nil else { return }
+        .confirmationDialog("单独继续这本书？",isPresented:$confirmDetach,titleVisibility:.visible) {
+            Button("继续单本下载"){run(resume:true)}
+        } message: {
+            Text("保留原范围和已下载章节。本书将移出批量队列，按当前书源的单本规则下载。")
+        }
+        .task(id:batch.revision) {
+            if !appeared { appeared = true; end = max(1,input.chapters.count) }
+            guard activity.work == nil, !queued else { return }
             await activity.reload(input.repository, bookID: input.book.id)
-            if input.resumeOnAppear, activity.job != nil, activity.work == nil { run(resume: true) }
         }
     }
 }

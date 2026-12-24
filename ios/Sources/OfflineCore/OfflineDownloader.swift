@@ -7,27 +7,75 @@ import NetworkCore
 import ContentCore
 import BookSearchCore
 
+public enum OfflinePause: Equatable, Sendable {
+    case quota(SourceQuotaState), offline, access, storage, rateLimited
+
+    public var message: String {
+        switch self {
+        case .quota(let state):
+            switch state {
+            case .busy: return "书源正在处理其他请求，稍后可继续"
+            case .requests(let until), .bytes(let until):
+                let limit = state == .requests(until:until) ? "请求次数" : "流量"
+                let time = until.formatted(date:.abbreviated,time:.standard)
+                return "书源\(limit)已达上限，\(time) 后可点继续下载"
+            case .available: return "书源暂时繁忙，稍后可继续"
+            }
+        case .offline: return "网络已断开，恢复连接后可继续下载"
+        case .access: return "书源访问已失效，请检查书源后继续下载"
+        case .storage: return "无法保存，请检查离线空间和下载记录"
+        case .rateLimited: return "站点正在限流，请稍后再继续下载"
+        }
+    }
+
+    public static func classify(_ error:Error, lease:SourceAuthorizationLease?) -> OfflinePause? {
+        if let error = error as? NetworkError {
+            switch error {
+            case .authorizationQuota: return .quota(lease?.quotaState ?? .available)
+            case .authorizationDenied: return .access
+            case .httpStatus(429): return .rateLimited
+            default: break
+            }
+        }
+        if let error = error as? SourceAuthorizationError {
+            if case .quota = error { return .quota(lease?.quotaState ?? .available) }
+            return .access
+        }
+        if let error = error as? URLError, [.notConnectedToInternet,.networkConnectionLost,.dataNotAllowed].contains(error.code) { return .offline }
+        if error is StorageError { return .storage }
+        if let lease, !lease.isActive(capability:.page) { return .access }
+        return nil
+    }
+}
+
 public struct OfflineProgress:Sendable{
     public let completed:Int
     public let total:Int
     public let failed:Int
     public let issue:String?
     public let stopped:Bool
+    public let pause: OfflinePause?
 
-    init(completed:Int, total:Int, failed:Int, issue:String? = nil, stopped:Bool = false) {
+    init(completed:Int, total:Int, failed:Int, issue:String? = nil, stopped:Bool = false, pause: OfflinePause? = nil) {
         self.completed = completed
         self.total = total
         self.failed = failed
         self.issue = issue
         self.stopped = stopped
+        self.pause = pause
     }
 
     public var summary:String {
         if completed == total { return "下载完成" }
         let counts = "已保存 \(completed)/\(total) 章"
+        if let pause {
+            let gaps = failed > 0 ? " · \(failed) 章失败" : ""
+            return "已暂停 · \(counts)\(gaps)\n\(pause.message)"
+        }
         let action = stopped ? "已暂停，可继续下载" : "正在下载"
         guard let issue else { return "\(action) · \(counts)" }
-        return "\(action) · \(counts) · \(failed) 章失败\n\(issue)"
+        let gaps = failed > 0 ? " · \(failed) 章失败" : ""
+        return "\(action) · \(counts)\(gaps)\n\(issue)"
     }
 }
 /// Device-only hints. SQLite is the sole source of task ranges and progress.
@@ -109,6 +157,14 @@ public actor OfflineDownloader{
                     // Successful callbacks before a script failure are durable.
                     stored=try await repository.offlineURLs(bookID:job.bookID)
                     done=job.urls.filter{stored.contains($0)}.count
+                    let quota = authorization?.quotaState
+                    let interruption = OfflinePause.classify(error,lease:authorization)
+                        ?? quota.flatMap { $0.exhausted ? OfflinePause.quota($0) : nil }
+                    if let pause = interruption {
+                        await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed,
+                            issue:pause.message,stopped:true,pause:pause))
+                        return
+                    }
                     failed += batch.filter { !stored.contains($0.url) }.count
                     await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed,
                         issue:SearchDiagnostic.message(error), stopped:true))
@@ -150,6 +206,14 @@ public actor OfflineDownloader{
                 catch is ReadingStateError{throw ReadingStateError.conflict}
                 catch{
                     try Task.checkCancellation()
+                    let quota = authorization?.quotaState
+                    let interruption = OfflinePause.classify(error,lease:authorization)
+                        ?? quota.flatMap { $0.exhausted ? OfflinePause.quota($0) : nil }
+                    if let pause = interruption {
+                        await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed,
+                            issue:pause.message,stopped:true,pause:pause))
+                        return
+                    }
                     failed+=1
                     consecutiveFailures += 1
                     lastIssue = "第 \(chapter.index + 1) 章 · " + Self.reason(error)

@@ -49,6 +49,50 @@ final class ReaderNavigationTests: XCTestCase {
         capture("back")
     }
 
+    @MainActor func testBatchSurvivesNavigationAndProcessRestart() {
+        continueAfterFailure = false
+        let app = application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_BATCH"] = "hold"
+        XCUIDevice.shared.orientation = .portrait
+        defer { app.terminate() }
+        func matching(_ label:String) -> XCUIElement {
+            app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
+        }
+        func require(_ label:String) -> XCUIElement {
+            let item = matching(label)
+            XCTAssertTrue(item.waitForExistence(timeout:20),"Missing \(label)\n\(app.debugDescription)")
+            return item
+        }
+        func openQueue() {
+            _ = require("海上的灯塔")
+            require("更多").tap()
+            require("缓存/导出").tap()
+        }
+        app.launch()
+        openQueue()
+        let resume = "继续全部未完成的批量下载（2 本）"
+        require(resume).tap()
+        _ = require("已保存 1/2 章")
+        _ = require("暂停批量下载")
+        app.navigationBars.buttons.firstMatch.tap()
+        openQueue()
+        _ = require("暂停批量下载")
+        _ = require("已保存 1/2 章")
+        capture("batch-return")
+        app.terminate()
+        app.launchEnvironment["READER_UI_TEST_BATCH"] = "finish"
+        app.launch()
+        openQueue()
+        _ = require(resume)
+        _ = require("已保存 1 / 2 章")
+        capture("batch-reopened")
+        require(resume).tap()
+        _ = require("本次完成 2 本")
+        XCTAssertFalse(matching(resume).exists)
+        capture("batch-finished")
+    }
+
     @MainActor func testOfflinePagingAndRestoration() {
         continueAfterFailure = false
         let app = application()

@@ -5,7 +5,20 @@ public enum SourceAuthorizationCapability:Sendable{case page,script,login,anonym
 public enum SourceOperationPurpose:String,Sendable{case search,detail,login,check,script,other}
 public enum SourceAuthorizationError:Error{case invalid,denied,quota}
 
-/// One ledger per source revocation epoch, shared across all issued operations.
+public enum SourceQuotaState: Equatable, Sendable {
+    case available, busy
+    case requests(until: Date), bytes(until: Date)
+    public var exhausted: Bool {
+        switch self {
+        case .requests, .bytes: return true
+        default: return false
+        }
+    }
+}
+
+/// One shared budget per source. Ordinary grants, retries and redirects never
+/// replenish it. A user can start another window on explicit download resume
+/// only once the previous scopes expire and no reservations are in flight.
 /// Requests are counted once immediately before starting a transport attempt.
 /// Cancellation after reservation does not refund an attempted request.
 public final class SourceQuotaLedger:@unchecked Sendable{
@@ -13,12 +26,20 @@ public final class SourceQuotaLedger:@unchecked Sendable{
     public let maxRequests:Int
     public let maxConcurrent:Int
     public let maxReceivedBytes:Int
+    fileprivate let id = UUID()
     private var attempts=0
     private var active=0
     private var receivedBytes=0
     public init(maxRequests:Int,maxConcurrent:Int,maxReceivedBytes:Int=1024*1024*1024){
         self.maxRequests=max(1,maxRequests);self.maxConcurrent=max(1,maxConcurrent)
         self.maxReceivedBytes=max(1,maxReceivedBytes)
+    }
+    fileprivate func state(until end:Date) -> SourceQuotaState {
+        lock.lock(); defer { lock.unlock() }
+        if receivedBytes >= maxReceivedBytes { return .bytes(until:end) }
+        if attempts >= maxRequests { return .requests(until:end) }
+        if active >= maxConcurrent { return .busy }
+        return .available
     }
     fileprivate func reserve()throws->SourceRequestReservation{
         lock.lock();defer{lock.unlock()}
@@ -85,6 +106,7 @@ public typealias SourceAuthorizationRecord=SourceAuthorization
 /// add capabilities to another operation, even for the same source.
 private struct OperationScope:Sendable{
     let id:UUID
+    let ledgerID:UUID
     let generation:UInt64
     let expiresAt:Date
     let purpose:SourceOperationPurpose
@@ -100,7 +122,12 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
     private let now:@Sendable ()->Date
     private var records:[String:SourceAuthorization]=[:]
     private var latest:[String:OperationScope]=[:]
-    private var ledgers:[String:(generation:UInt64,ledger:SourceQuotaLedger)]=[:]
+    private struct Window {
+        let generation: UInt64
+        let ledger: SourceQuotaLedger
+        var end: Date
+    }
+    private var ledgers: [String:Window] = [:]
     private var observers:[String:[UUID:AsyncStream<UInt64>.Continuation]]=[:]
     private let maxRequests:Int
     private let maxConcurrent:Int
@@ -135,7 +162,13 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         guard value<UInt64.max else{throw SourceAuthorizationError.invalid}
         return value+1
     }
-    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false)throws->SourceAuthorizationLease{
+    public func quotaState(sourceKey:String) -> SourceQuotaState {
+        lock.lock(); defer { lock.unlock() }
+        guard let entry = ledgers[sourceKey] else { return .available }
+        return entry.ledger.state(until:entry.end)
+    }
+
+    public func grant(sourceKey:String,origin:HTTPSOrigin,expiresAt:Date,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false,explicitDownloadResume:Bool=false)throws->SourceAuthorizationLease{
         var invalidations:[AsyncStream<UInt64>.Continuation]=[]
         var invalidatedGeneration:UInt64=0
         lock.lock()
@@ -146,6 +179,20 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         let current=now()
         guard valid(sourceKey),expiresAt>current,expiresAt.timeIntervalSince(current)<=365*24*3600 else{throw SourceAuthorizationError.invalid}
         let old=try read(sourceKey)
+        var renewed = false
+        if explicitDownloadResume {
+            guard purpose == .detail, !allowLogin, approvedImageCDN == nil,
+                  old?.revoked != true, old == nil || old?.originHost == origin.host else {
+                throw SourceAuthorizationError.denied
+            }
+            if let window = ledgers[sourceKey] {
+                let state = window.ledger.state(until:window.end)
+                if state.exhausted {
+                    guard current >= window.end, window.ledger.usage().active == 0 else { throw SourceAuthorizationError.quota }
+                    renewed = true
+                } else if state == .busy { throw SourceAuthorizationError.quota }
+            }
+        }
         // The host change is a source-level policy change; rotate the epoch.
         // Reauthorization after revoke uses the already advanced epoch.
         let generation:UInt64
@@ -158,10 +205,18 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
             invalidations=Array(observers.removeValue(forKey:sourceKey)?.values ?? Dictionary<UUID,AsyncStream<UInt64>.Continuation>().values)
             invalidatedGeneration=generation
         }
-        if ledgers[sourceKey]?.generation != generation{
-            ledgers[sourceKey]=(generation,SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent,maxReceivedBytes:maxReceivedBytes))
+        if renewed || ledgers[sourceKey]?.generation != generation {
+            let ledger = SourceQuotaLedger(maxRequests:maxRequests,maxConcurrent:maxConcurrent,maxReceivedBytes:maxReceivedBytes)
+            ledgers[sourceKey] = Window(generation:generation, ledger:ledger, end:max(current.addingTimeInterval(1800),expiresAt))
         }
-        let scope=OperationScope(id:UUID(),generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer && approvedImageCDN==origin)
+        guard var window = ledgers[sourceKey] else { throw SourceAuthorizationError.denied }
+        // An ordinary grant made while exhausted still cannot spend quota or
+        // postpone the next window forever. It remains bound to this ledger.
+        if !window.ledger.state(until:window.end).exhausted && window.end < expiresAt {
+            window.end = expiresAt
+            ledgers[sourceKey] = window
+        }
+        let scope=OperationScope(id:UUID(),ledgerID:window.ledger.id,generation:generation,expiresAt:expiresAt,purpose:purpose,allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer && approvedImageCDN==origin)
         latest[sourceKey]=scope
         return SourceAuthorizationLease(store:self,sourceKey:sourceKey,scope:scope)
     }
@@ -234,7 +289,8 @@ public final class SourceAuthorizationStore:@unchecked Sendable{
         return try body()
     }
     private func checkLocked(key:String,scope:OperationScope,capability:SourceAuthorizationCapability,request:SourceRequest?)->Bool{
-        guard let value=try? read(key),!value.revoked,value.generation==scope.generation,scope.expiresAt>now() else{return false}
+        guard let value=try? read(key),!value.revoked,value.generation==scope.generation,scope.expiresAt>now(),
+              ledgers[key]?.ledger.id == scope.ledgerID else{return false}
         switch capability{
         case .page:break
         case .script:guard scope.allowScriptNetwork else{return false}
@@ -263,6 +319,7 @@ public struct SourceAuthorizationLease:Sendable{
     public var operationID:UUID{scope.id}
     public var generationAtIssue:UInt64{scope.generation}
     public var expiresAt:Date{scope.expiresAt}
+    public var quotaState:SourceQuotaState{store.quotaState(sourceKey:sourceKey)}
     public var purpose:SourceOperationPurpose{scope.purpose}
     fileprivate init(store:SourceAuthorizationStore,sourceKey:String,scope:OperationScope){
         self.store=store;self.sourceKey=sourceKey;self.scope=scope

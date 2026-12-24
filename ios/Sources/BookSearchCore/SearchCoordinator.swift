@@ -41,8 +41,8 @@ public actor AnonymousSearchTransport:BookSearchTransport,BookPageTransport,Audi
         self.loginRegistry=loginRegistry;self.authorizationStore=authorizationStore ?? loginRegistry?.authorizationStore ?? SourceAuthorizationStore()
     }
     /// Only call at an explicit host/user confirmation boundary.
-    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false)throws->SourceAuthorizationLease{
-        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer)
+    public nonisolated func authorize(sourceID:String,origin:HTTPSOrigin,allowPOST:Bool=false,allowScriptNetwork:Bool=false,allowLogin:Bool=false,purpose:SourceOperationPurpose = .other,approvedImageCDN:HTTPSOrigin?=nil,imageOriginReferer:Bool=false,explicitDownloadResume:Bool=false)throws->SourceAuthorizationLease{
+        try authorizationStore.grant(sourceKey:sourceID,origin:origin,expiresAt:Date().addingTimeInterval(1800),allowPOST:allowPOST,allowScriptNetwork:allowScriptNetwork,allowLogin:allowLogin,purpose:purpose,approvedImageCDN:approvedImageCDN,imageOriginReferer:imageOriginReferer,explicitDownloadResume:explicitDownloadResume)
     }
     public func fetch(_ plan:SearchPlan) async throws->SourceResponse {
         try await fetchPage(plan.request,source:plan.source,permission:plan.permission)

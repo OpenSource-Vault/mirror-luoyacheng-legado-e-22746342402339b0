@@ -20,6 +20,9 @@ import BackupCore
     var initialGroup:String?=nil
     @State private var books:[LibraryRecord]=[]
     @State private var jobs:[OfflineJob]=[]
+    @ObservedObject private var batch = BatchDownloadActivity.shared
+    @State private var cancelSelection:[OfflineJob]=[]
+    @State private var confirmBatchCancel = false
     @State private var counts:[String:Int]=[:]
     @State private var totals:[String:Int]=[:]
     @State private var group:String?
@@ -29,7 +32,7 @@ import BackupCore
     @State private var nameDraft=""
     @State private var selection=Set<String>()
     @State private var keyword=""
-    @State private var work:Task<Void,Never>?
+    @State private var exportTask:Task<Void,Never>?
     @State private var status=""
     @State private var reports:[String]=[]
     @State private var targets:[LibraryRecord]=[]
@@ -59,6 +62,7 @@ import BackupCore
     var body:some View{lifecycleContent}
     private var listContent:some View{
         List{
+            queueSection
             if visible.isEmpty{ContentUnavailableView("暂无可缓存或导出的书籍",systemImage:"books.vertical")}
             if !status.isEmpty{Section{Text(status).font(.footnote).foregroundStyle(.secondary)}}
             Section{
@@ -72,14 +76,14 @@ import BackupCore
                 Button{group=nil;selection=[]}label:{Label("全部",systemImage:group==nil ? "checkmark":"square.stack")}
                 Button{group="";selection=[]}label:{Label("未分组",systemImage:group=="" ? "checkmark":"folder")}
                 ForEach(groups,id:\.self){name in Button{group=name;selection=[]}label:{Label(name,systemImage:group==name ? "checkmark":"folder")}}
-            }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("切换分组").disabled(work != nil)}
+            }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("切换分组").disabled(exportTask != nil)}
             ToolbarItem(placement:.topBarTrailing){Menu{menuItems}label:{Image(systemName:"ellipsis")}.accessibilityLabel("更多")}
         }
         .safeAreaInset(edge:.bottom){batchBar}
     }
     private var lifecycleContent:some View{
         listContent
-        .task{if !initialized{initialized=true;group=initialGroup};await reload()}
+        .task(id:batch.revision){if !initialized{initialized=true;group=initialGroup};await reload()}
         .refreshable{await reload()}
         .fileImporter(isPresented:$chooseFolder,allowedContentTypes:[.folder]){result in
             do{let url=try result.get();runExport(folder:url,dav:nil)}catch{status="未选择导出目录"}
@@ -89,49 +93,62 @@ import BackupCore
         .alert("导出文件名",isPresented:$nameEditor){TextField("{name} - {author}",text:$nameDraft);Button("保存"){filenameTemplate=String(nameDraft.prefix(120))};Button("取消",role:.cancel){}}message:{Text("使用 {name} 和 {author} 变量，不执行任意脚本。")}
         .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
             Button("开始下载"){runDownload()}
-        }message:{Text("批量下载仅支持无需登录的普通书源，跳过付费章节和已有任务。离开本页会暂停，可在单本下载页继续。")}
-        .onDisappear{work?.cancel();davPassword="";davUser=""}
+        }message:{Text("批量下载仅支持无需登录的普通书源，跳过付费章节和已有任务。离开本页可继续下载，额度耗尽时会保留未完成章节。")}
+        .confirmationDialog("取消所列的全部批量任务？",isPresented:$confirmBatchCancel,titleVisibility:.visible){
+            Button("取消任务并保留下载",role:.destructive) { batch.cancel(cancelSelection,repository:repository) }
+        } message: { Text("涉及所有分组的 \(cancelSelection.count) 本书。单本任务及已下载正文均会保留。") }
+        .onDisappear{exportTask?.cancel();davPassword="";davUser=""}
     }
     @ViewBuilder private func bookRow(_ book:LibraryRecord)->some View{
+        let job = jobs.first { $0.bookID == book.id }
+        let active = batch.progress[book.id]
         VStack(alignment:.leading,spacing:8){
             HStack{
-                Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle")}.buttonStyle(.borderless).disabled(work != nil)
+                Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle")}.buttonStyle(.borderless).disabled(exportTask != nil)
                 VStack(alignment:.leading,spacing:3){
                     Text(book.title).font(.headline)
                     if !book.author.isEmpty{Text(book.author).font(.caption).foregroundStyle(.secondary)}
-                    Text("已保存 \(counts[book.id] ?? 0) / \(totals[book.id] ?? 0) 章").font(.caption).foregroundStyle(.secondary)
+                    if let active {
+                        Text("本次已保存 \(active.completed) / \(active.total) 章").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("已保存 \(counts[book.id] ?? 0) / \(totals[book.id] ?? 0) 章").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
-                Button("导出",systemImage:"square.and.arrow.up"){beginExport([book])}.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(work != nil)
+                Button("导出",systemImage:"square.and.arrow.up"){beginExport([book])}.labelStyle(.iconOnly).buttonStyle(.borderless).disabled(exportTask != nil)
             }
-            ProgressView(value:Double(min(counts[book.id] ?? 0,totals[book.id] ?? 0)),total:Double(max(1,totals[book.id] ?? 0)))
+            if let active {
+                ProgressView(value:Double(active.completed),total:Double(active.total))
+            } else {
+                ProgressView(value:Double(min(counts[book.id] ?? 0,totals[book.id] ?? 0)),total:Double(max(1,totals[book.id] ?? 0)))
+            }
             if !book.isLocalBook{
-                if let job = jobs.first(where: { $0.bookID == book.id }), let reason = OfflineIssueHistory().issue(for:job.id) {
+                if let job, active == nil, let reason = OfflineIssueHistory().issue(for:job.id) {
                     Text("最近一次下载问题 · " + reason).font(.caption).foregroundStyle(.secondary)
                 }
                 NavigationLink{
-                    ReaderCacheBookDownload(book:book,source:records.first{$0.kind == .book && $0.enabled && $0.url==book.origin},repository:repository,transport:transport,cache:cache,resume:jobs.contains{$0.bookID==book.id})
-                }label:{Label(jobs.contains{$0.bookID==book.id} ? "继续下载":"下载",systemImage:"arrow.down.circle")}
-                .disabled(work != nil)
+                    ReaderCacheBookDownload(book:book,source:records.first{$0.kind == .book && $0.enabled && $0.url==book.origin},repository:repository,transport:transport,cache:cache)
+                }label:{Label(job == nil ? "下载" : (job?.batch != nil ? "批量任务详情" : "下载详情"),systemImage:"arrow.down.circle")}
+                .disabled(exportTask != nil || batch.participants.contains(book.id))
             }
         }.padding(.vertical,4)
     }
     @ViewBuilder private var menuItems:some View{
-        Button("导出所有",systemImage:"square.and.arrow.up.on.square"){beginExport(visible)}.disabled(work != nil || visible.isEmpty)
-        Toggle(isOn:$cleanupEnabled){Label("替换净化",systemImage:"text.badge.checkmark")}.disabled(work != nil)
-        Toggle(isOn:$customRange){Label("自定义 EPUB 导出章节",systemImage:"list.number")}.disabled(work != nil)
-        Toggle(isOn:$useDAV){Label("导出 WebDAV",systemImage:"icloud.and.arrow.up")}.disabled(work != nil)
-        Toggle(isOn:$noHeading){Label("不导出章名",systemImage:"text.line.first.and.arrowtriangle.forward")}.disabled(work != nil)
-        Toggle(isOn:$pictureFiles){Label("单独导出图片",systemImage:"photo.on.rectangle")}.disabled(work != nil)
-        Menu("导出格式",systemImage:"doc"){Picker("格式",selection:$epub){Text("TXT").tag(false);Text("EPUB").tag(true)}}.disabled(work != nil)
-        Menu("TXT 编码",systemImage:"character"){Picker("编码",selection:$charset){Text("UTF-8").tag("utf8");Text("UTF-16").tag("utf16")}}.disabled(work != nil || epub)
-        Button("导出文件名",systemImage:"textformat"){nameDraft=filenameTemplate;nameEditor=true}.disabled(work != nil)
-        Toggle(isOn:$includeAuthor){Label("文件名包含作者",systemImage:"person.text.rectangle")}.disabled(work != nil)
+        Button("导出所有",systemImage:"square.and.arrow.up.on.square"){beginExport(visible)}.disabled(exportTask != nil || visible.isEmpty)
+        Toggle(isOn:$cleanupEnabled){Label("替换净化",systemImage:"text.badge.checkmark")}.disabled(exportTask != nil)
+        Toggle(isOn:$customRange){Label("自定义 EPUB 导出章节",systemImage:"list.number")}.disabled(exportTask != nil)
+        Toggle(isOn:$useDAV){Label("导出 WebDAV",systemImage:"icloud.and.arrow.up")}.disabled(exportTask != nil)
+        Toggle(isOn:$noHeading){Label("不导出章名",systemImage:"text.line.first.and.arrowtriangle.forward")}.disabled(exportTask != nil)
+        Toggle(isOn:$pictureFiles){Label("单独导出图片",systemImage:"photo.on.rectangle")}.disabled(exportTask != nil)
+        Menu("导出格式",systemImage:"doc"){Picker("格式",selection:$epub){Text("TXT").tag(false);Text("EPUB").tag(true)}}.disabled(exportTask != nil)
+        Menu("TXT 编码",systemImage:"character"){Picker("编码",selection:$charset){Text("UTF-8").tag("utf8");Text("UTF-16").tag("utf16")}}.disabled(exportTask != nil || epub)
+        Button("导出文件名",systemImage:"textformat"){nameDraft=filenameTemplate;nameEditor=true}.disabled(exportTask != nil)
+        Toggle(isOn:$includeAuthor){Label("文件名包含作者",systemImage:"person.text.rectangle")}.disabled(exportTask != nil)
         NavigationLink{DiagnosticsView()}label:{Label("日志",systemImage:"list.bullet.rectangle")}
     }
     private var batchBar:some View{
         HStack(spacing:14){
-            if work != nil{ProgressView();Spacer();Button("暂停",systemImage:"pause.circle",role:.cancel){work?.cancel()}}
+            if exportTask != nil{ProgressView();Spacer();Button("暂停",systemImage:"pause.circle",role:.cancel){exportTask?.cancel()}}
             else{
                 Button{let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection=[]}else{selection=ids}}label:{Label(!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选",systemImage:"checklist")}
                 Spacer()
@@ -139,7 +156,7 @@ import BackupCore
                 Menu{
                     Button("从当前章节下载",systemImage:"arrow.down.circle"){beginDownload(entire:false)}
                     Button("下载整本",systemImage:"arrow.down.to.line"){beginDownload(entire:true)}
-                }label:{Label("下载",systemImage:"arrow.down.circle")}.disabled(chosen.isEmpty)
+                }label:{Label("下载",systemImage:"arrow.down.circle")}.disabled(chosen.isEmpty || batch.running)
             }
         }.readerBatchBar()
     }
@@ -173,7 +190,7 @@ import BackupCore
     }
     private struct DAVTarget:Sendable{let directory:URL;let user:String;let password:String}
     private func beginExport(_ values:[LibraryRecord]){
-        guard work==nil,!values.isEmpty else{return}
+        guard exportTask==nil,!values.isEmpty else{return}
         targets=values
         if epub && customRange{firstChapter=1;lastChapter=max(1,min(4096,values.compactMap{totals[$0.id]}.min() ?? 1));optionsSheet=true}
         else{openTarget()}
@@ -184,53 +201,40 @@ import BackupCore
         do{
             books=try await repository.libraryBooks().filter{$0.isTextBook}
             jobs=try await repository.offlineJobs()
-            var cached:[String:Int]=[:],all:[String:Int]=[:]
-            for book in books{
-                let chapters=try await repository.libraryChapters(bookID:book.id)
-                all[book.id]=chapters.count
-                if book.isLocalBook{cached[book.id]=chapters.count}else{cached[book.id]=try await repository.offlineURLs(bookID:book.id).count}
-            }
-            counts=cached;totals=all;selection.formIntersection(Set(books.map(\.id)))
-        }catch{status="读取缓存记录失败"}
+            let summary = try await repository.offlineCounts()
+            guard !Task.isCancelled else { return }
+            totals = summary.total
+            var cached = summary.saved
+            for book in books where book.isLocalBook { cached[book.id] = summary.total[book.id] }
+            counts = cached
+            selection.formIntersection(Set(books.map(\.id)))
+        } catch is CancellationError { return }
+        catch { status="读取缓存记录失败" }
     }
-    private func runDownload(){
-        guard work==nil else{return}
-        let books=targets,entire=downloadEntire
-        reports=[];status="正在下载"
-        work=Task{@MainActor in
-            defer{work=nil}
-            do{
-                for book in books{
-                    try Task.checkCancellation()
-                    do{
-                        guard let source=records.first(where:{$0.kind == .book && $0.enabled && $0.url==book.origin}),let url=URL(string:source.url),let origin=HTTPSOrigin(url),try await repository.load().contains(source) else{throw SearchFailure.permission}
-                        let chapters=try await repository.libraryChapters(bookID:book.id)
-                        let start=entire ? 0:max(0,book.chapterIndex)
-                        let urls=chapters.dropFirst(start).filter{$0.fields["isVip"] != .bool(true) && $0.fields["isPay"] != .bool(true) && $0.fields["isVolume"] != .bool(true)}.map(\.url)
-                        guard !urls.isEmpty else{continue}
-                        let job=OfflineJob(bookID:book.id,origin:source.url,urls:urls)
-                        guard try await repository.offlineJob(bookID: book.id) == nil else {
-                            reports.append("\(book.title)：已有下载任务，请在单本下载页继续")
-                            continue
-                        }
-                        try await repository.replaceOfflineJob(job, expected: nil)
-                        let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
-                        try await OfflineDownloader(repository:repository,transport:transport,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:false,allowScript:false,allowPOST:false,authorization:lease){progress in
-                            await MainActor.run {
-                                status = book.title + " · " + progress.summary
-                                if progress.issue != nil || progress.completed == progress.total {
-                                    OfflineIssueHistory().update(progress,for:job.id)
-                                }
-                            }
-                        }
-                        let saved=try await repository.offlineURLs(bookID:book.id)
-                        if saved.isSuperset(of: urls) { try await repository.cancelOfflineJob(job) }
-                        reports.append("\(book.title)：已保存 \(urls.filter{saved.contains($0)}.count)/\(urls.count) 章")
-                    }catch is CancellationError{throw CancellationError()}catch{reports.append("\(book.title)：下载失败，请在单本下载页面检查书源")}
+    private func runDownload() {
+        guard exportTask == nil, !batch.running else { return }
+        status = ""
+        reports = []
+        batch.start(books:targets,entire:downloadEntire,sources:records,repository:repository,transport:transport,cache:cache)
+    }
+    private var pending: [OfflineJob] { OfflineBatchRunner.pending(jobs) }
+    @ViewBuilder private var queueSection: some View {
+        if batch.running || !pending.isEmpty || !batch.message.isEmpty {
+            Section {
+                if !batch.message.isEmpty { Text(batch.message).font(.subheadline) }
+                if batch.running {
+                    Button("暂停批量下载",systemImage:"pause.circle"){ batch.pause() }
+                } else if !pending.isEmpty {
+                    Button("继续全部未完成的批量下载（\(pending.count) 本）",systemImage:"play.circle") {
+                        batch.start(books:books,pending:pending,sources:records,repository:repository,transport:transport,cache:cache)
+                    }.disabled(exportTask != nil)
+                    Button("取消批量任务",role:.destructive){cancelSelection = pending;confirmBatchCancel=true}.disabled(exportTask != nil)
                 }
-                status="批量下载结束"
-            }catch{status="已暂停，保留已下载章节"}
-            await reload()
+            } header: { Text("批量下载") } footer: {
+                if batch.running || !pending.isEmpty {
+                    Text("任务覆盖所有分组。返回阅读后仍可下载，系统暂停或重新打开应用后可在这里继续。")
+                }
+            }
         }
     }
     private func safeName(_ book:LibraryRecord)->String{
@@ -239,14 +243,14 @@ import BackupCore
         return safe.isEmpty ? "未命名":String(safe.prefix(45))
     }
     private func runExport(folder:URL?,dav:DAVTarget?){
-        guard work==nil else{return}
+        guard exportTask==nil else{return}
         let items=targets,formatEPUB=epub
         let range:ClosedRange<Int>?=epub && customRange && firstChapter<=lastChapter ? firstChapter...lastChapter:nil
         let cleanup=cleanupEnabled ? CleanupPreferences.decode(cleanupData):nil
         let omit=noHeading,images=pictureFiles,utf16=charset=="utf16",client=WebDAVClient()
         reports=[];status="准备导出"
-        work=Task{@MainActor in
-            defer{work=nil}
+        exportTask=Task{@MainActor in
+            defer{exportTask=nil}
             let scoped=folder?.startAccessingSecurityScopedResource() ?? false
             defer{if scoped{folder?.stopAccessingSecurityScopedResource()}}
             do{
@@ -313,12 +317,11 @@ import BackupCore
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
-    let resume:Bool
     @State private var chapters:[ChapterRecord]?
     @State private var failed=false
     var body:some View{
         Group{
-            if let chapters{OfflineDownloadView(book:book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache,resumeOnAppear:resume)}
+            if let chapters{OfflineDownloadView(book:book,chapters:chapters,source:source,repository:repository,transport:transport,cache:cache)}
             else if failed{ContentUnavailableView("无法读取目录",systemImage:"exclamationmark.triangle")}
             else{ProgressView("读取目录")}
         }.readerThemedNavigation().task{do{chapters=try await repository.libraryChapters(bookID:book.id)}catch{failed=true}}
