@@ -11,10 +11,14 @@ case "$2" in iPhone|iPad) family="$2" ;; *) exit 2 ;; esac
 import json, sys
 with open("simulator-evidence/devices.json") as f:
     runtimes = json.load(f)["devices"]
-choices = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))), device["udid"])
+# Reproduce the same phone and tablet across clean runner images. Prefer
+# the latest runtime, then the regression model, never a random UUID alone.
+model = {"iPhone": "iPhone 17", "iPad": "iPad Air 11-inch (M2)"}[sys.argv[1]]
+choices = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))),
+            device["name"] == model, device["name"], device["udid"])
            for runtime, devices in runtimes.items() if ".iOS-" in runtime
            for device in devices if device["name"].startswith(sys.argv[1])]
-print(max(choices)[1])
+print(max(choices)[-1])
 PY
 )
   printf '%s\n' "$udid" > "simulator-evidence/$family-udid.txt"

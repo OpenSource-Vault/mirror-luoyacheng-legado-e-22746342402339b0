@@ -65,7 +65,9 @@ final class ReaderNavigationTests: XCTestCase {
             return item
         }
         func openQueue() {
-            _ = require("海上的灯塔")
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+            let book = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海上的灯塔")).firstMatch
+            XCTAssertTrue(book.waitForExistence(timeout:20),app.debugDescription)
             require("更多").tap()
             require("缓存/导出").tap()
         }
@@ -137,14 +139,36 @@ final class ReaderNavigationTests: XCTestCase {
         openBook()
         XCTAssertEqual(page.label,second)
         capture("reopened")
+        // After termination the first accessibility snapshot can precede an
+        // interactive window. Exercise the restored scene before rotating it.
+        XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+        XCTAssertGreaterThan(app.frame.height,app.frame.width)
+        let reopenedFrame = page.frame
+        let reopenedCenter = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        reopenedCenter.tap()
+        XCTAssertTrue(back.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertEqual(page.frame,reopenedFrame)
+        XCTAssertEqual(page.label,second)
+        reopenedCenter.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:back)
+        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:10),.completed)
+        XCTAssertEqual(page.label,second)
+        XCTAssertEqual(page.frame,reopenedFrame)
         XCUIDevice.shared.orientation = .landscapeLeft
         for _ in 0..<20 {
             if app.frame.width > app.frame.height { break }
             Thread.sleep(forTimeInterval:0.5)
         }
         XCTAssertGreaterThan(app.frame.width,app.frame.height)
+        XCTAssertTrue(page.waitForExistence(timeout:10))
+        XCTAssertFalse(page.label.isEmpty)
         capture("landscape")
         XCUIDevice.shared.orientation = .portrait
+        for _ in 0..<20 {
+            if app.frame.height > app.frame.width { break }
+            Thread.sleep(forTimeInterval:0.5)
+        }
+        XCTAssertGreaterThan(app.frame.height,app.frame.width)
         let restored = XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@",second),object:page)
         XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:10),.completed)
         XCTAssertEqual(page.label,second)

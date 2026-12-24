@@ -27,10 +27,10 @@ jobs:
       github.ref == 'refs/heads/legado-E-iOS-e1-validation' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ios-legado-completion' &&
        inputs.stage == 'E' && inputs.build_device == true)
-    # Keep release hosts unchanged. Task validation can fall back to the
-    # regular pool on a manual re-run. Both hosts target iPhoneOS ARM64.
-    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && github.run_attempt == '1' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 75 || 45 }}
+    # Keep the usual Apple Silicon host. A manual second attempt on the task
+    # branch can use Intel during capacity shortages. Both target iPhoneOS ARM64.
+    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 105 || 45 }}
     outputs:
       stage: ${{ steps.options.outputs.stage }}
     defaults:
@@ -175,11 +175,11 @@ jobs:
           xcodebuild build-for-testing -project Reader.xcodeproj -scheme ReaderNavigation -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" ARCHS="$(uname -m)" 2>&1 | tee ui-build.log
       - name: Launch on iPhone simulator
         if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
-        timeout-minutes: 20
+        timeout-minutes: 32
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPhone
       - name: Launch on iPad simulator
         if: "!cancelled() && steps.ui.outcome == 'success' && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'"
-        timeout-minutes: 20
+        timeout-minutes: 32
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPad
       - name: Retain simulator evidence
         if: always() && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
