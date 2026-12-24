@@ -71,6 +71,15 @@ targets:
         NSCameraUsageDescription: 用于扫描用户选择的书源二维码，不保存摄像头画面。
         BGTaskSchedulerPermittedIdentifiers:
           - org.opensourcevault.legado.reader.rule-refresh
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIBackgroundModes:
           - audio
           - fetch
@@ -87,7 +96,31 @@ targets:
         CURRENT_PROJECT_VERSION: 36
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+  ReaderNavigationTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Reader
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.opensourcevault.legado.reader.navigationtests
+        TEST_TARGET_NAME: Reader
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
+  ReaderNavigation:
+    build:
+      targets:
+        Reader: all
+        ReaderNavigationTests: [test]
+    test:
+      targets:
+        - ReaderNavigationTests
   Reader:
     build:
       targets:

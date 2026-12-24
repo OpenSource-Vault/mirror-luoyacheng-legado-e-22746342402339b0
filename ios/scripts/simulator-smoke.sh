@@ -23,16 +23,22 @@ PY
   xcrun simctl launch "$udid" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN | tee "simulator-evidence/$family-launch.txt"
   sleep 6
   xcrun simctl io "$udid" screenshot "simulator-evidence/$family-light.png"
-  # Exercise the production route handler, including returning to the shelf.
-  for tab in discover feeds profile shelf; do
-    xcrun simctl openurl "$udid" "legado-reader://$tab"
-    sleep 2
-    xcrun simctl io "$udid" screenshot "simulator-evidence/$family-$tab.png"
-  done
   xcrun simctl ui "$udid" appearance dark
   xcrun simctl ui "$udid" content_size accessibility-large
   sleep 3
   xcrun simctl io "$udid" screenshot "simulator-evidence/$family-dark-large.png"
   xcrun simctl terminate "$udid" "$bundle"
+  xcrun simctl ui "$udid" appearance light
+  xcrun simctl ui "$udid" content_size large
+  result="$RUNNER_TEMP/$family-reader.xcresult"
+  status=0
+  xcodebuild test-without-building -project Reader.xcodeproj -scheme ReaderNavigation \
+    -configuration Debug -destination "platform=iOS Simulator,id=$udid" \
+    -derivedDataPath "$RUNNER_TEMP/reader-simulator" -parallel-testing-enabled NO \
+    -resultBundlePath "$result" 2>&1 | tee "$family-ui.log" || status=$?
+  if [[ -d "$result" ]]; then
+    xcrun xcresulttool export attachments --path "$result" --output-path "simulator-evidence/$family-ui"
+  fi
   xcrun simctl shutdown "$udid"
+  exit "$status"
 }

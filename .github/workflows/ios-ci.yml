@@ -143,12 +143,18 @@ jobs:
           path: ios/builder/
           if-no-files-found: error
           retention-days: 30
+      - name: Build simulator navigation tests
+        id: ui
+        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project Reader.xcodeproj -scheme ReaderNavigation -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" ARCHS="$(uname -m)" 2>&1 | tee ui-build.log
       - name: Launch on iPhone simulator
         if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
         timeout-minutes: 10
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPhone
       - name: Launch on iPad simulator
-        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        if: "!cancelled() && steps.ui.outcome == 'success' && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'"
         timeout-minutes: 10
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPad
       - name: Retain simulator evidence

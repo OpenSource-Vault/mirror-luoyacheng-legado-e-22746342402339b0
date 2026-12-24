@@ -135,7 +135,7 @@ import LocalBookCore
     }
     private var readerCanvas:some View{
         VStack(spacing:12){
-            if let content,let rendered,pages.indices.contains(page){
+            if content != nil,let rendered,pages.indices.contains(page){
                 if layout.headerVisible{tipBar(header:true)}
                 GeometryReader{geo in
                     readerPage(rendered:rendered,viewport:geo.size)
@@ -935,6 +935,7 @@ final class CoreTextPageView:UIView{
         super.init(frame:frame)
         backgroundColor = .clear;isOpaque=false;contentMode = .redraw
         isAccessibilityElement=true
+        accessibilityIdentifier = "reader.page"
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     override var accessibilityLabel:String? {

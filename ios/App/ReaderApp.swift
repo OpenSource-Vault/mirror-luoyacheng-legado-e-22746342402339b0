@@ -74,6 +74,12 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @State private var loginRegistry:LoginRegistry
     @State private var repository=SourceRepository(store:SQLiteSourceStore(file:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.sqlite"),legacyFile:URL.applicationSupportDirectory.appendingPathComponent("Reader/sources.json")))
     init(){
+        #if DEBUG && targetEnvironment(simulator)
+        if let input = ProcessInfo.processInfo.environment["READER_UI_TEST_LIBRARY"],
+           let id = UUID(uuidString:input) {
+            _repository = State(initialValue:ReaderSimulatorLibrary.make(id))
+        }
+        #endif
         let grants=SourceAuthorizationStore.keychain()
         let registry=LoginRegistry(vault:KeychainCookieVault(),authorizationStore:grants)
         _loginRegistry=State(initialValue:registry)
