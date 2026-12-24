@@ -37,6 +37,9 @@ struct ReaderLiveLayoutPanel:View{
     @Binding var preferences:ReadingPreferences
     @Binding var conversion:ChineseConversion
     let onClose:()->Void
+    let bookAnimation:OriginalPageAnimation?
+    let changeBookAnimation:((OriginalPageAnimation?) -> Void)?
+    private var activeAnimation:OriginalPageAnimation { bookAnimation ?? preferences.layout.animation }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var section=0
@@ -136,14 +139,22 @@ struct ReaderLiveLayoutPanel:View{
         case 6:
             ReaderCommentStyleControls()
         default:
+            if let changeBookAnimation {
+                Toggle("仅为本书设置翻页方式",isOn:Binding(get:{bookAnimation != nil},set:{enabled in
+                    changeBookAnimation(enabled ? preferences.layout.animation : nil)
+                }))
+            }
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:3),spacing:10){
                 ForEach(OriginalPageAnimation.allCases,id:\.self){mode in
-                    Button{preferences.layout.animation=mode}label:{
+                    Button{
+                        if bookAnimation != nil { changeBookAnimation?(mode) }
+                        else { preferences.layout.animation=mode }
+                    }label:{
                         VStack(spacing:5){Image(systemName:mode == .scroll ? "arrow.up.arrow.down":mode == .none ? "doc.text":"book.pages").font(.title2);Text(mode.title).font(.caption)}
                             .frame(maxWidth:.infinity,minHeight:48)
                     }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
-                        .tint(preferences.layout.animation==mode ? Color.accentColor:Color.secondary)
-                        .accessibilityAddTraits(preferences.layout.animation==mode ? .isSelected:[])
+                        .tint(activeAnimation==mode ? Color.accentColor:Color.secondary)
+                        .accessibilityAddTraits(activeAnimation==mode ? .isSelected:[])
                 }
             }
             Toggle("启用点击翻页",isOn:Binding(get:{preferences.controls.allowTap},set:{preferences.controls.allowTap=$0}))

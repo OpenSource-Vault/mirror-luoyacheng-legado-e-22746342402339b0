@@ -91,12 +91,6 @@ import BackupCore
         .sheet(isPresented:$optionsSheet){exportOptions}
         .sheet(isPresented:$davSheet){davSettings}
         .alert("导出文件名",isPresented:$nameEditor){TextField("{name} - {author}",text:$nameDraft);Button("保存"){filenameTemplate=String(nameDraft.prefix(120))};Button("取消",role:.cancel){}}message:{Text("使用 {name} 和 {author} 变量，不执行任意脚本。")}
-        .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
-            Button("开始下载"){runDownload()}
-        }message:{Text("批量下载仅支持无需登录的普通书源，跳过付费章节和已有任务。离开本页可继续下载，额度耗尽时会保留未完成章节。")}
-        .confirmationDialog("取消所列的全部批量任务？",isPresented:$confirmBatchCancel,titleVisibility:.visible){
-            Button("取消任务并保留下载",role:.destructive) { batch.cancel(cancelSelection,repository:repository) }
-        } message: { Text("涉及所有分组的 \(cancelSelection.count) 本书。单本任务及已下载正文均会保留。") }
         .onDisappear{exportTask?.cancel();davPassword="";davUser=""}
     }
     @ViewBuilder private func bookRow(_ book:LibraryRecord)->some View{
@@ -104,7 +98,9 @@ import BackupCore
         let active = batch.progress[book.id]
         VStack(alignment:.leading,spacing:8){
             HStack{
-                Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle")}.buttonStyle(.borderless).disabled(exportTask != nil)
+                Button{if selection.contains(book.id){selection.remove(book.id)}else{selection.insert(book.id)}}label:{Image(systemName:selection.contains(book.id) ? "checkmark.circle.fill":"circle")}.buttonStyle(.borderless).disabled(exportTask != nil || batch.running)
+                    .accessibilityLabel("选择\(book.title)")
+                    .accessibilityValue(selection.contains(book.id) ? "已选中" : "未选中")
                 VStack(alignment:.leading,spacing:3){
                     Text(book.title).font(.headline)
                     if !book.author.isEmpty{Text(book.author).font(.caption).foregroundStyle(.secondary)}
@@ -151,12 +147,21 @@ import BackupCore
             if exportTask != nil{ProgressView();Spacer();Button("暂停",systemImage:"pause.circle",role:.cancel){exportTask?.cancel()}}
             else{
                 Button{let ids=Set(visible.map(\.id));if ids.isSubset(of:selection){selection=[]}else{selection=ids}}label:{Label(!visible.isEmpty && Set(visible.map(\.id)).isSubset(of:selection) ? "取消全选":"全选",systemImage:"checklist")}
+                    .accessibilityIdentifier("batch.selectAll")
+                    .disabled(visible.isEmpty || batch.running)
                 Spacer()
                 Button("导出",systemImage:"square.and.arrow.up"){beginExport(chosen)}.disabled(chosen.isEmpty)
                 Menu{
                     Button("从当前章节下载",systemImage:"arrow.down.circle"){beginDownload(entire:false)}
                     Button("下载整本",systemImage:"arrow.down.to.line"){beginDownload(entire:true)}
                 }label:{Label("下载",systemImage:"arrow.down.circle")}.disabled(chosen.isEmpty || batch.running)
+                 .accessibilityIdentifier("batch.downloadMenu")
+                 .accessibilityLabel("批量下载所选书籍")
+                 .confirmationDialog("批量下载已选范围？",isPresented:$downloadConfirm,titleVisibility:.visible){
+                    Button("开始下载"){runDownload()}
+                 } message: {
+                    Text("已选 \(targets.count) 本，\(downloadEntire ? "下载整本" : "从当前章开始")。仅支持无需登录的普通书源，跳过付费章节和已有任务。离页可继续，额度耗尽时保留进度。")
+                 }
             }
         }.readerBatchBar()
     }
@@ -196,7 +201,12 @@ import BackupCore
         else{openTarget()}
     }
     private func openTarget(){if useDAV{davSheet=true}else{chooseFolder=true}}
-    private func beginDownload(entire:Bool){targets=chosen.filter{!$0.isLocalBook};guard !targets.isEmpty else{return};downloadEntire=entire;downloadConfirm=true}
+    private func beginDownload(entire:Bool){
+        targets=chosen.filter{!$0.isLocalBook}
+        guard !targets.isEmpty else { status="所选本地书籍已可离线阅读"; return }
+        downloadEntire=entire
+        downloadConfirm=true
+    }
     private func reload()async{
         do{
             books=try await repository.libraryBooks().filter{$0.isTextBook}
@@ -229,6 +239,9 @@ import BackupCore
                         batch.start(books:books,pending:pending,sources:records,repository:repository,transport:transport,cache:cache)
                     }.disabled(exportTask != nil)
                     Button("取消批量任务",role:.destructive){cancelSelection = pending;confirmBatchCancel=true}.disabled(exportTask != nil)
+                        .confirmationDialog("取消所列的全部批量任务？",isPresented:$confirmBatchCancel,titleVisibility:.visible){
+                            Button("取消任务并保留下载",role:.destructive) { batch.cancel(cancelSelection,repository:repository) }
+                        } message: { Text("涉及所有分组的 \(cancelSelection.count) 本书。单本任务及已下载正文均会保留。") }
                 }
             } header: { Text("批量下载") } footer: {
                 if batch.running || !pending.isEmpty {

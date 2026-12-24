@@ -140,15 +140,17 @@ public actor OfflineDownloader{
                 let batch=Array(pending[start..<min(start+size,pending.count)])
                 let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true,authorization:authorization)
                 do{
-                    _=try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant){chapter,value in
+                    let committed = try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant){chapter,value in
                         guard grant.allows(SourceRequest(url:base)),grant.authorization?.isActive(capability:.script) ?? true else{throw SearchFailure.permission}
                         let offline=OfflineChapter(title:value.title,text:value.text)
                         if let lease=grant.authorization{
                             try store.saveAuthorizedOffline(offline,chapter:chapter,job:job,source:source,lease:lease,capability:.script,snapshot:snapshot)
                         }else{try store.saveOffline(offline,chapter:chapter,job:job,snapshot:snapshot)}
                     }
-                    stored=try await repository.offlineURLs(bookID:job.bookID)
-                    done=job.urls.filter{stored.contains($0)}.count
+                    // Each callback is added to the result only after the durable
+                    // save. Avoid rescanning a full directory after every batch.
+                    try store.verifyOfflineSnapshot(snapshot)
+                    for key in committed.keys where stored.insert(key).inserted { done += 1 }
                     await onProgress(OfflineProgress(completed:done,total:job.urls.count,failed:failed))
                 }catch is CancellationError{throw CancellationError()}
                 catch is ReadingStateError{throw ReadingStateError.conflict}
@@ -172,6 +174,7 @@ public actor OfflineDownloader{
                 }
             }
         }
+        if done == job.urls.count { return }
         // Explicit batch grants also allow single-chapter rule evaluation,
         // including independent mainJs fallback. POST uses the single path.
         let singlePermission=allowBatchScript && !allowPOST

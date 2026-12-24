@@ -49,6 +49,68 @@ final class ReaderNavigationTests: XCTestCase {
         capture("back")
     }
 
+    @MainActor func testCreatePauseResumeAndCancelBatchKeepsDownloadedChapter() {
+        continueAfterFailure = false
+        let app = application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_BATCH"] = "create"
+        XCUIDevice.shared.orientation = .portrait
+        defer { app.terminate() }
+        func control(_ label:String) -> XCUIElement {
+            app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@",label)).firstMatch
+        }
+        func require(_ label:String) -> XCUIElement {
+            let element = control(label)
+            XCTAssertTrue(element.waitForExistence(timeout:20),app.debugDescription)
+            return element
+        }
+        func openQueue() {
+            app.launch()
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+            let book = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海上的灯塔")).firstMatch
+            XCTAssertTrue(book.waitForExistence(timeout:20),app.debugDescription)
+            require("更多").tap()
+            require("缓存/导出").tap()
+        }
+        let resume = "继续全部未完成的批量下载（2 本）"
+        let paused = "批量下载已暂停，已保存章节会自动跳过"
+        let saved = "已保存 1 / 2 章"
+        openQueue()
+        let selectAll = app.descendants(matching:.any).matching(identifier:"batch.selectAll").firstMatch
+        XCTAssertTrue(selectAll.waitForExistence(timeout:20),app.debugDescription)
+        XCTAssertFalse(control(resume).exists)
+        selectAll.tap()
+        let download = app.descendants(matching:.any).matching(identifier:"batch.downloadMenu").firstMatch
+        XCTAssertTrue(download.waitForExistence(timeout:10) && download.isEnabled,app.debugDescription)
+        download.tap()
+        require("下载整本").tap()
+        require("开始下载").tap()
+        _ = require("本次已保存 1 / 2 章")
+        capture("batch-created")
+        require("暂停批量下载").tap()
+        _ = require(paused)
+        _ = require(saved)
+        capture("batch-paused")
+        require(resume).tap()
+        _ = require("本次已保存 1 / 2 章")
+        require("暂停批量下载").tap()
+        _ = require(paused)
+        require("取消批量任务").tap()
+        require("取消任务并保留下载").tap()
+        _ = require("已取消所列批量任务，保留已下载章节")
+        let cleared = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:control(resume))
+        XCTAssertEqual(XCTWaiter.wait(for:[cleared],timeout:10),.completed)
+        _ = require(saved)
+        capture("batch-cancelled")
+        app.terminate()
+        openQueue()
+        _ = require(saved)
+        XCTAssertFalse(control(resume).exists)
+        XCTAssertFalse(control("取消批量任务").exists)
+        XCTAssertFalse(control("批量任务详情").exists)
+        capture("batch-cancelled-reopened")
+    }
+
     @MainActor func testBatchSurvivesNavigationAndProcessRestart() {
         continueAfterFailure = false
         let app = application()
@@ -93,6 +155,57 @@ final class ReaderNavigationTests: XCTestCase {
         _ = require("本次完成 2 本")
         XCTAssertFalse(matching(resume).exists)
         capture("batch-finished")
+    }
+
+    @MainActor func testScrollingRestoresPartialLineAndToolbarDoesNotMoveText() throws {
+        continueAfterFailure = false
+        let app = application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"] = UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_SCROLL"] = "1"
+        XCUIDevice.shared.orientation = .portrait
+        defer { app.terminate() }
+        // Read the laid-out UITextView's actual offset, independently of SQLite.
+        func viewport() -> XCUIElement {
+            app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@", "reader.scroll.")).firstMatch
+        }
+        func measuredY() throws -> Double {
+            let element = viewport()
+            XCTAssertTrue(element.waitForExistence(timeout:10),app.debugDescription)
+            return try XCTUnwrap(Double(element.identifier.dropFirst("reader.scroll.".count))) / 100
+        }
+        func openBook() {
+            app.launch()
+            XCTAssertTrue(app.wait(for:.runningForeground,timeout:20))
+            let book = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海边的信")).firstMatch
+            XCTAssertTrue(book.waitForExistence(timeout:20),app.debugDescription)
+            book.tap()
+            XCTAssertTrue(viewport().waitForExistence(timeout:20),app.debugDescription)
+        }
+        openBook()
+        XCTAssertEqual(try measuredY(),0,accuracy:0.5)
+        let start = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.75))
+        let end = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.29))
+        start.press(forDuration:0.08,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.3)
+        let y = try measuredY()
+        XCTAssertGreaterThan(y,100)
+        let frame = viewport().frame
+        capture("scroll-moved")
+        let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        center.tap()
+        let back = app.buttons.matching(identifier:"返回").firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertEqual(try measuredY(),y,accuracy:0.5)
+        XCTAssertEqual(viewport().frame,frame)
+        capture("scroll-toolbar")
+        center.tap()
+        let hidden = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:back)
+        XCTAssertEqual(XCTWaiter.wait(for:[hidden],timeout:10),.completed)
+        XCTAssertEqual(try measuredY(),y,accuracy:0.5)
+        app.terminate()
+        openBook()
+        XCTAssertEqual(try measuredY(),y,accuracy:0.5)
+        XCTAssertEqual(viewport().frame,frame)
+        capture("scroll-reopened")
     }
 
     @MainActor func testOfflinePagingAndRestoration() {

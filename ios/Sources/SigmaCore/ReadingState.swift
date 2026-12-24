@@ -1,6 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
+/// Displacement of the viewport from the text line containing the UTF-16
+/// anchor, in ten-thousandths of the line height. Signed for paragraph gaps.
+public enum ScrollLineOffset {
+    public static let bounds = -160_000...160_000
+
+    public static func capture(y: Double, lineY: Double, height: Double) -> Int? {
+        guard y.isFinite, lineY.isFinite, height.isFinite, height > 0 else { return nil }
+        let scaled = ((y-lineY)/height*10_000).rounded()
+        guard scaled.isFinite, let value = Int(exactly:scaled), bounds.contains(value) else { return nil }
+        return value
+    }
+
+    public static func restored(_ offset:Int?, lineY:Double, height:Double, maximum:Double) -> Double {
+        guard lineY.isFinite, maximum.isFinite, maximum > 0 else { return 0 }
+        var y = lineY
+        if let offset, bounds.contains(offset), height.isFinite, height > 0 {
+            y += Double(offset)/10_000 * height
+        }
+        return min(maximum,max(0,y))
+    }
+}
+
 public struct ReadingPosition: Codable, Equatable, Sendable {
     public let chapterURL:String
     public let chapterIndex:Int
@@ -9,13 +31,15 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
     public let contentDigest:String?
     // Optional for records and bookmarks saved by earlier versions.
     public let paragraphAnchor:String?
-    public init(chapterURL:String,chapterIndex:Int,chapterTitle:String,offset:Int,contentDigest:String?=nil,paragraphAnchor:String?=nil) {
+    public let scrollLineOffset:Int?
+    public init(chapterURL:String,chapterIndex:Int,chapterTitle:String,offset:Int,contentDigest:String?=nil,paragraphAnchor:String?=nil,scrollLineOffset:Int?=nil) {
         self.chapterURL=chapterURL;self.chapterIndex=chapterIndex;self.chapterTitle=chapterTitle
-        self.offset=offset;self.contentDigest=contentDigest;self.paragraphAnchor=paragraphAnchor
+        self.offset=offset;self.contentDigest=contentDigest;self.paragraphAnchor=paragraphAnchor;self.scrollLineOffset=scrollLineOffset
     }
     public var valid:Bool {
         !chapterURL.isEmpty && chapterURL.utf8.count<=8192 && !chapterURL.contains("\0") &&
         chapterIndex>=0 && (0...524288).contains(offset) && chapterTitle.utf8.count<=8192 &&
+        (scrollLineOffset.map{ScrollLineOffset.bounds.contains($0)} ?? true) &&
         (paragraphAnchor.map{$0.utf8.count<=80} ?? true) &&
         (contentDigest.map{$0.utf8.count==64 && $0.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}} ?? true)
     }
@@ -58,7 +82,7 @@ extension LibraryRecord {
     }
     public var readingPosition:ReadingPosition? {
         guard let url=fields["readerChapterURL"]?.string,!url.isEmpty else{return nil}
-        let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string,paragraphAnchor:fields["readerParagraphAnchor"]?.string)
+        let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string,paragraphAnchor:fields["readerParagraphAnchor"]?.string,scrollLineOffset:fields["readerScrollLineOffset"]?.int.flatMap{ScrollLineOffset.bounds.contains($0) ? $0:nil})
         return value.valid ? value:nil
     }
     public var readingBookmarks:[ReadingBookmark] {
@@ -98,6 +122,7 @@ extension LibraryRecord {
             next["durChapterPos"] = .integer(Int64(position.offset))
             next["readerContentDigest"] = position.contentDigest.map{.string($0)}
             next["readerParagraphAnchor"] = position.paragraphAnchor.map{.string($0)}
+            next["readerScrollLineOffset"] = position.scrollLineOffset.map{.integer(Int64($0))}
             next["durChapterTime"] = .integer(Int64(Date().timeIntervalSince1970*1000))
         }
         if let bookmark{
