@@ -6,6 +6,7 @@ import NetworkCore
 import BookSearchCore
 import ContentCore
 import StorageCore
+import OfflineCore
 
 /// Deterministic replay only. This transport never opens a socket.
 private actor ChainFixture:BookPageTransport {
@@ -116,6 +117,18 @@ final class SourceChainTests:XCTestCase {
             XCTAssertEqual(cached,content)
             let after=await fixture.requests()
             XCTAssertEqual(after.count,visits.count)
+            let anchor = ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,chapterTitle:chapter.title,offset:1)
+            _ = try reopened.updateReading(expected:book,position:anchor,bookmark:nil)
+            let durable = SQLiteSourceStore(file:dbURL)
+            let resumed = try XCTUnwrap(durable.book(id:book.id))
+            XCTAssertEqual(resumed.readingPosition,anchor)
+            let job = OfflineJob(bookID:book.id,origin:source.url,urls:[chapter.url])
+            try durable.setOfflineJob(job)
+            try await cache.clear()
+            let runner = OfflineDownloader(repository:SourceRepository(store:durable),transport:fixture,cache:cache)
+            try await runner.run(job:job,book:resumed,chapters:chapters,source:source,allowScript:script,allowPOST:post,authorization:lease) { _ in }
+            try await cache.clear()
+            XCTAssertEqual(try SQLiteSourceStore(file:dbURL).offlineChapter(bookID:book.id,url:chapter.url)?.text,content.text)
         }
         try store.revoke(sourceKey:source.id)
         do{_=try await loader.load(contentPlan,refresh:true);XCTFail("revoked network refresh")}

@@ -30,6 +30,36 @@ public struct OfflineProgress:Sendable{
         return "\(action) · \(counts) · \(failed) 章失败\n\(issue)"
     }
 }
+/// Device-only hints. SQLite is the sole source of task ranges and progress.
+/// Only the fixed, sanitized diagnostics produced by OfflineProgress can be
+/// recorded here. Do not persist source addresses, titles or response text.
+@MainActor public struct OfflineIssueHistory {
+    private let defaults: UserDefaults
+    private let key = "reader.download.lastIssues.v1"
+
+    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private var entries: [[String:String]] {
+        defaults.array(forKey:key) as? [[String:String]] ?? []
+    }
+    public func issue(for id: UUID) -> String? {
+        entries.first { $0["id"] == id.uuidString }?["reason"]
+    }
+    public func update(_ progress: OfflineProgress, for id: UUID) {
+        if progress.completed == progress.total { clear(id); return }
+        guard let issue = progress.issue, !issue.isEmpty, issue.utf8.count <= 512,
+              self.issue(for:id) != issue else { return }
+        var list = entries.filter { $0["id"] != id.uuidString }
+        list.insert(["id":id.uuidString,"reason":issue],at:0)
+        defaults.set(Array(list.prefix(100)),forKey:key)
+    }
+    public func clear(_ id: UUID) {
+        let list = entries
+        let kept = list.filter { $0["id"] != id.uuidString }
+        if kept.count != list.count { defaults.set(kept,forKey:key) }
+    }
+}
+
 public actor OfflineDownloader{
     private let repository:SourceRepository
     private let loader:ChapterLoader
@@ -44,7 +74,8 @@ public actor OfflineDownloader{
               !book.isLocalBook,source.enabled,let base=URL(string:source.url),let origin=HTTPSOrigin(base),
               active.insert(job.bookID).inserted else{throw SearchFailure.permission}
         defer{active.remove(job.bookID)}
-        guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+        let store = repository.scriptStorage
+        let snapshot = try store.offlineSnapshot(for: job)
         let permission=SearchPermission(sourceID:source.id,origin:origin,allowPOST:allowPOST,allowScript:allowScript,allowScriptNetwork:allowScriptNetwork,authorization:authorization)
         guard permission.allows(SourceRequest(url:base)),!(allowBatchScript || allowScriptNetwork) || (authorization?.isActive(capability:.script) ?? true) else{throw SearchFailure.permission}
         let selectedURLs=Set(job.urls)
@@ -57,17 +88,16 @@ public actor OfflineDownloader{
             let pending=selected.filter{!stored.contains($0.url)}
             for start in stride(from:0,to:pending.count,by:size){
                 try Task.checkCancellation()
-                guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+                try store.verifyOfflineSnapshot(snapshot)
                 let batch=Array(pending[start..<min(start+size,pending.count)])
                 let grant=SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true,authorization:authorization)
                 do{
-                    let store=repository.scriptStorage
                     _=try await batchLoader.load(source:source,book:book,chapters:batch,permission:grant){chapter,value in
                         guard grant.allows(SourceRequest(url:base)),grant.authorization?.isActive(capability:.script) ?? true else{throw SearchFailure.permission}
                         let offline=OfflineChapter(title:value.title,text:value.text)
                         if let lease=grant.authorization{
-                            try store.saveAuthorizedOffline(offline,chapter:chapter,job:job,source:source,lease:lease,capability:.script)
-                        }else{try store.saveOffline(offline,chapter:chapter,job:job)}
+                            try store.saveAuthorizedOffline(offline,chapter:chapter,job:job,source:source,lease:lease,capability:.script,snapshot:snapshot)
+                        }else{try store.saveOffline(offline,chapter:chapter,job:job,snapshot:snapshot)}
                     }
                     stored=try await repository.offlineURLs(bookID:job.bookID)
                     done=job.urls.filter{stored.contains($0)}.count
@@ -92,6 +122,7 @@ public actor OfflineDownloader{
             ? SearchPermission(sourceID:source.id,origin:origin,allowScript:true,allowScriptNetwork:true,authorization:authorization):permission
         // Unreturned chapters fall back to the single-chapter path.
         // Never retry an exceptional batch automatically.
+        let directory = try ChapterContentPlan.Directory(source:source,book:book,permission:singlePermission,chapters:chapters)
         // Serial requests, using the same source rate gate and explicit permission.
         var consecutiveFailures = 0
         var lastIssue: String?
@@ -102,17 +133,17 @@ public actor OfflineDownloader{
             await Task.yield()
             for chapter in remaining[window..<min(window + 64, remaining.count)] {
                 try Task.checkCancellation()
-                guard try await repository.offlineJob(bookID:job.bookID)==job else{throw ReadingStateError.conflict}
+                try store.verifyOfflineSnapshot(snapshot)
                 do{
-                    let plan=try ChapterContentPlan(source:source,book:book,chapter:chapter,permission:singlePermission,knownChapters:chapters)
+                    let plan=try ChapterContentPlan(directory:directory,chapter:chapter)
                     guard singlePermission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
                     let value=try await loader.load(plan)
                     try Task.checkCancellation()
                     guard singlePermission.allows(SourceRequest(url:base)) else{throw SearchFailure.permission}
                     let offline=OfflineChapter(title:value.title,text:value.text)
                     if let lease=singlePermission.authorization{
-                        try repository.scriptStorage.saveAuthorizedOffline(offline,chapter:chapter,job:job,source:source,lease:lease)
-                    }else{try await repository.saveOffline(offline,chapter:chapter,job:job)}
+                        try store.saveAuthorizedOffline(offline,chapter:chapter,job:job,source:source,lease:lease,snapshot:snapshot)
+                    }else{try store.saveOffline(offline,chapter:chapter,job:job,snapshot:snapshot)}
                     done+=1
                     consecutiveFailures = 0
                 }catch is CancellationError{throw CancellationError()}

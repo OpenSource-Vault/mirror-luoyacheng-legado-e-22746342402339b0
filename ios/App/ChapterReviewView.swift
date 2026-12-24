@@ -10,7 +10,9 @@ import TypographyCore
     let source:SourceDocument
     let chapter:ChapterRecord
     let transport:AnonymousSearchTransport
+    let availability:ReviewAvailability
     var initialParagraph:Int?=nil
+    @Environment(\.dismiss) private var dismiss
     @State private var comments:[String]=[]
     @State private var summaries:[ReviewParagraphSummary]=[]
     @State private var summaryMode=false
@@ -29,27 +31,52 @@ import TypographyCore
         NavigationStack{
             List{
                 Section{
-                    Picker("评论",selection:$tab){Text("章评").tag(0);Text("段评").tag(1)}.pickerStyle(.segmented)
+                    if availability.chapterComments && availability.summaries {
+                        Picker("评论",selection:$tab){Text("章评").tag(0);Text("段评").tag(1)}.pickerStyle(.segmented)
+                    }
+                    if paragraph {
+                        Button("返回段落列表"){work?.cancel();work=nil;loadTab()}
+                    }
                     if work != nil{HStack{ProgressView();Text("正在加载评论");Spacer();Button("取消"){work?.cancel()}}}
-                    else if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary);Button("刷新"){loadTab()}}
+                    else if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary);Button("刷新"){load()}}
                 }
-                if !summaries.isEmpty{
-                    Section("段落评论数量"){ForEach(summaries,id:\.index){item in
-                        Button{paragraph=true;index=item.index;detailMode=true;summaryMode=false;load()}label:{HStack{Text("段落 \(item.index)");Spacer();ReaderCommentBadge(count:"\(item.count)")}}.disabled(work != nil)
-                    }}
+                if !summaries.isEmpty, !paragraph {
+                    Section("来源提供的段评统计"){
+                        Text(availability.threads ? "编号来自书源。只有能与正文唯一匹配的段落才显示气泡。" : "该书源仅提供段评数量，无法查看评论内容。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        ForEach(summaries,id:\.index){item in
+                            if availability.threads, item.count > 0 {
+                                Button{paragraph=true;index=item.index;detailMode=true;summaryMode=false;load()}label:{summaryRow(item)}.disabled(work != nil)
+                            } else { summaryRow(item) }
+                        }
+                    }
                 }
                 if !details.isEmpty{Section("评论详情与回复"){ForEach(details){item in DisclosureGroup(item.name.isEmpty ? item.content:item.name){Text(item.content);if !item.badge.isEmpty{Text(item.badge).font(.caption)};ForEach(item.replies){reply in VStack(alignment:.leading){Text(reply.name).font(.caption);Text(reply.content);if !reply.badge.isEmpty{Text(reply.badge).font(.caption2)}}}}}}}
-                Section("来源返回的评论（\(comments.count)）"){
-                    ForEach(Array(comments.enumerated()),id:\.offset){_,text in ReaderCommentCard(text:text)}
+                if !comments.isEmpty {
+                    Section("来源返回的评论（\(comments.count)）"){
+                        ForEach(Array(comments.enumerated()),id:\.offset){_,text in ReaderCommentCard(text:text)}
+                    }
                 }
             }.scrollContentBackground(themeBackground ? .hidden:.automatic)
             .background(themeBackground ? Color(cgColor:ReadingPreferences.decode(preferenceData).palette(dark:scheme == .dark).background):Color.clear)
-            .navigationTitle("章节与段落评论").readerThemedNavigation()
-            .task{if let initialParagraph{tab=1;paragraph=true;index=initialParagraph;detailMode=true;summaryMode=false;load()}else{loadTab()}}
-            .onChange(of:tab){_,value in if value==1,paragraph,initialParagraph==index,work != nil{return};work?.cancel();work=nil;loadTab()}
+            .navigationTitle(paragraph ? "段评 · 编号 \(index)" : "评论").readerThemedNavigation()
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){dismiss()}}}
+            .task{
+                if let initialParagraph, availability.threads {
+                    paragraph=true;index=initialParagraph;detailMode=true;summaryMode=false
+                    if availability.chapterComments { tab=1 } else { load() }
+                } else { loadTab() }
+            }
+            .onChange(of:tab){_,value in
+                work?.cancel();work=nil
+                if value==1,paragraph,initialParagraph==index { load() } else { loadTab() }
+            }
         }.onDisappear{work?.cancel()}
     }
-    private func loadTab(){paragraph=false;detailMode=false;summaryMode=tab==1;comments=[];details=[];summaries=[];load()}
+    private func summaryRow(_ item:ReviewParagraphSummary) -> some View {
+        HStack{Text("来源编号 \(item.index)");Spacer();ReaderCommentBadge(count:"\(item.count)")}
+    }
+    private func loadTab(){paragraph=false;detailMode=false;summaryMode=tab==1 || !availability.chapterComments;comments=[];details=[];summaries=[];load()}
     private func load(){
         let paragraphIndex=paragraph ? index:nil
         let requestedDetail=detailMode,requestedSummary=summaryMode,request=UUID();generation=request
@@ -76,7 +103,7 @@ import TypographyCore
                 let values=try await plan.load(using:transport)
                 try Task.checkCancellation();guard generation==request else{return}
                 comments=values;message=values.isEmpty ? "未返回评论":"已读取"
-            }catch is CancellationError{if generation==request{message="已取消"}}catch{if generation==request{message="此书源暂无可用评论"}}
+            }catch is CancellationError{if generation==request{message="已取消"}}catch{if generation==request{message="评论加载失败，" + SearchDiagnostic.message(error)}}
         }
     }
 }

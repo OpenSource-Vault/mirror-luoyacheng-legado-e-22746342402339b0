@@ -106,6 +106,9 @@ import BackupCore
             }
             ProgressView(value:Double(min(counts[book.id] ?? 0,totals[book.id] ?? 0)),total:Double(max(1,totals[book.id] ?? 0)))
             if !book.isLocalBook{
+                if let job = jobs.first(where: { $0.bookID == book.id }), let reason = OfflineIssueHistory().issue(for:job.id) {
+                    Text("最近一次下载问题 · " + reason).font(.caption).foregroundStyle(.secondary)
+                }
                 NavigationLink{
                     ReaderCacheBookDownload(book:book,source:records.first{$0.kind == .book && $0.enabled && $0.url==book.origin},repository:repository,transport:transport,cache:cache,resume:jobs.contains{$0.bookID==book.id})
                 }label:{Label(jobs.contains{$0.bookID==book.id} ? "继续下载":"下载",systemImage:"arrow.down.circle")}
@@ -213,7 +216,12 @@ import BackupCore
                         try await repository.replaceOfflineJob(job, expected: nil)
                         let lease=try transport.authorize(sourceID:source.id,origin:origin,purpose:.detail)
                         try await OfflineDownloader(repository:repository,transport:transport,cache:cache).run(job:job,book:book,chapters:chapters,source:source,allowBatchScript:false,allowScript:false,allowPOST:false,authorization:lease){progress in
-                            await MainActor.run{status="\(book.title) · \(progress.completed)/\(progress.total)"}
+                            await MainActor.run {
+                                status = book.title + " · " + progress.summary
+                                if progress.issue != nil || progress.completed == progress.total {
+                                    OfflineIssueHistory().update(progress,for:job.id)
+                                }
+                            }
                         }
                         let saved=try await repository.offlineURLs(bookID:book.id)
                         if saved.isSuperset(of: urls) { try await repository.cancelOfflineJob(job) }

@@ -79,6 +79,22 @@ final class StageBTests:XCTestCase{
         do{try await LoginResponseCheck.verify(failed,source:source,permission:grant);XCTFail("expired session")}catch{}
         try await LoginResponseCheck.verify(failed,source:source,permission:SearchPermission(sourceID:source.id,origin:origin))
     }
+    func testLoginDiagnosticDoesNotIncludePageOrException() async throws {
+        var fields = try source().fields
+        fields["loginCheckJs"] = .string("throw Error(result.body())")
+        let src = SourceDocument(kind:.book,fields:fields)
+        let base = try XCTUnwrap(URL(string:src.url))
+        let grant = SearchPermission(sourceID:src.id,origin:try XCTUnwrap(HTTPSOrigin(base)),allowScript:true,allowLogin:true)
+        let response = SourceResponse(data:Data("sensitive-page".utf8),url:base,status:200,contentType:"text/plain",charset:nil)
+        do {
+            try await LoginResponseCheck.verify(response,source:src,permission:grant)
+            XCTFail("invalid login must fail")
+        } catch {
+            let reason = SearchDiagnostic.message(error)
+            XCTAssertTrue(reason.contains("重新登录"))
+            XCTAssertFalse(reason.contains("sensitive-page"))
+        }
+    }
     func testLoginCheckPureJavaUtilitiesWithoutNetwork()async throws{
         let original=try source()
         var fields=original.fields

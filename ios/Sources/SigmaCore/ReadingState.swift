@@ -7,13 +7,16 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
     public let chapterTitle:String
     public let offset:Int
     public let contentDigest:String?
-    public init(chapterURL:String,chapterIndex:Int,chapterTitle:String,offset:Int,contentDigest:String?=nil) {
+    // Optional for records and bookmarks saved by earlier versions.
+    public let paragraphAnchor:String?
+    public init(chapterURL:String,chapterIndex:Int,chapterTitle:String,offset:Int,contentDigest:String?=nil,paragraphAnchor:String?=nil) {
         self.chapterURL=chapterURL;self.chapterIndex=chapterIndex;self.chapterTitle=chapterTitle
-        self.offset=offset;self.contentDigest=contentDigest
+        self.offset=offset;self.contentDigest=contentDigest;self.paragraphAnchor=paragraphAnchor
     }
     public var valid:Bool {
         !chapterURL.isEmpty && chapterURL.utf8.count<=8192 && !chapterURL.contains("\0") &&
         chapterIndex>=0 && (0...524288).contains(offset) && chapterTitle.utf8.count<=8192 &&
+        (paragraphAnchor.map{$0.utf8.count<=80} ?? true) &&
         (contentDigest.map{$0.utf8.count==64 && $0.utf8.allSatisfy{(48...57).contains($0)||(97...102).contains($0)}} ?? true)
     }
 }
@@ -55,7 +58,7 @@ extension LibraryRecord {
     }
     public var readingPosition:ReadingPosition? {
         guard let url=fields["readerChapterURL"]?.string,!url.isEmpty else{return nil}
-        let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string)
+        let value=ReadingPosition(chapterURL:url,chapterIndex:chapterIndex,chapterTitle:fields["durChapterTitle"]?.string ?? "",offset:characterOffset,contentDigest:fields["readerContentDigest"]?.string,paragraphAnchor:fields["readerParagraphAnchor"]?.string)
         return value.valid ? value:nil
     }
     public var readingBookmarks:[ReadingBookmark] {
@@ -94,6 +97,7 @@ extension LibraryRecord {
             next["durChapterTitle"] = .string(position.chapterTitle)
             next["durChapterPos"] = .integer(Int64(position.offset))
             next["readerContentDigest"] = position.contentDigest.map{.string($0)}
+            next["readerParagraphAnchor"] = position.paragraphAnchor.map{.string($0)}
             next["durChapterTime"] = .integer(Int64(Date().timeIntervalSince1970*1000))
         }
         if let bookmark{

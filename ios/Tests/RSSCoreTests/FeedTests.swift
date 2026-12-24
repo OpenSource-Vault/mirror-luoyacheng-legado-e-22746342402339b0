@@ -82,6 +82,19 @@ final class FeedTests:XCTestCase{
         XCTAssertEqual(values.first?.body,"正文");XCTAssertEqual(values.first?.link,"https://another.test/story")
         XCTAssertNil(FeedArticle.externalURL("javascript:alert(1)"))
     }
+    func testAtomInheritedBaseAndUnsafeEntryIsolation() throws {
+        let plan = try FeedPlan(source:source())
+        let xml = """
+        <feed xmlns="http://www.w3.org/2005/Atom" xml:base="/stories/">
+          <entry xml:base="today/"><title>甲</title><link href="a"/><enclosure type="image/png" url="../a.png"/></entry>
+          <entry xml:base="https://user:pass@example.test/"><title>乙</title><link href="b"/></entry>
+          <entry><title>丙</title><link href="c"/></entry>
+        </feed>
+        """
+        let values = try parse(plan,xml)
+        XCTAssertEqual(values.map(\.link),["https://example.test/stories/today/a",nil,"https://example.test/stories/c"])
+        XCTAssertEqual(values.first?.imageURL,"https://example.test/stories/a.png")
+    }
     func testStaticAndRejection()throws{
         let plan=try FeedPlan(source:source(#"{"sourceUrl":"https://example.test/feed","ruleArticles":"$.items[*]","ruleTitle":"$.title","ruleLink":"$.link","ruleDescription":"$.body"}"#))
         XCTAssertEqual(try parse(plan,#"{"items":[{"title":"标题","link":"/one","body":"内容"}]}"#).first?.body,"内容")

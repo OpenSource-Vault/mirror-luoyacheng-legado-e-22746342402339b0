@@ -30,6 +30,10 @@ import OfflineCore
             let urls = try await repository.offlineURLs(bookID: bookID)
             job = current
             stored = urls
+            if message.isEmpty, let current, !urls.isSuperset(of: current.urls),
+               let issue = OfflineIssueHistory().issue(for:current.id) {
+                message = "上次下载遇到问题，" + issue
+            }
             ready = true
         } catch {
             ready = false
@@ -43,6 +47,7 @@ import OfflineCore
             defer { work = nil }
             do {
                 try await repository.cancelOfflineJob(job)
+                OfflineIssueHistory().clear(job.id)
                 message = "任务已取消，已下载章节仍可阅读"
             } catch { message = "下载记录已变化，请核对后重试" }
             await reload(repository, bookID: bookID)
@@ -77,12 +82,16 @@ import OfflineCore
                                                     allowScriptNetwork: network, purpose: .detail)
                 try Task.checkCancellation()
                 try await repository.replaceOfflineJob(current, expected: prior)
+                if let prior { OfflineIssueHistory().clear(prior.id) }
                 job = current
                 let runner = OfflineDownloader(repository: repository, transport: transport, cache: cache)
                 try await runner.run(job: current, book: book, chapters: chapters, source: source,
                                      allowBatchScript: batch, allowScript: true, allowPOST: !batch,
                                      allowScriptNetwork: network, authorization: lease) { [self] value in
                     await MainActor.run {
+                        if value.issue != self.progress?.issue || value.completed == value.total {
+                            OfflineIssueHistory().update(value,for:current.id)
+                        }
                         self.progress = value
                         self.message = value.summary
                     }

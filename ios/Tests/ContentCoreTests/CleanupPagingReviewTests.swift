@@ -147,6 +147,26 @@ final class CleanupPagingReviewTests:XCTestCase {
         XCTAssertEqual(matches.first?.range,NSRange(location:5,length:4))
         XCTAssertTrue(ReviewParagraphMatcher.matches([items[0],ReviewParagraphSummary(index:99,count:3,text:"独立段落")],in:"独立段落").isEmpty)
     }
+    func testReviewAvailabilityRequiresRealEndpoints() throws {
+        let (original,_,chapters,permission) = try setup()
+        func available(_ rules:[String:JSONValue]) -> ReviewAvailability {
+            var fields = original.fields
+            fields["ruleReview"] = .object(rules)
+            return ReviewAvailability(source:SourceDocument(kind:.book,fields:fields),chapter:chapters[0],permission:permission)
+        }
+        XCTAssertFalse(available([:]).available)
+        XCTAssertTrue(ReviewAvailability(source:original,chapter:chapters[0],permission:permission).chapterComments)
+        var rules:[String:JSONValue] = ["reviewSummaryUrl":.string("/summary?chapter={{chapterUrl}}"),
+            "summaryListRule":.string("$.items[*]"),"summaryParagraphIndexRule":.string("$.index"),"summaryCountRule":.string("$.count")]
+        XCTAssertTrue(available(rules).summaries)
+        XCTAssertFalse(available(rules).chapterComments)
+        XCTAssertFalse(available(rules).threads)
+        rules["reviewUrl"] = .string("/reviews?chapter={{chapterUrl}}&p={{paragraphIndex}}")
+        rules["contentRule"] = .string("$.items[*].text")
+        XCTAssertTrue(available(rules).threads)
+        rules["enabled"] = .bool(false)
+        XCTAssertFalse(available(rules).available)
+    }
     func testReviewSummaryStaticSubset()throws{
         let (original,_,chapters,permission)=try setup()
         var fields=original.fields

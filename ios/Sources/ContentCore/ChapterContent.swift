@@ -28,11 +28,68 @@ public struct ChapterContentPlan:Sendable {
     private let nextRule:String?
     private let replacementRule:String?
     private let webScript:String?
-    private let boundaries:Set<URL>
-    private let sameAddressBoundaries:Set<String>
+    private let boundaries: Set<URL>
+    private let currentAddress: URL
+    private let sameAddressBoundaries: Set<String>
+    private let currentFingerprint: String?
+
+    /// One immutable index per download, tied to the source, book and grant.
+    /// Only identities are shared. Each chapter still validates its own request.
+    public struct Directory: Sendable {
+        fileprivate let source: SourceDocument
+        fileprivate let book: LibraryRecord
+        fileprivate let permission: SearchPermission
+        fileprivate var byIndex: [Int:ChapterRecord] = [:]
+        fileprivate var addresses = Set<URL>()
+        fileprivate var shared: [URL:Set<String>] = [:]
+        fileprivate var identity = ""
+
+        public init(source: SourceDocument, book: LibraryRecord, permission: SearchPermission,
+                    chapters: [ChapterRecord]) throws {
+            self.source = source
+            self.book = book
+            self.permission = permission
+            let paged: Bool
+            if case .object(let rules) = source.fields["ruleContent"] {
+                paged = !(rules["nextContentUrl"]?.string ?? "").isEmpty
+            } else { paged = false }
+            var duplicates = Set<URL>()
+            for chapter in chapters {
+                try Task.checkCancellation()
+                guard chapter.bookURL == book.id, byIndex[chapter.index] == nil else { throw SearchFailure.unsupported }
+                byIndex[chapter.index] = chapter
+                guard paged, !chapter.isLocalVolumeHeading, let url = URL(string:chapter.requestURL) else { continue }
+                let address = ChapterContentPlan.canonical(url)
+                if !addresses.insert(address).inserted { duplicates.insert(address) }
+            }
+            guard paged else { return }
+            if !duplicates.isEmpty {
+                for chapter in chapters where !chapter.isLocalVolumeHeading {
+                    try Task.checkCancellation()
+                    guard let url = URL(string:chapter.requestURL) else { continue }
+                    let address = ChapterContentPlan.canonical(url)
+                    guard duplicates.contains(address),
+                          let request = try? RuleRequestAddress.request(url:url,rule:chapter.fields["readerChapterRequestRule"]?.string,
+                                                                        source:source,permission:permission) else { continue }
+                    shared[address,default:[]].insert(RuleRequestAddress.fingerprint(request))
+                }
+            }
+            let keys = [addresses.map(\.absoluteString).sorted(), shared.values.flatMap { $0 }.sorted()]
+            identity = Data(SHA256.hash(data:try JSONEncoder().encode(keys))).base64EncodedString()
+        }
+    }
+
     public init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,knownChapters:[ChapterRecord]?=nil)throws {
+        let directory = try knownChapters.map { try Directory(source:source,book:book,permission:permission,chapters:$0) }
+        try self.init(source:source,book:book,chapter:chapter,permission:permission,directory:directory)
+    }
+    public init(directory: Directory, chapter: ChapterRecord) throws {
+        guard directory.byIndex[chapter.index] == chapter else { throw SearchFailure.unsupported }
+        try self.init(source:directory.source,book:directory.book,chapter:chapter,permission:directory.permission,directory:directory)
+    }
+    private init(source:SourceDocument,book:LibraryRecord,chapter:ChapterRecord,permission:SearchPermission,directory:Directory?)throws {
         guard source.kind == .book,source.enabled,source.bookType == .text,
-              book.isTextBook,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,
+              book.isTextBook,book.origin==source.url,chapter.bookURL==book.id,chapter.index>=0,chapter.index<Int.max,
               chapter.fields["isVip"] != .bool(true),chapter.fields["isPay"] != .bool(true),chapter.fields["isVolume"] != .bool(true),
               let url=URL(string:chapter.requestURL) else{throw SearchFailure.unsupported}
         let isMain=MainSourceEngine.isMain(source)
@@ -55,38 +112,32 @@ public struct ChapterContentPlan:Sendable {
             try OnlineRuleSession.validate(raw,list:false,permission:permission);return raw
         }
         self.source=source;self.chapter=chapter;self.permission=permission;self.content=content;self.bookFields=book.fields
-        nextChapterURL=knownChapters?.first(where:{$0.bookURL==book.id && $0.index==chapter.index+1})?.requestURL
+        nextChapterURL=directory?.byIndex[chapter.index+1]?.requestURL
         title=try optional("title");subContent=try optional("subContent")
         nextRule=try optional("nextContentUrl")
         if let raw=rules["replaceRegex"]?.string,!raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
             _=try BoundedRegex.wholeContentRule(raw)
             replacementRule=raw
         }else{replacementRule=nil}
-        if nextRule != nil {
-            guard let knownChapters,knownChapters.contains(where:{$0==chapter}),
-                  knownChapters.allSatisfy({$0.bookURL==book.id}) else {throw SearchFailure.unsupported}
-            let currentURL=Self.canonical(url)
-            let others=knownChapters.filter{$0.url != chapter.url && !$0.isLocalVolumeHeading}
-            boundaries=Set(others.compactMap{URL(string:$0.requestURL)}.map(Self.canonical).filter{$0 != currentURL})
-            var shared=Set<String>()
-            for other in others{
-                guard let address=URL(string:other.requestURL),Self.canonical(address)==currentURL else{continue}
-                // Compare normalized request options, not just a URL shared by
-                // many POST chapters. No new grant is minted here.
-                if let candidate=try? RuleRequestAddress.request(url:address,rule:other.fields["readerChapterRequestRule"]?.string,source:source,permission:permission){
-                    shared.insert(RuleRequestAddress.fingerprint(candidate))
-                }
-            }
-            let current=try RuleRequestAddress.request(url:url,rule:chapter.fields["readerChapterRequestRule"]?.string,source:source,permission:permission)
-            shared.remove(RuleRequestAddress.fingerprint(current))
-            sameAddressBoundaries=shared
-        }else{boundaries=[];sameAddressBoundaries=[]}
         request=try RuleRequestAddress.request(url:url,rule:chapter.fields["readerChapterRequestRule"]?.string,source:source,permission:permission)
+        currentAddress = Self.canonical(url)
+        if nextRule != nil {
+            guard let directory, directory.byIndex[chapter.index] == chapter else { throw SearchFailure.unsupported }
+            boundaries = directory.addresses
+            sameAddressBoundaries = directory.shared[currentAddress] ?? []
+            currentFingerprint = sameAddressBoundaries.isEmpty ? nil : RuleRequestAddress.fingerprint(request)
+        } else {
+            boundaries = []
+            sameAddressBoundaries = []
+            currentFingerprint = nil
+        }
         // Include the complete definition and book/chapter identity to avoid stale
         // reuse after source edits or switches. No raw credentials in filenames.
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
-        var identity:[JSONValue]=[.string("content-v3"),.object(source.fields),.string(book.id),.object(chapter.fields),.array(boundaries.map(\.absoluteString).sorted().map{.string($0)})]
-        if !sameAddressBoundaries.isEmpty{identity.append(.array(sameAddressBoundaries.sorted().map{.string($0)}))}
+        // Keep non-paginated cache keys stable. Only paginated temporary
+        // entries refresh once when moving to the shared directory digest.
+        let boundaryKey: JSONValue = nextRule == nil ? .array([]) : .string(directory?.identity ?? "")
+        var identity:[JSONValue]=[.string("content-v3"),.object(source.fields),.string(book.id),.object(chapter.fields),boundaryKey]
         if isMain{identity.append(.string("main-v1"));identity.append(nextChapterURL.map{.string($0)} ?? .null)}
         let data=try encoder.encode(identity)
         cacheKey=SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()
@@ -98,8 +149,11 @@ public struct ChapterContentPlan:Sendable {
         return parts?.url ?? url
     }
     func isOtherChapter(_ request:SourceRequest,canonicalURL:URL?=nil)->Bool {
-        boundaries.contains(Self.canonical(canonicalURL ?? request.url)) ||
-        sameAddressBoundaries.contains(RuleRequestAddress.fingerprint(request,canonicalURL:canonicalURL))
+        let address = Self.canonical(canonicalURL ?? request.url)
+        if address != currentAddress { return boundaries.contains(address) }
+        guard let currentFingerprint else { return false }
+        let candidate = RuleRequestAddress.fingerprint(request,canonicalURL:canonicalURL)
+        return candidate != currentFingerprint && sameAddressBoundaries.contains(candidate)
     }
     public func nextPage(_ response:SourceResponse)throws->URL?{
         guard let nextRule else{return nil}
@@ -111,7 +165,7 @@ public struct ChapterContentPlan:Sendable {
         guard let link=links.first else{return nil}
         guard link.utf8.count<=8192,let url=URL(string:link,relativeTo:response.url)?.absoluteURL,permission.origin.allows(url) else{throw SearchFailure.permission}
         let next=Self.canonical(url)
-        return boundaries.contains(next) ? nil:next
+        return next != currentAddress && boundaries.contains(next) ? nil:next
     }
     public func nextPageOnline(_ response:SourceResponse,transport:(any BookPageTransport)?=nil,session:OnlineRuleSession?=nil,page:Int=1)async throws->URL?{
         try await nextRequestOnline(response,transport:transport,session:session,page:page)?.url

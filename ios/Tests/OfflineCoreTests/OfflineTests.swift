@@ -6,7 +6,7 @@ import StorageCore
 import NetworkCore
 import ContentCore
 import BookSearchCore
-import OfflineCore
+@testable import OfflineCore
 
 private actor Fixture:BookPageTransport{
     var paths:[String]=[]
@@ -32,6 +32,22 @@ private actor RevokingOfflineFixture:BookPageTransport{
     func count()->Int{visits}
 }
 final class OfflineTests:XCTestCase{
+    @MainActor func testLocalIssueHintSurvivesReopenButCannotLeakAcrossJobs() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let job = UUID(), other = UUID()
+        let issue = OfflineProgress(completed:2,total:3,failed:1,issue:"第 3 章 · 网络不可用",stopped:true)
+        OfflineIssueHistory(defaults:defaults).update(issue,for:job)
+        let reopened = OfflineIssueHistory(defaults:try XCTUnwrap(UserDefaults(suiteName:suite)))
+        XCTAssertEqual(reopened.issue(for:job),issue.issue)
+        XCTAssertNil(reopened.issue(for:other))
+        reopened.update(OfflineProgress(completed:3,total:3,failed:0),for:job)
+        XCTAssertNil(reopened.issue(for:job))
+        reopened.update(issue,for:other)
+        reopened.clear(other)
+        XCTAssertNil(reopened.issue(for:other))
+    }
     func testSinglePOSTScriptDownloadAndRevokedDurableCommit()async throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}
@@ -181,7 +197,11 @@ final class OfflineTests:XCTestCase{
         }
         XCTAssertEqual(try store.offlineURLs(bookID: book.id), [chapters[0].url, chapters[2].url])
         let next = OfflineJob(bookID: book.id, origin: source.url, urls: job.urls)
+        let snapshot = try store.offlineSnapshot(for: job)
+        try store.verifyOfflineSnapshot(snapshot)
         try store.replaceOfflineJob(next, expected: job)
+        XCTAssertThrowsError(try store.verifyOfflineSnapshot(snapshot))
+        XCTAssertThrowsError(try store.saveOffline(OfflineChapter(title:"stale",text:"stale"),chapter:chapters[1],job:job,snapshot:snapshot))
         XCTAssertThrowsError(try store.cancelOfflineJob(job))
         XCTAssertThrowsError(try store.replaceOfflineJob(job, expected: nil))
         await transport.allow()
@@ -191,6 +211,42 @@ final class OfflineTests:XCTestCase{
         try store.cancelOfflineJob(next)
         XCTAssertEqual(try store.offlineURLs(bookID: book.id), Set(job.urls))
         XCTAssertNil(try store.offlineJob(bookID: book.id))
+    }
+
+    func testPauseAtFirstCommitResumeAfterReopeningAndRejectDestructiveRefresh() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let file = folder.appendingPathComponent("db")
+        let store = SQLiteSourceStore(file:file)
+        let source = try SourceCodec.decode(Data(#"{"bookSourceUrl":"https://example.test","ruleContent":{"content":"$.body"}}"#.utf8))[0]
+        let book = LibraryRecord(fields:["bookUrl":.string(source.url + "/book"),"origin":.string(source.url)])
+        let chapters = (0..<66).map { i in
+            ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(source.url + "/c\(i)"),"index":.integer(Int64(i)),"title":.string("章\(i)")])
+        }
+        try store.addBookWithChapters(book,chapters:chapters)
+        let job = OfflineJob(bookID:book.id,origin:source.url,urls:chapters.map(\.url))
+        try store.setOfflineJob(job)
+        let transport = Fixture()
+        let cache = ChapterCache(folder:folder.appendingPathComponent("temporary"))
+        let work = Task {
+            let runner = OfflineDownloader(repository:SourceRepository(store:store),transport:transport,cache:cache)
+            try await runner.run(job:job,book:book,chapters:chapters,source:source) { value in
+                if value.completed == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do { try await work.value; XCTFail("expected pause") } catch is CancellationError {}
+        let reopened = SQLiteSourceStore(file:file)
+        XCTAssertEqual(try reopened.offlineURLs(bookID:book.id), [chapters[0].url])
+        let saved = try XCTUnwrap(reopened.offlineJob(bookID:book.id))
+        try await cache.clear()
+        let runner = OfflineDownloader(repository:SourceRepository(store:reopened),transport:transport,cache:cache)
+        try await runner.run(job:saved,book:book,chapters:chapters,source:source) { _ in }
+        let requests = await transport.history()
+        XCTAssertEqual(requests,(0..<66).map { "/c\($0)" })
+        try reopened.cancelOfflineJob(saved)
+        XCTAssertThrowsError(try reopened.replaceChapters(bookID:book.id,chapters:Array(chapters.dropFirst()),expected:book,refreshed:book))
+        XCTAssertEqual(try reopened.offlineURLs(bookID:book.id),Set(job.urls))
+        XCTAssertEqual(try reopened.chapters(bookID:book.id),chapters)
     }
 
     func testLargeSelectionSurvivesReopenAndSourceSwitch() throws {

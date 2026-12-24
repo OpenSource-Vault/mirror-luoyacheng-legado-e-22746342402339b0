@@ -32,6 +32,22 @@ private actor JourneyTransport: BookPageTransport {
 }
 
 final class ReadingJourneyTests: XCTestCase {
+    func testRestoreUniqueParagraphAfterTextChanges() throws {
+        let line = "甲板上的🌊浪花逐渐平静。"
+        let before = "旧标题\n\n" + line + "\n\n结尾"
+        let after = "后来增加的标题和说明\n\n" + line + "\n\n新的尾声"
+        let offset = (before as NSString).range(of:"浪花").location
+        let anchor = try XCTUnwrap(ParagraphAnchor.capture(before,offset:offset))
+        let position = ReadingPosition(chapterURL:"chapter",chapterIndex:0,chapterTitle:"开始",offset:offset,paragraphAnchor:anchor)
+        let saved = try LibraryRecord(fields:["bookUrl":.string("book")]).updatingReading(position:position)
+        let restored = try JSONDecoder().decode(LibraryRecord.self,from:JSONEncoder().encode(saved))
+        XCTAssertEqual(ParagraphAnchor.restore(restored.readingPosition?.paragraphAnchor,in:after),(after as NSString).range(of:"浪花").location)
+        XCTAssertNil(ParagraphAnchor.restore(anchor,in:after+"\n"+line))
+        XCTAssertNil(ParagraphAnchor.restore(anchor,in:"原段落已删除"))
+        XCTAssertNil(ParagraphAnchor.restore("-1:invalid",in:after))
+        XCTAssertNil(ParagraphAnchor.capture(before,offset:Int.max))
+    }
+
     func testImportThroughOfflineReopen() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

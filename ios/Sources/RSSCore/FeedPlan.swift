@@ -76,7 +76,7 @@ public struct FeedPlan:Sendable{
             var xml=text
             if xml.hasPrefix("\u{FEFF}"){xml.removeFirst()}
             if xml.hasPrefix("<?xml"),let end=xml.range(of:"?>"){xml=String(xml[end.upperBound...])}
-            let parser=XMLParser(data:Data(xml.utf8)),delegate=FeedXML()
+            let parser=XMLParser(data:Data(xml.utf8)),delegate=FeedXML(documentURL:response.url)
             parser.shouldResolveExternalEntities=false;parser.shouldProcessNamespaces=true
             parser.delegate=delegate
             guard parser.parse(),!delegate.invalid,delegate.recognized,delegate.validContainer else{throw SearchFailure.invalidResponse}
@@ -187,6 +187,19 @@ private final class FeedXML:NSObject,XMLParserDelegate{
     var nextLink:String?
     var entries:[RawEntry]=[]
     private var stack:[String]=[]
+    private var bases: [URL?]
+    init(documentURL:URL) {
+        bases = [documentURL]
+        super.init()
+    }
+    // xml:base applies to descendants, including relative Atom links and
+    // enclosure URLs. An unsafe base cannot turn into the feed URL by fallback.
+    private func resolve(_ value:String) -> String? {
+        let raw = value.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !raw.isEmpty, raw.utf8.count <= 8192,
+              let url = URL(string:raw,relativeTo:bases.last ?? nil)?.absoluteURL else { return nil }
+        return FeedArticle.externalURL(url.absoluteString)?.absoluteString
+    }
     private var count=0
     private var entry:RawEntry?
     private var depth=0
@@ -198,6 +211,13 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         count+=1
         guard count<=30000,stack.count<64 else{invalid=true;parser.abortParsing();return}
         let name=elementName.lowercased()
+        if let raw = attrs["xml:base"], !raw.isEmpty {
+            let resolved = resolve(raw).flatMap { URL(string:$0) }
+            bases.append(resolved)
+        } else {
+            let parent = bases.last ?? nil
+            bases.append(parent)
+        }
         stack.append(name)
         if stack.count==1{
             recognized=(name=="rss" || name=="feed");validContainer=name=="feed"
@@ -205,8 +225,10 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         }
         if stack==["rss","channel"]{validContainer=true}
         if (stack==["feed","link"] || stack==["rss","channel","link"]),attrs["rel"]=="next",let href=attrs["href"]{
-            if let nextLink,nextLink != href{invalid=true;parser.abortParsing();return}
-            nextLink=href
+            guard let target = resolve(href), nextLink == nil || nextLink == target else {
+                invalid=true;parser.abortParsing();return
+            }
+            nextLink=target
         }
         if entry==nil,(stack==["rss","channel","item"] || stack==["feed","entry"]){
             entry=RawEntry();depth=stack.count;preferredBody=false;return
@@ -215,9 +237,9 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         if hidden>0{hidden+=1;return}
         if ["script","style","iframe","object"].contains(name){hidden=1;return}
         if stack.count==depth+1{
-            if ["thumbnail","content","enclosure"].contains(name),let url=attrs["url"],entry?.image.isEmpty==true,(name=="thumbnail" || attrs["type"]?.hasPrefix("image/")==true || attrs["medium"]=="image"){entry?.image=url}
+            if ["thumbnail","content","enclosure"].contains(name),let url=attrs["url"],entry?.image.isEmpty==true,(name=="thumbnail" || attrs["type"]?.hasPrefix("image/")==true || attrs["medium"]=="image"){entry?.image=resolve(url) ?? ""}
             if name=="link",let href=attrs["href"]{
-                if (attrs["rel"] ?? "alternate")=="alternate",entry?.link.isEmpty==true{entry?.link=href}
+                if (attrs["rel"] ?? "alternate")=="alternate",entry?.link.isEmpty==true{entry?.link=resolve(href) ?? ""}
                 return
             }
             if ["title","description","summary","content","encoded","link","guid","id","pubdate","published","updated"].contains(name){field=name;value=""}
@@ -234,7 +256,7 @@ private final class FeedXML:NSObject,XMLParserDelegate{
         else{invalid=true;parser.abortParsing()}
     }
     func parser(_ parser:XMLParser,didEndElement elementName:String,namespaceURI:String?,qualifiedName:String?){
-        defer{if !stack.isEmpty{stack.removeLast()}}
+        defer{if !stack.isEmpty{stack.removeLast();bases.removeLast()}}
         if hidden>0{hidden-=1;return}
         if entry != nil,stack.count==depth+1,field==elementName.lowercased(){
             let text=value.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -242,7 +264,7 @@ private final class FeedXML:NSObject,XMLParserDelegate{
             case "title":entry?.title=text
             case "content","encoded":if !text.isEmpty{entry?.body=text;preferredBody=true}
             case "description","summary":if !preferredBody{entry?.body=text}
-            case "link":if entry?.link.isEmpty==true{entry?.link=text}
+            case "link":if entry?.link.isEmpty==true{entry?.link=resolve(text) ?? ""}
             case "guid","id":entry?.guid=text
             case "pubdate","published":entry?.date=text
             case "updated":if entry?.date.isEmpty==true{entry?.date=text}

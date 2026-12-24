@@ -7,6 +7,7 @@ import NetworkCore
 import BookSearchCore
 import ContentCore
 import StorageCore
+import OfflineCore
 
 /// Explicit private input; no network in ordinary CI.
 /// Reports contain only input digests, ordinals, stage names and outcomes.
@@ -102,7 +103,7 @@ final class RealSourceChainTests:XCTestCase {
         if error is SourceAuthorizationError{return "authorization-policy"}
         return "transport-storage-or-runtime"
     }
-    private func run(_ sample:Sample,source:SourceDocument,folder:URL)async throws->Result{
+    private func run(_ sample:Sample,source:SourceDocument,folder:URL,checkOffline:Bool)async throws->Result{
         var stage="import",completed:[String]=[]
         do{
             try Task.checkCancellation()
@@ -145,13 +146,46 @@ final class RealSourceChainTests:XCTestCase {
                   try reopened.chapters(bookID:detail.book.id)==detail.chapters else{throw ComparisonError.mismatch}
             completed.append(stage);stage="content"
             let contentPlan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:grant,knownChapters:detail.chapters)
-            let loader=ChapterLoader(transport:transport,cache:ChapterCache(folder:folder.appendingPathComponent("cache")))
+            let cache = ChapterCache(folder:folder.appendingPathComponent("cache"))
+            let loader=ChapterLoader(transport:transport,cache:cache)
             let content=try await loader.load(contentPlan,refresh:true)
             guard content.title==sample.contentTitle,digest(Data(content.text.utf8))==sample.contentSHA256 else{throw ComparisonError.mismatch}
             completed.append(stage)
             if !scriptNetwork{
                 stage="cache"
                 guard try await loader.cached(contentPlan)==content else{throw ComparisonError.mismatch}
+                completed.append(stage)
+            }
+            // E4 also verifies an explicit download. Use the original scoped
+            // permission and budget, never a second grant or an automatic retry.
+            if checkOffline {
+                stage = "progress-reopen"
+                let text = content.text as NSString
+                guard text.length > 0 else { throw ComparisonError.mismatch }
+                let offset = text.rangeOfComposedCharacterSequence(at:min(1,text.length - 1)).location
+                let position = ReadingPosition(chapterURL:chapter.url,chapterIndex:chapter.index,
+                                               chapterTitle:chapter.title,offset:offset)
+                _ = try reopened.updateReading(expected:detail.book,position:position,bookmark:.add(ReadingBookmark(position:position)))
+                let fresh = SQLiteSourceStore(file:dbURL)
+                guard let resumed = try fresh.book(id:detail.book.id), resumed.readingPosition == position,
+                      resumed.readingBookmarks.first?.position == position else { throw ComparisonError.mismatch }
+                completed.append(stage)
+                stage = "download"
+                let job = OfflineJob(bookID:resumed.id,origin:source.url,urls:[chapter.url])
+                try fresh.setOfflineJob(job)
+                let runner = OfflineDownloader(repository:SourceRepository(store:fresh),transport:transport,cache:cache)
+                try await runner.run(job:job,book:resumed,chapters:detail.chapters,source:source,
+                                     allowScript:sample.allowScript,allowPOST:sample.allowPOST,
+                                     allowScriptNetwork:scriptNetwork,authorization:lease) { _ in }
+                guard try fresh.offlineURLs(bookID:resumed.id).contains(chapter.url) else { throw ComparisonError.mismatch }
+                completed.append(stage)
+                stage = "offline-reopen"
+                try await cache.clear()
+                let offline = SQLiteSourceStore(file:dbURL)
+                guard let body = try offline.offlineChapter(bookID:resumed.id,url:chapter.url),
+                      body.title == sample.contentTitle, digest(Data(body.text.utf8)) == sample.contentSHA256 else {
+                    throw ComparisonError.mismatch
+                }
                 completed.append(stage)
             }
             return Result(ordinal:sample.ordinal,completed:completed,stage:"complete",matched:true,classification:"matched")
@@ -186,7 +220,7 @@ final class RealSourceChainTests:XCTestCase {
             try Task.checkCancellation()
             let caseFolder=folder.appendingPathComponent(String(sample.ordinal))
             try FileManager.default.createDirectory(at:caseFolder,withIntermediateDirectories:true)
-            results.append(try await run(sample,source:sources[sample.ordinal-1],folder:caseFolder))
+            results.append(try await run(sample,source:sources[sample.ordinal-1],folder:caseFolder,checkOffline:five))
         }
         let report=Report(schemaVersion:2,scope:five ? "E4-five-real":"E5-real-batch",androidCommit:android,iosRevision:ios,corpusSHA256:manifest.corpusSHA256,manifestSHA256:digest(manifestBytes),referenceProvidedByOperator:true,results:results)
         let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]

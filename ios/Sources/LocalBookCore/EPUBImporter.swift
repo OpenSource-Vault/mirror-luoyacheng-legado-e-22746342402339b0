@@ -226,11 +226,11 @@ public enum EPUBImporter{
                           names[wrapper["id"] ?? wrapper["name"] ?? ""] == nil else { break }
                     nodes = Array(wrapper.xpath("./node()"))
                 }
-                let markers=nodes.enumerated().compactMap{index,node -> (Int,String)? in
+                let markers=nodes.enumerated().compactMap{index,node -> (Int,String,String)? in
                     guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
-                    return (index,name)
+                    return (index,name,id)
                 }
-                if markers.count>=2,markers.count==names.count,Set(markers.map { $0.0 }).count==markers.count,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
+                if markers.count>=2,markers.count==names.count,Set(markers.map { $0.2 }).count==markers.count,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
                     var parts:[(String,String)]=[]
                     for i in markers.indices{
                         let start=i==0 ? 0:markers[i].0

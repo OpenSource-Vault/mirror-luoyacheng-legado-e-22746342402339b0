@@ -40,6 +40,8 @@ import UniformTypeIdentifiers
     @State private var saved=false
     @State private var openReading=false
     @State private var showTOC=false
+    @State private var selectedChapterURL:String?
+    @State private var queuedChapterURL:String?
     @State private var tocQuery=""
     @State private var tocReverse=false
     @State private var detailOptions=false
@@ -83,7 +85,6 @@ import UniformTypeIdentifiers
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("书籍详情").readerThemedNavigation()
-        .readerThemedNavigation()
         .toolbar{ToolbarItem(placement:.topBarTrailing){
             Menu{detailMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
         }}
@@ -100,17 +101,8 @@ import UniformTypeIdentifiers
                 }.controlSize(.large).readerGlassGroup().padding(.horizontal,16).padding(.bottom,4)
             }
         }
-        .sheet(isPresented:$showTOC){if let detail{NavigationStack{
-            List{
-                let filtered=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
-                if filtered.isEmpty{ContentUnavailableView("没有匹配章节",systemImage:"magnifyingglass")}
-                ForEach(tocReverse ? Array(filtered.reversed()):filtered,id:\.url){chapter in OriginalTOCLabel(chapter:chapter)}
-            }.listStyle(.insetGrouped).searchable(text:$tocQuery,prompt:"搜索章节").navigationTitle("目录").readerThemedNavigation().toolbar{
-                ToolbarItem(placement:.topBarTrailing){Button{tocReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("反转目录顺序")}
-                ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
-            }
-        }.onAppear{tocQuery=""}}}
-        .fullScreenCover(isPresented:$openReading){if let detail{NavigationStack{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission,presentedAsCover:true)}}}
+        .sheet(isPresented:$showTOC,onDismiss:openSelectedChapter){directorySheet}
+        .fullScreenCover(isPresented:$openReading,onDismiss:{selectedChapterURL=nil}){if let detail{NavigationStack{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission,presentedAsCover:true,selectedChapterURL:selectedChapterURL)}}}
         .task{
             guard !initialLoad else{return};initialLoad=true
             if let permission=initialPermission{
@@ -178,7 +170,7 @@ import UniformTypeIdentifiers
                 }
             }catch is CancellationError{pendingAction=0;status="已取消"}catch{
                 if Task.isCancelled{pendingAction=0;status="已取消";return}
-                pendingAction=0;status="加载失败："+error.localizedDescription+"。可重试或更换书源。"
+                pendingAction=0;status="加载失败："+SearchDiagnostic.message(error)+"。可重试或更换书源。"
                 if reuse,detail==nil{onInitialFailure?()}
             }
         }
@@ -221,6 +213,38 @@ import UniformTypeIdentifiers
             }catch is CancellationError{status="换源已取消，原书保留"}catch{status="换源失败：目标正文、目录、授权或书架记录校验未通过；原书保留。"}
         }
     }
+    @ViewBuilder private var directorySheet: some View {
+        if let detail{NavigationStack{
+            List{
+                let filtered=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
+                if filtered.isEmpty{ContentUnavailableView("没有匹配章节",systemImage:"magnifyingglass")}
+                ForEach(tocReverse ? Array(filtered.reversed()):filtered,id:\.url) { chapter in
+                    if switchFrom != nil, SourceSwitch.isReadable(chapter) {
+                        Button { switchIndex = chapter.index; showTOC = false } label: {
+                            OriginalTOCLabel(chapter:chapter,selected:switchIndex == chapter.index)
+                        }
+                    } else if switchFrom == nil, detail.book.isTextBook, SourceSwitch.isReadable(chapter), let activePermission {
+                        NavigationLink {
+                            ChapterPreview(detail:detail, chapter:chapter, source:source, permission:activePermission,
+                                           repository:repository, transport:transport, cache:detailCache, saved:saved) {
+                                queuedChapterURL = chapter.url
+                                showTOC = false
+                            }
+                        } label: { OriginalTOCLabel(chapter:chapter) }
+                    } else { OriginalTOCLabel(chapter:chapter) }
+                }
+            }.listStyle(.insetGrouped).searchable(text:$tocQuery,prompt:"搜索章节").navigationTitle("目录").readerThemedNavigation().toolbar{
+                ToolbarItem(placement:.topBarTrailing){Button{tocReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("反转目录顺序")}
+                ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
+            }
+        }.onAppear{tocQuery=""}}
+    }
+    private func openSelectedChapter() {
+        guard let url = queuedChapterURL, let detail else { return }
+        queuedChapterURL = nil
+        selectedChapterURL = url
+        if saved { openReading = true } else { save(detail, read:true) }
+    }
     private func save(_ detail:BookDetail,read:Bool=false){
         work=Task { @MainActor in
             defer{work=nil}
@@ -228,7 +252,7 @@ import UniformTypeIdentifiers
             catch{
                 if let existing=try? await repository.libraryBook(id:detail.book.id),existing.origin==source.url{
                     saved=true;status="已在书架中";if read{openReading=true}
-                }else{status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
+                }else{selectedChapterURL=nil;status="保存失败，可能已存在同地址书籍；未覆盖已有阅读进度"}
             }
         }
     }
@@ -954,8 +978,9 @@ import UniformTypeIdentifiers
         .onDisappear{refreshing?.cancel()}
     }
     private var directoryView:some View{
-        List{
-            ForEach(reverse ? Array(filteredChapters.reversed()):filteredChapters,id:\.url){chapter in chapterRow(chapter)}
+        let completed = current.completedChapterURLs
+        return List{
+            ForEach(reverse ? Array(filteredChapters.reversed()):filteredChapters,id:\.url){chapter in chapterRow(chapter,read:completed.contains(chapter.url))}
         }.listStyle(.plain).tint(.primary).navigationTitle("目录").readerThemedNavigation()
             .searchable(text:$directoryQuery,prompt:"搜索章节")
             .toolbar{ToolbarItem(placement:.topBarTrailing){Button{reverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("倒序")}}
@@ -973,11 +998,11 @@ import UniformTypeIdentifiers
             }catch{self.error="封面更换失败，请检查图片地址"}
         }
     }
-    @ViewBuilder private func chapterRow(_ chapter:ChapterRecord)->some View{
+    @ViewBuilder private func chapterRow(_ chapter:ChapterRecord,read:Bool)->some View{
         if chapter.isLocalVolumeHeading,book.isTextBook{
-            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
+            NavigationLink{ textDestination(activeSource,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:read)}
         }else if chapter.fields["isVolume"] == .bool(true){
-            OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url)).foregroundStyle(.secondary)
+            OriginalTOCLabel(chapter:chapter,read:read).foregroundStyle(.secondary)
         }else if book.isVideo{
             if let source=activeSource,source.bookType == .video{NavigationLink(chapter.title){videoDestination(source,index:chapter.index)}}else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isAudio{
@@ -989,11 +1014,11 @@ import UniformTypeIdentifiers
                 NavigationLink(chapter.title){ComicReaderView(book:latestBook ?? book,chapters:chapters,initialIndex:chapter.index,source:source,transport:transport,repository:repository)}
             }else{Text(chapter.title).foregroundStyle(.secondary)}
         }else if book.isLocalBook{
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:read)}
         }else if let source=activeSource,source.bookType == .text{
-            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,read:current.completedChapterURLs.contains(chapter.url))}
+            NavigationLink{ textDestination(source,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:offline.contains(chapter.url),selected:current.readingPosition?.chapterURL == chapter.url,read:read)}
         }else if offline.contains(chapter.url){
-            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true,read:current.completedChapterURLs.contains(chapter.url))}
+            NavigationLink{ textDestination(nil,index:chapter.index) }label:{OriginalTOCLabel(chapter:chapter,offline:true,read:read)}
         }else{Text(chapter.title).foregroundStyle(.secondary)}
     }
     private func videoDestination(_ source:SourceDocument,index:Int,resume:Bool=false)->some View{
@@ -1074,6 +1099,7 @@ import UniformTypeIdentifiers
     let cache:ChapterCache
     var initialPermission:SearchPermission?=nil
     var presentedAsCover=false
+    var selectedChapterURL:String?=nil
     @Environment(\.dismiss) private var dismiss
     @State private var current:LibraryRecord?
     @State private var chapters:[ChapterRecord]=[]
@@ -1086,7 +1112,10 @@ import UniformTypeIdentifiers
                 if current.isVideo,let source{VideoReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isAudio,let source{AudioReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
                 else if current.isComic,let source{ComicReaderView(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,repository:repository,resume:true)}
-                else if current.isTextBook || current.isLocalBook{OriginalReaderSession(book:current,chapters:chapters,initialIndex:current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:true,initialPermission:initialPermission)}
+                else if current.isTextBook || current.isLocalBook{
+                    let target = chapters.first { $0.url == selectedChapterURL }
+                    OriginalReaderSession(book:current,chapters:chapters,initialIndex:target?.index ?? current.chapterIndex,source:source,transport:transport,cache:cache,repository:repository,resume:target == nil,initialPermission:initialPermission)
+                }
                 else{SavedTOCView(book:current,repository:repository,records:records,transport:transport,cache:cache)}
             }else if ready{SavedTOCView(book:current ?? book,repository:repository,records:records,transport:transport,cache:cache)}
             else if !error.isEmpty{Text(error)}
@@ -1099,7 +1128,15 @@ import UniformTypeIdentifiers
         }
         .task{
             guard !ready else{return}
-            do{current=try await repository.libraryBook(id:book.id);chapters=try await repository.libraryChapters(bookID:book.id);ready=true}
+            do {
+                current = try await repository.libraryBook(id:book.id)
+                chapters = try await repository.libraryChapters(bookID:book.id)
+                if let selectedChapterURL, !chapters.contains(where:{ $0.url == selectedChapterURL }) {
+                    error = "书架目录与当前版本不同，请在书籍管理中更新目录。"
+                    return
+                }
+                ready = true
+            }
             catch{self.error=error.localizedDescription}
         }
     }

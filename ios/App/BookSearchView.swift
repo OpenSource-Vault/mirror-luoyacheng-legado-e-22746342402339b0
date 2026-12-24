@@ -81,13 +81,20 @@ import SigmaCore
                         Spacer(minLength:4)
                         if work==nil{
                             Button("重试"){query=executedQuery;start()}.font(.caption).disabled(chosen.isEmpty)
-                            if outcomes.contains(where:{$0.error != nil}){Button("日志"){showLog=true}.font(.caption)}
+                            if outcomes.contains(where:{$0.error != nil}){Button("失败详情"){showLog=true}.font(.caption)}
                         }
                     }.buttonStyle(.borderless)
                 }
                 if groups.isEmpty{
-                    Text(work==nil ? "暂无结果":"正在搜索…").foregroundStyle(.secondary)
-                    if work==nil,!hits.isEmpty{Text("请调整精确搜索或筛选条件").font(.caption).foregroundStyle(.secondary)}
+                    if work != nil { Text("正在搜索…").foregroundStyle(.secondary) }
+                    else if !hits.isEmpty {
+                        Text(switchFrom == nil ? "请调整精确搜索或筛选条件" : "未找到书名和作者相符的其他版本，请调整搜索范围。")
+                    } else if !outcomes.isEmpty, outcomes.allSatisfy({ $0.error != nil }) {
+                        Text("所选书源均未能完成搜索")
+                        if let reason = outcomes.first?.error { Text(reason).font(.caption).foregroundStyle(.secondary) }
+                    } else if outcomes.count == total {
+                        Text("没有找到相关书籍，请换个关键词或扩大搜索范围。")
+                    }
                 }
                 ForEach(groups){group in
                     NavigationLink {
@@ -312,7 +319,7 @@ import SigmaCore
                 status="搜索结束 · \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败"
                 if !Task.isCancelled{loadAvailableCovers()}
             }catch is CancellationError{status="搜索已取消，保留已完成结果"}
-            catch{status="搜索未完成："+error.localizedDescription}
+            catch{status="搜索未完成："+SearchDiagnostic.message(error)}
         }
     }
 }

@@ -1,6 +1,6 @@
 # 长期开发规范
 
-目标：完整等效移植 LegadoTeam/legado，不擅自减功能；参考六张 UI 图片；阅读名称、图标、Bundle ID、iOS 17+ 保持。开发仅 legado-E-iOS，Android main、既有 RC.1 不改。
+2026-12-24 已恢复开发。任务分支 `codex/ios-legado-completion` 基于 `legado-E-iOS`，以 Draft PR 回到该分支。保留 main、历史分支、标签、应用标识及 iOS 17+。当前规则见 [CODEX-RESUME](CODEX-RESUME.md)。下方早期逐屏要求仅作历史对照，交互按 README、USER-FIRST-UI 和当前用户要求。书源语义对照 CCSSNE/legado 固定提交 aa8819f383933923c4355801420e531aa80482f5。
 
 1. 大阶段开发、小模块实现、集中读取/修改/提交，不拆无意义小版本。
 2. 静态检查、单元测试、本地验证优先；无 macOS/Xcode 如实披露。普通 push/PR 不自动执行完整 CI。

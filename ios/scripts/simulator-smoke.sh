@@ -21,6 +21,12 @@ PY
   xcrun simctl launch "$udid" "$bundle" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN | tee "simulator-evidence/$family-launch.txt"
   sleep 6
   xcrun simctl io "$udid" screenshot "simulator-evidence/$family-light.png"
+  # Exercise the production route handler, including returning to the shelf.
+  for tab in discover feeds profile shelf; do
+    xcrun simctl openurl "$udid" "legado-reader://$tab"
+    sleep 2
+    xcrun simctl io "$udid" screenshot "simulator-evidence/$family-$tab.png"
+  done
   xcrun simctl ui "$udid" appearance dark
   xcrun simctl ui "$udid" content_size accessibility-large
   sleep 3
