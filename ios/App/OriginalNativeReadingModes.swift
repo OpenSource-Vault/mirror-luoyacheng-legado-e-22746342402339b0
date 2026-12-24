@@ -56,7 +56,7 @@ import SigmaCore
     func updateUIView(_ view:ContinuousTextView,context:Context){
         let coordinator=context.coordinator
         coordinator.parent=self
-        view.isSelectable=allowsSelection
+        if view.isSelectable != allowsSelection{view.isSelectable=allowsSelection}
         if coordinator.wasSelecting && !selecting{
             coordinator.updatingSelection=true
             view.selectedRange=NSRange(location:min(max(0,anchor),view.textStorage.length),length:0)
@@ -73,7 +73,11 @@ import SigmaCore
         coordinator.pending=target
         if changed {
             coordinator.updatingSelection=true
+            let range=view.selectedRange
             view.attributedText=text
+            if selecting,let valid=ReaderTextSelection.chapterRange(range,page:NSRange(location:0,length:text.length),text:text.string as NSString){
+                view.selectedRange=valid
+            }
             coordinator.updatingSelection=false
         }
         view.setNeedsLayout()
@@ -223,8 +227,14 @@ import SigmaCore
             report();parent.onMenu()
         }
         @objc func longPress(_ recognizer:UILongPressGestureRecognizer){
-            guard recognizer.state == .began,parent.allowsSelection else{return}
-            report();parent.onSelect()
+            guard parent.allowsSelection,let textView=recognizer.view as? UITextView else{return}
+            if recognizer.state == .began{
+                report();parent.onSelect()
+            }
+            // Let the native handles finish first. An indent may leave no native word.
+            if recognizer.state == .ended,textView.selectedRange.length==0{
+                textView.readerSelectWord(near:recognizer.location(in:textView))
+            }
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool{
             gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer

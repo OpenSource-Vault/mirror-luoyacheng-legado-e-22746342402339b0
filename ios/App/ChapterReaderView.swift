@@ -34,6 +34,7 @@ import LocalBookCore
     @State private var inlineSelection=false
     @State private var selectionRange=NSRange(location:0,length:0)
     @State private var selectionPoint:CGPoint?
+    @State private var selectionSpan:NSRange?
     @State private var copiedSelection=false
     @State private var lookupWord=""
     @State private var lookupSheet=false
@@ -202,11 +203,11 @@ import LocalBookCore
         if layout.animation == .scroll{
             OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:{beginSelection()},selection:$selectionRange,selecting:inlineSelection,allowsSelection:layout.selectText)
                 .id(chapter?.url)
-        }else if inlineSelection{
+        }else if inlineSelection,let span=selectionSpan,NSMaxRange(span)<=rendered.length{
             // UITextView requires UIKit paragraph/font attributes. The Core
             // Text pagination buffer contains CTParagraphStyle values and must
             // not be handed directly to TextKit's selection/layout machinery.
-            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:pages[page].range),selection:$selectionRange,initialPoint:selectionPoint)
+            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:span),selection:$selectionRange,initialPoint:selectionPoint)
         }else if layout.animation == .simulation{
             OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:{beginSelection(at:$0)})
                 .id(chapter?.url)
@@ -294,11 +295,15 @@ import LocalBookCore
     private func beginSelection(at point:CGPoint?=nil){
         guard layout.selectText,work==nil else{return}
         autoReading=false;readerMenuVisible=false;copiedSelection=false
-        if !inlineSelection{selectionRange=NSRange(location:0,length:0);selectionPoint=point}
+        if !inlineSelection{
+            guard let rendered,pages.indices.contains(page) else{return}
+            selectionSpan = layout.animation == .scroll ? NSRange(location:0,length:rendered.length):pages[page].range
+            selectionRange=NSRange(location:0,length:0);selectionPoint=point
+        }
         inlineSelection=true
     }
     private func endSelection(){
-        inlineSelection=false;selectionRange=NSRange(location:0,length:0);selectionPoint=nil;copiedSelection=false
+        inlineSelection=false;selectionRange=NSRange(location:0,length:0);selectionPoint=nil;selectionSpan=nil;copiedSelection=false
     }
     private func openReaderSettings(_ route:ReaderLayoutRoute?=nil){
         autoReading=false;endSelection();readerMenuVisible=false;settingsRoute=route;interfaceSheet=true
@@ -879,8 +884,7 @@ import LocalBookCore
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
-        guard work==nil,delta != 0 else{return}
-        endSelection()
+        guard work==nil,!inlineSelection,delta != 0 else{return}
         guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
         withAnimation(layout.animation == .none || layout.animation.usesPageEffect || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
@@ -907,6 +911,7 @@ import LocalBookCore
     private func acceptContent(){
         guard let content else{return}
         let next=SHA256.hash(data:Data(content.text.utf8)).map{String(format:"%02x",$0)}.joined()
+        if inlineSelection,digest != next{endSelection()}
         if let old=expectedDigest ?? digest,old != next {
             if let restored = ParagraphAnchor.restore(expectedParagraph,in:content.text) {
                 anchor = restored
@@ -926,15 +931,8 @@ import LocalBookCore
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private var inlineRange:NSRange?{
-        guard let rendered,selectionRange.location != NSNotFound,selectionRange.length>0 else{return nil}
-        // Continuous selection is already chapter-relative; paged selection is
-        // relative to the displayed page. Do not truncate a scroll selection to
-        // whichever pagination index a viewport callback last reported.
-        let base:Int,length:Int
-        if layout.animation == .scroll{base=0;length=rendered.length}
-        else{guard pages.indices.contains(page) else{return nil};base=pages[page].location;length=pages[page].length}
-        guard selectionRange.location<=length,selectionRange.length<=length-selectionRange.location else{return nil}
-        return (rendered.string as NSString).rangeOfComposedCharacterSequences(for:NSRange(location:base+selectionRange.location,length:selectionRange.length))
+        guard inlineSelection,let rendered,let span=selectionSpan else{return nil}
+        return ReaderTextSelection.chapterRange(selectionRange,page:span,text:rendered.string as NSString)
     }
     private var selectedText:String{guard let inlineRange,let rendered else{return ""};return (rendered.string as NSString).substring(with:inlineRange)}
     private var selectionMenu:some View{

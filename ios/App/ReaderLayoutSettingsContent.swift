@@ -65,7 +65,7 @@ enum ReaderLayoutRoute:Hashable{
     var body:some View{
         contents.navigationTitle(route.title).readerThemedNavigation()
             .toolbar{
-                if let onClose{
+                if route == .root,let onClose{
                     ToolbarItem(placement:.confirmationAction){
                         Button(action:onClose){Image(systemName:"xmark")}
                             .accessibilityLabel("关闭阅读设置").accessibilityIdentifier("reader.layout.close")

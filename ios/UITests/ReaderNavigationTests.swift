@@ -319,6 +319,9 @@ final class ReaderNavigationTests: XCTestCase {
         plus.tap()
         plus.tap()
         capture("reflow-size")
+        XCTAssertFalse(app.buttons.matching(identifier:"reader.layout.close").firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        require("其他设置",in:app)
         app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
         let adjusted=try viewport(1)
         XCTAssertEqual(adjusted.font,original.font+1,accuracy:0.01)
@@ -546,6 +549,9 @@ final class ReaderNavigationTests: XCTestCase {
         app.buttons.matching(identifier:"reader.selection.done").firstMatch.tap()
         XCTAssertTrue(page.waitForExistence(timeout:10));XCTAssertEqual(page.label,before)
         capture("paged-copy-keeps-page")
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+        let moved=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",before),object:page)
+        XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:10),.completed)
     }
 
     @MainActor func testCircularRippleAndRapidTurnsRestoreCommittedPage() {
@@ -562,6 +568,9 @@ final class ReaderNavigationTests: XCTestCase {
         let ripple=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","水波纹 · 圆")).firstMatch
         for _ in 0..<5{if ripple.exists && ripple.isHittable{break};app.swipeUp()}
         XCTAssertTrue(ripple.exists && ripple.isHittable,app.debugDescription);ripple.tap()
+        XCTAssertFalse(app.buttons.matching(identifier:"reader.layout.close").firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        require("其他设置",in:app)
         app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
         let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
         XCTAssertTrue(page.waitForExistence(timeout:10))

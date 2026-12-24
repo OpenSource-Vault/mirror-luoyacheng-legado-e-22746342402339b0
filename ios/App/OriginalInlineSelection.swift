@@ -3,6 +3,24 @@ import SwiftUI
 import UIKit
 import SigmaCore
 
+@MainActor extension UITextView {
+    func readerSelectWord(near point: CGPoint) {
+        guard let position = closestPosition(to: point) else { return }
+        let body = textStorage.string as NSString
+        let index = offset(from: beginningOfDocument, to: position)
+        var target: NSRange?
+        if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: UITextDirection.storage(.forward)) {
+            let start = offset(from: beginningOfDocument, to: word.start)
+            let length = offset(from: word.start, to: word.end)
+            let span = NSRange(location: 0, length: body.length)
+            target = ReaderTextSelection.chapterRange(NSRange(location: start, length: length), page: span, text: body)
+        }
+        guard let range = target ?? ReaderTextSelection.nearestCharacter(to: index, in: body) else { return }
+        becomeFirstResponder()
+        selectedRange = range
+    }
+}
+
 @MainActor struct OriginalInlineSelection:UIViewRepresentable{
     let text:NSAttributedString
     @Binding var selection:NSRange
@@ -38,10 +56,7 @@ import SigmaCore
             super.layoutSubviews()
             guard bounds.width>0,bounds.height>0,let point=initialPoint else{return}
             initialPoint=nil
-            guard let position=closestPosition(to:point),
-                  let word=tokenizer.rangeEnclosingPosition(position,with:.word,inDirection:UITextDirection.storage(.forward)) else{return}
-            becomeFirstResponder()
-            selectedTextRange=word
+            readerSelectWord(near: point)
         }
     }
     @MainActor final class Coordinator:NSObject,UITextViewDelegate{
@@ -52,8 +67,8 @@ import SigmaCore
             let range=textView.selectedRange
             // TextKit can report selection during its own layout. Publish after
             // that pass, and ignore callbacks from a dismantled reader.
-            Task{@MainActor [weak self] in
-                guard let self,self.active,self.selection.wrappedValue != range else{return}
+            Task{@MainActor [weak self,weak textView] in
+                guard let self,self.active,textView?.selectedRange==range,self.selection.wrappedValue != range else{return}
                 self.selection.wrappedValue=range
             }
         }

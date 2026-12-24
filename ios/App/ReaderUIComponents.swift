@@ -198,6 +198,7 @@ struct ReaderActionRow:View{
     let title:String
     let symbol:String
     var subtitle:String=""
+    var value:String=""
     var destructive=false
     @Environment(\.readerChrome) private var chrome
     @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
@@ -208,6 +209,9 @@ struct ReaderActionRow:View{
                 Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale)))
                 if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)}
             }.frame(maxWidth:.infinity,alignment:.leading)
+            if !value.isEmpty{
+                Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
         }.foregroundStyle(destructive ? Color.red:Color.primary)
             .frame(minHeight:44).contentShape(Rectangle())
             .accessibilityElement(children:.combine)
@@ -228,13 +232,14 @@ struct ReaderMenuButton:View{
     let title:String
     let symbol:String
     var selected:Bool?=nil
+    var value:String=""
     var destructive=false
     let action:()->Void
     @Environment(\.readerRunMenuAction) private var run
     var body:some View{
         Button(role:destructive ? .destructive:nil){run(action)}label:{
             if let selected{ReaderChoiceRow(title:title,symbol:symbol,selected:selected)}
-            else{ReaderActionRow(title:title,symbol:symbol,destructive:destructive)}
+            else{ReaderActionRow(title:title,symbol:symbol,value:value,destructive:destructive)}
         }.buttonStyle(.plain)
     }
 }
@@ -245,7 +250,7 @@ struct ReaderAnchoredMenu<MenuContent:View>:View{
     let width:CGFloat
     let content:()->MenuContent
     @State private var presented=false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pendingAction:(()->Void)?
     init(title:String="更多",symbol:String="ellipsis",showTitle:Bool=false,width:CGFloat=300,@ViewBuilder content:@escaping ()->MenuContent){
         self.title=title;self.symbol=symbol;self.showTitle=showTitle;self.width=width;self.content=content
     }
@@ -264,11 +269,17 @@ struct ReaderAnchoredMenu<MenuContent:View>:View{
                     .fixedSize(horizontal:false,vertical:true)
                     .presentationCompactAdaptation(.popover)
                     .environment(\.readerRunMenuAction,{action in
+                        guard presented,pendingAction==nil else{return}
+                        pendingAction=action
                         presented=false
-                        // Present a second destination after the current native
-                        // popover has begun dismissing, not on its own presenter.
-                        DispatchQueue.main.asyncAfter(deadline:.now()+(reduceMotion ? 0:0.18),execute:action)
                     })
+                    .onDisappear{
+                        // A navigation push or a second presenter must wait for
+                        // the actual dismissal, including under Reduce Motion.
+                        guard let action=pendingAction else{return}
+                        pendingAction=nil
+                        DispatchQueue.main.async{action()}
+                    }
             }
     }
 }

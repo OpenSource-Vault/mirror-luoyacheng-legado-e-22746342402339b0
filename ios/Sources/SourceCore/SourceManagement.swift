@@ -102,6 +102,22 @@ public struct SourceMetadataPatch:Sendable {
         self.name=name;self.groups=groups;self.enabled=enabled;self.discoveryEnabled=discoveryEnabled;self.priority=priority
     }
 }
+/// Keep the user's scope, even when the source list is still loading or gets edited.
+/// An explicit source that disappears must never expand to an unrestricted search.
+public enum BookSearchScope: Equatable, Sendable {
+    case all
+    case groups(Set<String>)
+    case sources(Set<String>)
+
+    public func includes(_ source: SourceDocument) -> Bool {
+        switch self {
+        case .all: return true
+        case .sources(let ids): return ids.contains(source.id)
+        case .groups(let names): return !names.isDisjoint(with: source.groups)
+        }
+    }
+}
+
 public struct SourceQuery:Sendable {
     public var kind:SourceKind
     public var keyword:String

@@ -33,7 +33,8 @@ import SigmaCore
     @State private var showLog=false
     private var history:[String]{(try? JSONDecoder().decode([String].self,from:historyData)) ?? []}
     private func remember(_ key:String){let value=key.trimmingCharacters(in:.whitespacesAndNewlines);if !value.isEmpty{historyData=(try? JSONEncoder().encode(Array(([value]+history.filter{$0 != value}).prefix(100)))) ?? Data()}}
-    @State private var selected=Set<String>()
+    @State private var scope:BookSearchScope = .all
+    @State private var stopped=false
     @State private var allowPOST=true
     @State private var allowScript=true
     @State private var allowLogin=false
@@ -68,7 +69,7 @@ import SigmaCore
     private var eligible:[SourceDocument] {
         effectiveRecords.filter{ source in source.kind == .book && source.enabled && source.bookType == activeMediaType && URL(string:source.url).flatMap{HTTPSOrigin($0)} != nil && (switchFrom == nil || source.url != switchFrom?.origin) }
     }
-    private var chosen:[SourceDocument] { eligible.filter{selected.contains($0.id)} }
+    private var chosen:[SourceDocument] { eligible.filter{scope.includes($0)} }
     private var failedEligibleIDs:Set<String>{Set(outcomes.filter{$0.error != nil}.map(\.sourceID)).intersection(Set(eligible.map(\.id)))}
     var body:some View {
         List {
@@ -83,6 +84,8 @@ import SigmaCore
                     if work != nil { Text("正在搜索…").foregroundStyle(.secondary) }
                     else if !hits.isEmpty {
                         Text(switchFrom == nil ? "请调整精确搜索或筛选条件" : "未找到书名和作者相符的其他版本，请调整搜索范围。")
+                    } else if stopped {
+                        Text("可以重新搜索，或换个关键词。")
                     } else if !outcomes.isEmpty, outcomes.allSatisfy({ $0.error != nil }) {
                         Text("所选书源均未能完成搜索")
                         if let reason = outcomes.first?.error { Text(reason).font(.caption).foregroundStyle(.secondary) }
@@ -152,13 +155,12 @@ import SigmaCore
         }
         .sheet(isPresented:$showLog){NavigationStack{List{
             Section("搜索概况"){LabeledContent("已完成",value:"\(outcomes.count)/\(total)");LabeledContent("失败书源",value:"\(outcomes.filter{$0.error != nil}.count)");LabeledContent("结果数",value:"\(hits.count)")}
-            if work==nil,!failedEligibleIDs.isEmpty{Button("选择失败书源以便重试"){selected=failedEligibleIDs;query=executedQuery;showLog=false}}
+            if work==nil,!failedEligibleIDs.isEmpty{Button("选择失败书源以便重试"){scope = .sources(failedEligibleIDs);query=executedQuery;showLog=false}}
             Section("失败详情"){if !outcomes.contains(where:{$0.error != nil}){Text("暂无失败记录").foregroundStyle(.secondary)};ForEach(outcomes.filter{$0.error != nil},id:\.sourceID){item in Text(item.sourceName+"："+(item.error ?? ""))}}
         }.navigationTitle("搜索日志").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("关闭"){showLog=false}}}}}
         .task{
             guard !initialized else{return};initialized=true
-            if let id=initialSourceID{if eligible.contains(where:{$0.id==id}){selected.insert(id)}}
-            else{selected=Set(eligible.map(\.id))}
+            if let id=initialSourceID{scope = .sources([id])}
             if let old=switchFrom{query=old.title;if canStart{start()}}
         }
         .navigationDestination(isPresented:$scopeSheet){scopePicker}
@@ -167,14 +169,18 @@ import SigmaCore
         .navigationDestination(isPresented:$advancedSheet){advancedSettings}
         .navigationDestination(isPresented:$showSourceManager){
             SourceManagerView(kind:.book,records:Binding(get:{effectiveRecords},set:{managedRecords=$0}),repository:repository,loginRegistry:LoginRegistry(vault:KeychainCookieVault(),authorizationStore:transport.authorizationStore),transport:transport)
-            .onDisappear{Task{@MainActor in
-                if let values=try? await repository.load(){managedRecords=values;selected.formIntersection(Set(eligible.map(\.id)));if selected.isEmpty{selected=Set(eligible.map(\.id))};NotificationCenter.default.post(name:Notification.Name("ReaderSourcesChanged"),object:nil)}
-            }}
         }
-        .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
+        .onChange(of:records){_,_ in managedRecords=nil}
+        .onChange(of:showSourceManager){_,open in
+            if !open{NotificationCenter.default.post(name:Notification.Name("ReaderSourcesChanged"),object:nil)}
+        }
+        .onChange(of:query){_,value in
+            if work != nil,value.trimmingCharacters(in:.whitespacesAndNewlines) != executedQuery{cancelSearch()}
+        }
+        .onChange(of:mediaType){_,_ in cancelSearch();scope = .all;hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
-            let ids=Set(current.map(\.id));selected.formIntersection(ids)
-            let changed=Set(old.filter{!current.contains($0)}.map(\.id))
+            let live=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
+            let changed=Set(old.filter{live[$0.id] != $0}.map(\.id))
             guard !changed.isEmpty else{return}
             cancelSearch();hits.removeAll{changed.contains($0.sourceID)};outcomes.removeAll{changed.contains($0.sourceID)}
             searchPermissions=searchPermissions.filter{!changed.contains($0.key)};covers.reset()
@@ -185,27 +191,35 @@ import SigmaCore
         .onDisappear{pageActive=false;if work != nil{cancelSearch()};covers.cancel()}
     }
     @ViewBuilder private var searchMenuItems:some View{
-        ReaderMenuButton(title:"结果排序",symbol:"arrow.up.arrow.down"){showSort=true}
+        ReaderMenuButton(title:"结果排序",symbol:"arrow.up.arrow.down",value:sort == .title ? "书名":sort == .sourceCount ? "来源数":"相关度"){showSort=true}
         ReaderMenuButton(title:"精准搜索",symbol:"scope",selected:exact){exact.toggle()}
         ReaderMenuButton(title:"书源管理",symbol:"books.vertical"){showSourceManager=true}.disabled(work != nil)
-        ReaderMenuButton(title:"多选分组",symbol:"rectangle.3.group"){openScope()}.disabled(work != nil)
+        ReaderMenuButton(title:"分组筛选",symbol:"rectangle.3.group",value:groupSummary){openScope(mode:0)}.disabled(work != nil)
         if switchFrom==nil && initialSourceID==nil{
-            ReaderMenuButton(title:"书籍类型",symbol:"text.book.closed"){showTypes=true}.disabled(work != nil)
+            ReaderMenuButton(title:"书籍类型",symbol:"text.book.closed",value:mediaType == .text ? "小说":mediaType == .image ? "漫画":mediaType == .audio ? "听书":"视频"){showTypes=true}.disabled(work != nil)
         }
+        ReaderMenuButton(title:"书源范围",symbol:"list.bullet",value:scope == .all ? "全部":"\(chosen.count) 个"){openScope(mode:1)}.disabled(work != nil)
         Divider()
         ReaderMenuButton(title:"高级设置",symbol:"slider.horizontal.3"){advancedSheet=true}.disabled(work != nil)
-        if !failedEligibleIDs.isEmpty{ReaderMenuButton(title:"重试失败书源",symbol:"arrow.clockwise"){selected=failedEligibleIDs;query=executedQuery;start()}.disabled(work != nil)}
+        if !failedEligibleIDs.isEmpty{ReaderMenuButton(title:"重试失败书源",symbol:"arrow.clockwise"){scope = .sources(failedEligibleIDs);query=executedQuery;start()}.disabled(work != nil)}
+    }
+    private var groupSummary:String{
+        if case .groups(let groups)=scope{return groups.sorted().joined(separator:"、")}
+        return "不限"
     }
     private var searchProgress:some View{
         VStack(alignment:.leading,spacing:6){
             HStack{
-                Label("已完成 \(outcomes.count) / \(total) 个书源",systemImage:work == nil ? "checkmark.circle":"arrow.triangle.2.circlepath").font(.subheadline.monospacedDigit())
+                Label("已完成 \(outcomes.count) / \(total) 个书源",systemImage:work != nil ? "arrow.triangle.2.circlepath":stopped ? "stop.circle":failedEligibleIDs.isEmpty ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.monospacedDigit())
                 Spacer()
                 if work != nil{Button("停止"){cancelSearch()}}
                 else{Button("重试"){query=executedQuery;start()}.disabled(chosen.isEmpty)}
                 if outcomes.contains(where:{$0.error != nil}){Button{showLog=true}label:{Image(systemName:"exclamationmark.circle")}.accessibilityLabel("查看失败原因")}
             }
-            if work != nil{ProgressView(value:Double(outcomes.count),total:Double(max(1,total)))}
+            if work != nil{
+                ProgressView(value:Double(outcomes.count),total:Double(max(1,total)))
+                Text("已找到 \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败").font(.caption).foregroundStyle(.secondary)
+            }
             else if !status.isEmpty{Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
         }.padding(.horizontal,16).padding(.vertical,10).background(chrome.background)
     }
@@ -226,21 +240,21 @@ import SigmaCore
     }
     private var availableGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var filteredSources:[SourceDocument]{eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}}
-    private func openScope(){
+    private func openScope(mode:Int?=nil){
         guard work==nil else{return}
-        draftSource=chosen.count==1 ? chosen.first?.id:nil
-        draftGroups=Set(availableGroups.filter{group in
-            let ids=Set(eligible.filter{$0.groups.contains(group)}.map(\.id))
-            return !ids.isEmpty && ids.isSubset(of:selected)
-        })
-        if selected==Set(eligible.map(\.id)){draftGroups=[];draftSource=nil}
-        scopeMode=draftSource==nil ? 0:1;sourceFilter="";scopeSheet=true
+        draftSource=nil;draftGroups=[]
+        switch scope{
+        case .all:break
+        case .groups(let names):draftGroups=names.intersection(availableGroups)
+        case .sources(let ids):draftSource=ids.count==1 ? ids.first:nil
+        }
+        scopeMode=mode ?? (draftSource==nil ? 0:1);sourceFilter="";scopeSheet=true
     }
     private var scopePicker:some View{
         Group{
             List{
                 Section{Picker("搜索范围",selection:$scopeMode){Text("分组").tag(0);Text("书源").tag(1)}.pickerStyle(.segmented)}
-                Section{Button{draftGroups=[];draftSource=nil;selected=Set(eligible.map(\.id));scopeSheet=false}label:{ReaderChoiceRow(title:"全部书源",symbol:"books.vertical",selected:selected==Set(eligible.map(\.id)))}}
+                Section{Button{draftGroups=[];draftSource=nil;scope = .all;scopeSheet=false}label:{ReaderChoiceRow(title:"全部书源",symbol:"books.vertical",selected:scope == .all)}}
                 if scopeMode==0{
                     Section{
                         ForEach(availableGroups,id:\.self){name in
@@ -257,7 +271,7 @@ import SigmaCore
                         }
                     }
                 }
-            }.listStyle(.insetGrouped).navigationTitle("多选分组").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle(scopeMode==0 ? "分组筛选":"书源范围").readerThemedNavigation()
                 .modifier(ReaderScopeSearch(enabled:scopeMode==1,keyword:$sourceFilter))
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){scopeSheet=false}}
@@ -266,12 +280,10 @@ import SigmaCore
         }
     }
     private func applyScope(){
-        if scopeMode==0{
-            selected=draftGroups.isEmpty ? Set(eligible.map(\.id)):Set(eligible.filter{!draftGroups.isDisjoint(with:$0.groups)}.map(\.id))
-        }else{
-            selected=draftSource.map{Set([$0])} ?? Set(eligible.map(\.id))
-        }
-        selected.formIntersection(Set(eligible.map(\.id)));scopeSheet=false
+        if scopeMode==0{scope=draftGroups.isEmpty ? .all:.groups(draftGroups)}
+        else if let draftSource{scope = .sources([draftSource])}
+        else{scope = .all}
+        scopeSheet=false
     }
     private var advancedSettings:some View{
         Group{
@@ -294,7 +306,7 @@ import SigmaCore
     }
     private func cancelSearch(){
         stopCoverLoading=true;requestID=UUID();work?.cancel();work=nil;covers.cancel()
-        if !executedQuery.isEmpty{status="搜索已停止，保留已完成结果"}
+        if !executedQuery.isEmpty{stopped=true;status="搜索已停止，保留已完成结果"}
     }
     private func loadAvailableCovers(){
         guard pageActive,!stopCoverLoading,!executedQuery.isEmpty else{return}
@@ -313,7 +325,7 @@ import SigmaCore
         })
         searchPermissions=permissions
         remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
-        hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
+        stopped=false;hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
         let currentRequest=UUID();requestID=currentRequest
         work=Task { @MainActor in

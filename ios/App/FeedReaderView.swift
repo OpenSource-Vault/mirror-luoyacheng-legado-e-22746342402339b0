@@ -71,13 +71,13 @@ import NetworkCore
             loadCategories(prompt:false);Task{await reload()}
         }
         .onChange(of:sourceID){_,_ in
-            stopLoading();message="";refreshFailed=false
+            stopLoading();message="";refreshFailed=false;resetPrompts()
             layoutMode=max(0,min(2,selected?.fields["articleStyle"]?.int ?? 0));loadCategories(prompt:false)
         }
         .onChange(of:sources){_,_ in
             if let sourceID,!feeds.contains(where:{$0.id==sourceID}){self.sourceID=nil}
             if let group,initialFilter != "favorite",!groups.contains(group){self.group=nil}
-            if categorySource != selected{stopLoading();refreshFailed=false}
+            if categorySource != selected{stopLoading();refreshFailed=false;resetPrompts();message=""}
             loadCategories(prompt:false);Task{await reload()}
         }
         .onDisappear{pageActive=false;reloadID=UUID();stopLoading()}
@@ -103,6 +103,11 @@ import NetworkCore
             .toolbar{feedToolbar}
     }
     @ViewBuilder private var feedRows:some View{
+            if initialSourceID != nil,selected==nil{
+                Text("订阅源已移除，请返回订阅列表重新选择。").foregroundStyle(.secondary)
+            }else if selected?.enabled==false{
+                Text("订阅源已停用，仍可阅读已保存的文章。").foregroundStyle(.secondary)
+            }
             if sourceID != nil,categories.count>1{categoryTabs}
             if sourceID != nil,categories.isEmpty,let selected,OriginalFeedCategory.usesScript(selected){Button("加载分类",systemImage:"square.grid.2x2"){categoryConfirm=true}.disabled(work != nil)}
             if initialSourceID==nil && initialFilter != "favorite"{filters}
@@ -161,7 +166,8 @@ import NetworkCore
         ReaderAnchoredMenu(title:selectedCategory?.title.isEmpty == false ? (selectedCategory?.title ?? "全部"):"全部",symbol:"chevron.down",showTitle:true,width:280){
             ForEach(categories){category in
                 ReaderMenuButton(title:category.title.isEmpty ? "全部":category.title,symbol:"folder",selected:selectedCategory?.id==category.id){
-                    categoryID=category.id;message="";refreshFailed=false
+                    guard work==nil,categories.contains(where:{$0.id==category.id}) else{return}
+                    resetPrompts();categoryID=category.id;message="";refreshFailed=false
                 }
             }
         }.disabled(work != nil).accessibilityIdentifier("feeds.categories")
@@ -176,7 +182,7 @@ import NetworkCore
         do{categories=try OriginalFeedCategory.categories(selected);if !categories.contains(where:{$0.id==categoryID}){categoryID=categories.first?.id}}catch{categories=[];categoryID=nil;message=error.localizedDescription}
     }
     private func loadDynamicCategories(){
-        guard let selected,work==nil else{return}
+        guard pageActive,let selected,selected.enabled,work==nil else{return}
         let token=UUID();requestID=token;operation = .categories;message="";refreshFailed=false
         work=Task{@MainActor in
             defer{if requestID==token{work=nil;operation=nil}}
@@ -188,6 +194,7 @@ import NetworkCore
                 try Task.checkCancellation()
                 guard pageActive,requestID==token,self.selected==selected else{return}
                 categories=values
+                if values.isEmpty{message="没有可用分类，请检查订阅规则后重新加载。"}
                 if !values.contains(where:{$0.id==categoryID}){categoryID=values.first?.id}
             }catch is CancellationError{}catch{if pageActive,requestID==token{message="分类加载失败："+error.localizedDescription}}
         }
@@ -267,13 +274,18 @@ import NetworkCore
             }catch{message="添加失败：需要有效 HTTPS 地址，且不可重复";adding=false}
         }
     }
-    private func reload()async{
+    @discardableResult private func reload()async -> Bool{
         let token=UUID();reloadID=token
         do{
             let saved=try await repository.feedArticles()
-            guard pageActive,reloadID==token else{return}
+            guard pageActive,reloadID==token else{return false}
             articles=saved
-        }catch{if pageActive,reloadID==token{message="读取订阅失败："+error.localizedDescription}}
+            return true
+        }catch{if pageActive,reloadID==token{message="读取订阅失败："+error.localizedDescription};return false}
+    }
+    private func resetPrompts(){
+        confirmation=false;categoryConfirm=false;clearing=false;batchConfirmation=false
+        lastRefreshAllowedScript=false
     }
     private func requestRefresh(){
         guard selected?.enabled==true,work==nil else{return}
@@ -288,7 +300,7 @@ import NetworkCore
         stopLoading();refreshFailed=canRetry;message="已取消，已保存的文章仍可阅读。"
     }
     private func refresh(allowScript:Bool=false){
-        guard work==nil,let source=selected,source.enabled else{return}
+        guard pageActive,work==nil,let source=selected,source.enabled else{return}
         let category=selectedCategory
         if OriginalFeedCategory.usesScript(source),category==nil{categoryConfirm=true;return}
         let token=UUID();requestID=token;operation = .refresh
@@ -308,7 +320,7 @@ import NetworkCore
                 try await repository.mergeAuthorizedFeed(expected:source,incoming:values,categoryID:plan.categoryID,lease:lease,issuer:transport.authorizationStore)
                 try Task.checkCancellation()
                 guard pageActive,requestID==token else{return}
-                await reload()
+                guard await reload() else{return}
                 if pageActive,requestID==token{message=values.isEmpty ? "这个分类暂时没有文章。":"已更新 \(values.count) 篇文章"}
             }catch is CancellationError{}catch{
                 if pageActive,requestID==token{refreshFailed=true;message="刷新失败："+error.localizedDescription+"。已保存的文章未被删除。"}
