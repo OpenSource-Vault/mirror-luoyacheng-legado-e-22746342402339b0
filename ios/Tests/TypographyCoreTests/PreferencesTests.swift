@@ -39,7 +39,22 @@ final class PreferencesTests:XCTestCase{
     func testSimulationPreferenceRoundtrip()throws{
         var value=ReadingPreferences();value.layout.animation = .simulation
         XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(value)).layout.animation,.simulation)
-        XCTAssertEqual(OriginalPageAnimation.allCases.count,5)
+        XCTAssertEqual(Set(OriginalPageAnimation.allCases.map(\.rawValue)),Set(["simulation","cover","slide","scroll","none","circularRipple","linearRipple","shatter","fade"]))
+    }
+    func testExtendedAnimationRoundtripKeepsLayoutAndControls()throws{
+        for mode in [OriginalPageAnimation.circularRipple,.linearRipple,.shatter,.fade]{
+            var value=ReadingPreferences.whiteIndented
+            value.layout.animation=mode;value.layout.left=23;value.controls.animationSeconds=0.35
+            let data=try JSONEncoder().encode(value)
+            let decoded=ReadingPreferences.decode(data)
+            XCTAssertEqual(decoded.layout.animation,mode)
+            XCTAssertEqual(decoded.layout.left,23)
+            XCTAssertEqual(decoded.controls.animationSeconds,0.35,accuracy:0.001)
+        }
+        for raw in ["simulation","cover","slide","scroll","none"]{
+            let data=Data(("\""+raw+"\"").utf8)
+            XCTAssertEqual(try JSONDecoder().decode(OriginalPageAnimation.self,from:data).rawValue,raw)
+        }
     }
     func testOriginalStyleExchangeRoundTrip()throws{
         let raw=Data(##"[{"name":"样式","bgStr":"#ffc0edc6","bgStrNight":"#000000","textColor":"#0b0b0b","textColorNight":"#ADADAD","textSize":24,"paragraphIndent":"　　","paddingLeft":22,"pageAnim":2,"tipHeaderLeft":7}]"##.utf8)

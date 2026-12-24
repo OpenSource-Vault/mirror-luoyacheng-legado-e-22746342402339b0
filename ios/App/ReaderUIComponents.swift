@@ -105,8 +105,8 @@ enum ReaderNativeUI{
 }
 // Shared original-style chrome. Theme colors remain separate from reader paper.
 struct ReaderChrome {
-    var background=Color(uiColor:.systemBackground)
-    var header=Color(uiColor:.systemBackground)
+    var background=Color(uiColor:.systemGroupedBackground)
+    var header=Color(uiColor:.systemGroupedBackground)
     var headerInk=Color.primary
     var accent=Color.accentColor
     var fontScale:Double=1
@@ -132,7 +132,7 @@ struct ReaderPageBackground:View{
                     chrome.background.opacity(0.78)
                 }
             }
-        }.ignoresSafeArea(edges:.bottom)
+        }.ignoresSafeArea()
         .accessibilityHidden(true)
     }
 }
@@ -155,19 +155,149 @@ struct ReaderSettingsLabel:View{
     }
 }
 
-/// A sheet-opening settings row shares the system list rhythm with NavigationLink.
+/// A settings action shares the same leading column and text rhythm as other rows.
 struct ReaderSettingsActionLabel:View{
     let symbol:String
     let title:String
     var subtitle:String=""
     @Environment(\.readerChrome) private var chrome
     var body:some View{
-        HStack(spacing:16){
-            Image(systemName:symbol).font(.title3).foregroundStyle(chrome.accent).frame(width:24)
+        HStack(spacing:12){
+            Image(systemName:symbol).font(.body).foregroundStyle(.primary).frame(width:24)
             ReaderSettingsLabel(title:title,subtitle:subtitle)
             Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }.contentShape(Rectangle())
     }
+}
+
+/// A stable selection layout for custom popovers. System Menu/Picker can move a
+/// checkmark to the leading edge, so choices that require a trailing check use
+/// this row inside ReaderAnchoredMenu instead.
+struct ReaderChoiceRow:View{
+    let title:String
+    var symbol:String=""
+    var selected:Bool=false
+    var subtitle:String=""
+    @Environment(\.readerChrome) private var chrome
+    @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
+    var body:some View{
+        HStack(spacing:12){
+            if !symbol.isEmpty{Image(systemName:symbol).font(.body).frame(width:24).accessibilityHidden(true)}
+            VStack(alignment:.leading,spacing:3){
+                Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale))).foregroundStyle(.primary)
+                if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)}
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            Image(systemName:"checkmark").font(.body.weight(.semibold))
+                .opacity(selected ? 1:0).frame(width:20).accessibilityHidden(true)
+        }.frame(minHeight:44).contentShape(Rectangle())
+            .accessibilityElement(children:.combine)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+    }
+}
+struct ReaderActionRow:View{
+    let title:String
+    let symbol:String
+    var subtitle:String=""
+    var destructive=false
+    @Environment(\.readerChrome) private var chrome
+    @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
+    var body:some View{
+        HStack(spacing:12){
+            Image(systemName:symbol).font(.body).frame(width:24).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:3){
+                Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale)))
+                if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)}
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.foregroundStyle(destructive ? Color.red:Color.primary)
+            .frame(minHeight:44).contentShape(Rectangle())
+            .accessibilityElement(children:.combine)
+    }
+}
+private struct ReaderMenuActionKey:EnvironmentKey{
+    static let defaultValue: (@escaping ()->Void)->Void = {action in action()}
+}
+private extension EnvironmentValues{
+    var readerRunMenuAction:(@escaping ()->Void)->Void{
+        get{self[ReaderMenuActionKey.self]}
+        set{self[ReaderMenuActionKey.self]=newValue}
+    }
+}
+/// Use this button in ReaderAnchoredMenu to dismiss its popover before opening
+/// another destination. Ordinary Button remains available for multi-selection.
+struct ReaderMenuButton:View{
+    let title:String
+    let symbol:String
+    var selected:Bool?=nil
+    var destructive=false
+    let action:()->Void
+    @Environment(\.readerRunMenuAction) private var run
+    var body:some View{
+        Button(role:destructive ? .destructive:nil){run(action)}label:{
+            if let selected{ReaderChoiceRow(title:title,symbol:symbol,selected:selected)}
+            else{ReaderActionRow(title:title,symbol:symbol,destructive:destructive)}
+        }.buttonStyle(.plain)
+    }
+}
+struct ReaderAnchoredMenu<MenuContent:View>:View{
+    let title:String
+    let symbol:String
+    let showTitle:Bool
+    let width:CGFloat
+    let content:()->MenuContent
+    @State private var presented=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    init(title:String="更多",symbol:String="ellipsis",showTitle:Bool=false,width:CGFloat=300,@ViewBuilder content:@escaping ()->MenuContent){
+        self.title=title;self.symbol=symbol;self.showTitle=showTitle;self.width=width;self.content=content
+    }
+    var body:some View{
+        Button{presented.toggle()}label:{
+            HStack(spacing:6){
+                if showTitle{Text(LocalizedStringKey(title))}
+                Image(systemName:symbol)
+            }.frame(minWidth:32,minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(LocalizedStringKey(title))
+            .popover(isPresented:$presented,attachmentAnchor:.rect(.bounds),arrowEdge:.top){
+                ScrollView{
+                    VStack(alignment:.leading,spacing:2){content()}
+                        .padding(12).buttonStyle(.plain)
+                }.frame(idealWidth:width,maxWidth:width,maxHeight:560)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .presentationCompactAdaptation(.popover)
+                    .environment(\.readerRunMenuAction,{action in
+                        presented=false
+                        // Present a second destination after the current native
+                        // popover has begun dismissing, not on its own presenter.
+                        DispatchQueue.main.asyncAfter(deadline:.now()+(reduceMotion ? 0:0.18),execute:action)
+                    })
+            }
+    }
+}
+
+/// Destructive confirmation stays attached to the control that was tapped,
+/// including a row action or a bottom batch bar on iPad.
+struct ReaderDeleteButton:View{
+    var title:String="删除"
+    let message:String
+    var showTitle=false
+    let action:()->Void
+    var body:some View{
+        ReaderAnchoredMenu(title:title,symbol:"trash",showTitle:showTitle,width:280){
+            Text(message).font(.subheadline).foregroundStyle(.secondary).padding(.bottom,8)
+            ReaderMenuButton(title:title,symbol:"trash",destructive:true,action:action)
+            ReaderMenuButton(title:"取消",symbol:"xmark"){}
+        }.foregroundStyle(.red)
+    }
+}
+
+private struct ReaderCanvas:ViewModifier{
+    func body(content:Content)->some View{
+        content.scrollContentBackground(.hidden).background{ReaderPageBackground()}
+    }
+}
+extension View{
+    /// Only paints behind the view. A reader's explicit paper/background stays
+    /// above this canvas, and native navigation glass remains system-managed.
+    func readerCanvas()->some View{modifier(ReaderCanvas())}
 }
 
 /// Shared navigation/control surface. Never blur the reading text itself.
@@ -577,6 +707,7 @@ private struct ReaderThemedNavigation:ViewModifier{
         content.navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
             .toolbar(root ? .automatic:.hidden,for:.tabBar)
+            .readerCanvas()
     }
 }
 extension View{

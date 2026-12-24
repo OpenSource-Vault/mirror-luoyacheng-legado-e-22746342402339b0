@@ -33,6 +33,8 @@ import LocalBookCore
     @State private var originalAvailable=true
     @State private var inlineSelection=false
     @State private var selectionRange=NSRange(location:0,length:0)
+    @State private var selectionPoint:CGPoint?
+    @State private var copiedSelection=false
     @State private var lookupWord=""
     @State private var lookupSheet=false
     @State private var selectedNote=""
@@ -47,6 +49,7 @@ import LocalBookCore
     @State private var settings=false
     @State private var readerMenuVisible=false
     @State private var interfaceSheet=false
+    @State private var settingsRoute:ReaderLayoutRoute?
     @State private var layoutUpdate:Task<Void,Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var brightnessSheet=false
@@ -55,7 +58,7 @@ import LocalBookCore
     @State private var directoryTab=0
     @State private var directoryReverse=false
     @State private var directoryQuery=""
-    @State private var readerBrightness:Double=1
+    @AppStorage("reader.brightness") private var readerBrightness:Double=1
     @State private var sliderPosition:Double=0
     @State private var turningForward=true
     @State private var openAtLastPage=false
@@ -76,6 +79,10 @@ import LocalBookCore
     @State private var archiveSheet=false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("reader.history.enabled") private var historyEnabled=true
+    @State private var readingClockID:UUID?
+    @State private var readingMeasuredAt:TimeInterval?
+    @State private var readingFraction:TimeInterval=0
+    @State private var historyWriteTask:Task<Void,Never>?
     private var shouldTrackHistory:Bool{historyEnabled && scenePhase == .active && content != nil && !readerMenuVisible && !interfaceSheet && !directory && !settings && !cacheSheet && !textToolsSheet && !speechSheet && !lookupSheet && !annotationSheet && !archiveSheet && !switchSheet && !editingContent}
     @State private var bookmarkNote=""
     @State private var editingBookmark:UUID?
@@ -181,34 +188,53 @@ import LocalBookCore
             if interfaceSheet { liveLayoutPanel.transition(.opacity) }
         }
         .animation(reduceMotion ? nil : Animation.smooth(duration:0.3),value:interfaceSheet)
+        .animation(reduceMotion ? nil : Animation.smooth(duration:0.25),value:readerMenuVisible)
     }
     private var liveLayoutPanel:ReaderLiveLayoutPanel {
         ReaderLiveLayoutPanel(preferences:$preferences,conversion:$cleanup.conversion,
-                              onClose:{ interfaceSheet=false },canSetBookAnimation:currentBook != nil,
-                              bookAnimation:bookAnimation,changeBookAnimation:{ value in setBookAnimation(value) })
+                              cleanup:$cleanup,replaceEnabled:$replaceEnabled,removeDuplicateTitle:$removeDuplicateTitle,
+                              brightness:$readerBrightness,onClose:{ interfaceSheet=false },
+                              canSetBookAnimation:currentBook != nil,bookAnimation:bookAnimation,
+                              changeBookAnimation:{ value in setBookAnimation(value) },initialRoute:settingsRoute,
+                              onImages:!(chapter?.localImageAssets.isEmpty ?? true) ? {interfaceSheet=false;imageSheet=true}:nil)
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
-        if inlineSelection{
-            OriginalInlineSelection(text:rendered.attributedSubstring(from:pages[page].range),selection:$selectionRange)
-        }else if layout.animation == .scroll{
-            OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:beginSelection)
+        if layout.animation == .scroll{
+            OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:{beginSelection()},selection:$selectionRange,selecting:inlineSelection,allowsSelection:layout.selectText)
                 .id(chapter?.url)
+        }else if inlineSelection{
+            // UITextView requires UIKit paragraph/font attributes. The Core
+            // Text pagination buffer contains CTParagraphStyle values and must
+            // not be handed directly to TextKit's selection/layout machinery.
+            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:pages[page].range),selection:$selectionRange,initialPoint:selectionPoint)
         }else if layout.animation == .simulation{
-            OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:beginSelection)
+            OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:{beginSelection(at:$0)})
                 .id(chapter?.url)
         }else{
-            PageSurface(text:rendered,span:pages[page]).id(page).transition(pageTransition)
+            pagedSurface(rendered:rendered)
                 .contentShape(Rectangle())
-                .onLongPressGesture(minimumDuration:0.45,perform:beginSelection)
                 .simultaneousGesture(SpatialTapGesture().onEnded{value in
+                    guard !inlineSelection else{return}
                     performTap(preferences.controls.action(x:Double(value.location.x),y:Double(value.location.y),width:Double(viewport.width),height:Double(viewport.height)))
                 })
                 .gesture(DragGesture(minimumDistance:CGFloat(layout.touchSlop)).onEnded{value in
-                    guard !readerMenuVisible,!interfaceSheet,preferences.controls.allowSwipe else{return}
+                    guard !inlineSelection,!readerMenuVisible,!interfaceSheet,preferences.controls.allowSwipe else{return}
                     let direction=preferences.controls.rightToLeft ? -1:1
                     if value.translation.width < -CGFloat(layout.touchSlop){turn(direction)}
                     else if value.translation.width > CGFloat(layout.touchSlop){turn(-direction)}
                 })
+        }
+    }
+    @ViewBuilder private func pagedSurface(rendered:NSAttributedString)->some View{
+        if layout.animation.usesPageEffect{
+            ReaderPageTurnSurface(text:rendered,span:pages[page],page:page,revision:contentRevision,
+                                  effect:layout.animation,forward:turningForward,duration:preferences.controls.animationSeconds,
+                                  reduceMotion:reduceMotion,background:UIColor(cgColor:palette.background),
+                                  asset:preferences.backgroundAsset,backgroundOpacity:preferences.backgroundOpacity,
+                                  onSelect:{beginSelection(at:$0)})
+        }else{
+            PageSurface(text:rendered,span:pages[page],onSelect:{beginSelection(at:$0)})
+                .id(page).transition(pageTransition)
         }
     }
     private func loadReviewMatches()async{
@@ -265,12 +291,21 @@ import LocalBookCore
             }
         }
     }
-    private func beginSelection(){
+    private func beginSelection(at point:CGPoint?=nil){
         guard layout.selectText,work==nil else{return}
-        autoReading=false;readerMenuVisible=false;selectionRange=NSRange(location:0,length:0);inlineSelection=true
+        autoReading=false;readerMenuVisible=false;copiedSelection=false
+        if !inlineSelection{selectionRange=NSRange(location:0,length:0);selectionPoint=point}
+        inlineSelection=true
+    }
+    private func endSelection(){
+        inlineSelection=false;selectionRange=NSRange(location:0,length:0);selectionPoint=nil;copiedSelection=false
+    }
+    private func openReaderSettings(_ route:ReaderLayoutRoute?=nil){
+        autoReading=false;endSelection();readerMenuVisible=false;settingsRoute=route;interfaceSheet=true
     }
     private func recordCurlPage(_ next:Int){
         guard work==nil,pages.indices.contains(next),next != page else{return}
+        endSelection()
         turningForward=next>page;page=next;scrollLineOffset=nil;anchor=pages[next].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
@@ -298,49 +333,49 @@ import LocalBookCore
     private func readerToolbar<V:View>(_ view:V)->some View{
         view.overlay(alignment:.top){
             if (readerMenuVisible || content==nil) && !interfaceSheet{
-                VStack(alignment:.leading,spacing:8){
-                    HStack(spacing:8){
-                        Button{dismiss()}label:{Image(systemName:"chevron.left").font(.title3.weight(.semibold)).frame(width:44,height:44)}
-                            .buttonStyle(.plain).foregroundStyle(Color.primary).readerGlass(radius:22).accessibilityLabel("返回")
-                        Text(book.title).font(.headline).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
-                            .accessibilityLabel(book.title)
-                        HStack(spacing:0){
-                        if source != nil{
-                            Button{prepareSwitch()}label:{readerHeaderAction("arrow.left.arrow.right")}.accessibilityLabel("换源").disabled(work != nil || onSwitched==nil)
-                            Button{refresh=true;authorizeReading(allowScript:true,allowPOST:true)}label:{readerHeaderAction("arrow.clockwise")}.accessibilityLabel("刷新正文").disabled(work != nil)
-                            Button{cacheSheet=true}label:{readerHeaderAction("arrow.down.to.line")}.accessibilityLabel("离线下载").disabled(work != nil || !book.isTextBook)
-                        }
-                        Menu{
-                            if book.isLocalText{Button("TXT 目录规则"){prepareRechapter()}.disabled(onRechapter==nil || work != nil)}
-                            Button("添加书签",systemImage:"bookmark"){performMenu(.bookmark)}.disabled(!menuEnabled(.bookmark))
-                            Button("编辑正文",systemImage:"square.and.pencil"){autoReading=false;editingContent=true}.disabled(content==nil || currentBook==nil || work != nil)
-                            Toggle("替换净化",isOn:$replaceEnabled)
-                            Toggle("移除重复标题",isOn:$removeDuplicateTitle)
-                            if !commentsHidden,reviewAvailability?.available == true{Button("章节评论"){reviewParagraph=nil;reviewSheet=true}}
-                            ForEach(preferences.controls.menu.filter{![ReaderMenuAction.directory,.bookmark,.speech,.search,.autoPage,.reviews].contains($0)},id:\.self){item in
-                                Button(menuTitle(item),systemImage:item.symbol){performMenu(item)}.disabled(!menuEnabled(item))
-                            }
-                        }label:{readerHeaderAction("ellipsis.circle")}.accessibilityLabel("更多")
-                        }.buttonStyle(.borderless).fixedSize(horizontal:true,vertical:false)
-                         .foregroundStyle(Color.accentColor).readerGlass(radius:24)
-                    }
-                    HStack(alignment:.center){
-                        VStack(alignment:.leading,spacing:2){
-                            Text(chapter?.title ?? "阅读").font(.subheadline).lineLimit(1)
-                            if source != nil,let chapter{Text(chapter.requestURL).font(.caption2).lineLimit(1).foregroundStyle(.secondary)}
-                        }
-                        Spacer(minLength:4)
+                HStack(spacing:4){
+                    Button{dismiss()}label:{readerHeaderAction("chevron.left")}
+                        .accessibilityLabel("返回").accessibilityIdentifier("reader.close")
+                    VStack(alignment:.leading,spacing:3){
+                        Text(book.title).font(.headline).lineLimit(1)
                         if let source{
-                            Button{prepareSwitch()}label:{Text(source.name).font(.caption).lineLimit(1).frame(maxWidth:112).padding(.horizontal,10).padding(.vertical,7)}
-                                .buttonStyle(.plain).foregroundStyle(Color.accentColor).readerGlass(radius:14).accessibilityLabel("书源："+source.name).disabled(onSwitched==nil)
+                            Button{prepareSwitch()}label:{Text(source.name).font(.caption).lineLimit(1)}
+                                .accessibilityLabel("书源："+source.name).disabled(onSwitched==nil || work != nil)
+                        }else{Text(chapter?.title ?? "本地阅读").font(.caption).foregroundStyle(.secondary).lineLimit(1)}
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    if source != nil{
+                        Button{refresh=true;authorizeReading(allowScript:true,allowPOST:true)}label:{readerHeaderAction("arrow.clockwise")}
+                            .accessibilityLabel("刷新正文").disabled(work != nil)
+                        Button{cacheSheet=true}label:{readerHeaderAction("arrow.down.to.line")}
+                            .accessibilityLabel("离线下载").disabled(work != nil || !book.isTextBook)
+                    }
+                    ReaderAnchoredMenu(title:"更多",symbol:"ellipsis",width:292){
+                        ForEach(preferences.controls.menu.filter{[ReaderMenuAction.search,.autoPage,.bookmark,.cleanup,.reviews].contains($0)},id:\.self){item in
+                            if item != .reviews || (!commentsHidden && reviewAvailability?.available == true){
+                                ReaderMenuButton(title:item == .search ? "在书中搜索":item == .autoPage ? (autoReading ? "停止自动翻页":"开始自动翻页"):menuTitle(item),symbol:item == .autoPage ? (autoReading ? "pause.circle":"play.circle"):item.symbol){
+                                    readerMenuVisible=false;performMenu(item)
+                                }.disabled(!menuEnabled(item))
+                            }
                         }
-                    }.padding(.horizontal,12).padding(.vertical,8).readerGlass(radius:18)
-                }.padding(.horizontal,12).padding(.top,4)
+                        ReaderMenuButton(title:"编辑正文",symbol:"square.and.pencil"){autoReading=false;editingContent=true}
+                            .disabled(content==nil || currentBook==nil || work != nil)
+                        if book.isLocalText{
+                            ReaderMenuButton(title:"TXT 目录规则",symbol:"list.bullet.rectangle"){prepareRechapter()}
+                                .disabled(onRechapter==nil || work != nil)
+                        }
+                        Divider()
+                        ReaderMenuButton(title:"阅读设置",symbol:"gearshape"){openReaderSettings()}
+                    }.accessibilityIdentifier("reader.more")
+                }
+                .buttonStyle(.plain).foregroundStyle(Color.primary)
+                .padding(.horizontal,8).padding(.vertical,5).readerGlass(radius:28)
+                .padding(.horizontal,12).padding(.top,4)
+                .transition(.move(edge:.top).combined(with:.opacity))
             }
-        }
+        }.animation(reduceMotion ? nil:.smooth(duration:0.25),value:readerMenuVisible)
     }
     private func readerHeaderAction(_ symbol:String)->some View{
-        Image(systemName:symbol).font(.system(size:20,weight:.medium)).frame(width:44,height:44)
+        Image(systemName:symbol).font(.system(size:19,weight:.medium)).frame(width:40,height:44)
     }
     private func navigationSheets<V:View>(_ view:V)->some View{
         view
@@ -414,41 +449,91 @@ import LocalBookCore
             SpeechReaderView(text:content.text,start:anchor,onPosition:{offset in
                 scrollLineOffset=nil;anchor=offset;page=Paginator.pageIndex(for:offset,in:pages)
                 if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
-            },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil)
+            },pageEnd:pages.indices.contains(page) ? NSMaxRange(pages[page].range):nil,onListeningSeconds:{seconds in
+                Task{try? await repository.recordListeningHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:seconds)}
+            })
         }}
         .sheet(isPresented:$imageSheet){if let chapter{LocalImagesView(bookID:book.id,assets:chapter.localImageAssets,repository:repository)}}
         .sheet(isPresented:$reviewSheet,onDismiss:{reviewParagraph=nil}){if let chapter,let source,let reviewAvailability{ChapterReviewView(source:source,chapter:chapter,transport:transport,availability:reviewAvailability,initialParagraph:reviewParagraph)}}
         .task(id:(chapter?.url ?? "")+"|"+(digest ?? "")+"|"+String(commentsHidden)){await loadReviewMatches()}
 
     }
+    private var directoryBookmarks:[ReadingBookmark]{
+        (currentBook?.readingBookmarks ?? []).filter{directoryQuery.isEmpty || $0.position.chapterTitle.localizedCaseInsensitiveContains(directoryQuery) || $0.note.localizedCaseInsensitiveContains(directoryQuery)}
+    }
     private func directorySheet<V:View>(_ view:V)->some View{
-        view
-        .sheet(isPresented:$directory){NavigationStack{
+        view.sheet(isPresented:$directory){NavigationStack{
             ScrollViewReader{proxy in
-            List{
-            Section{Picker("目录或书签",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}.pickerStyle(.segmented)}
-            if directoryTab==1{Section("书签"){ForEach((currentBook?.readingBookmarks ?? []).filter{directoryQuery.isEmpty || $0.position.chapterTitle.localizedCaseInsensitiveContains(directoryQuery) || $0.note.localizedCaseInsensitiveContains(directoryQuery)}){item in
-                Button{jump(to:item.position);directory=false}label:{VStack(alignment:.leading){Text(item.position.chapterTitle);Text(item.note.isEmpty ? "位置 \(item.position.offset)":item.note).font(.caption)}} .disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL}))
-                    .swipeActions{
-                        Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}
-                        Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
+                VStack(spacing:0){
+                    Picker("目录或书签",selection:$directoryTab){Text("目录").tag(0);Text("书签").tag(1)}
+                        .pickerStyle(.segmented).padding(.horizontal,16).padding(.vertical,10)
+                    List{
+                        if directoryTab==1{
+                            ForEach(directoryBookmarks){item in
+                                Button{jump(to:item.position);directory=false}label:{
+                                    VStack(alignment:.leading,spacing:4){
+                                        Text(item.position.chapterTitle)
+                                        if !item.note.isEmpty{Text(item.note).font(.caption).foregroundStyle(.secondary)}
+                                    }
+                                }.disabled(work != nil || !chapters.contains(where:{$0.url==item.position.chapterURL})).id(item.id)
+                                    .listRowBackground(Color.clear)
+                                    .swipeActions{
+                                        Button("删除",role:.destructive){enqueue(position:nil,bookmark:.remove(item.id))}
+                                        Button("编辑备注"){editingBookmark=item.id;editingNote=item.note;noteEditor=true}.tint(.blue)
+                                    }
+                            }
+                        }else{
+                            let completed=(currentBook ?? book).completedChapterURLs
+                            ForEach(directoryChapters,id:\.url){item in
+                                Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{
+                                    OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:completed.contains(item.url))
+                                }.disabled(work != nil).id(item.url).listRowBackground(Color.clear)
+                            }
+                        }
+                    }.listStyle(.plain).scrollContentBackground(.hidden).tint(.primary)
+                }.readerCanvas()
+                .safeAreaInset(edge:.bottom){
+                    HStack{
+                        Button{scrollDirectory(proxy,top:true)}label:{Label("顶部",systemImage:"arrow.up.to.line")}
+                            .accessibilityIdentifier("reader.directory.top")
+                        Spacer()
+                        Button{if let key=chapter?.url{withAnimation(reduceMotion ? nil:.smooth){proxy.scrollTo(key,anchor:.center)}}}label:{Label("当前章",systemImage:"location")}
+                            .disabled(directoryTab != 0 || !directoryChapters.contains(where:{$0.url==chapter?.url}))
+                        Spacer()
+                        Button{scrollDirectory(proxy,top:false)}label:{Label("底部",systemImage:"arrow.down.to.line")}
+                            .accessibilityIdentifier("reader.directory.bottom")
+                    }.font(.subheadline).buttonStyle(.plain).padding(.horizontal,16).frame(height:48)
+                        .readerGlass(radius:24).padding(.horizontal,12).padding(.bottom,4)
+                        .disabled(directoryTab==0 ? directoryChapters.isEmpty:directoryBookmarks.isEmpty)
+                }
+                .onAppear{if let key=chapter?.url,directoryTab==0,directoryQuery.isEmpty{Task{@MainActor in await Task.yield();proxy.scrollTo(key,anchor:.center)}}}
+                .searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
+                .navigationTitle(directoryTab==1 ? "书签":"目录").readerThemedNavigation()
+                .toolbar{
+                    ToolbarItem(placement:.topBarTrailing){
+                        ReaderAnchoredMenu(title:"排序",symbol:"arrow.up.arrow.down",width:220){
+                            ReaderMenuButton(title:"正序",symbol:"arrow.down",selected:!directoryReverse){directoryReverse=false}
+                            ReaderMenuButton(title:"逆序",symbol:"arrow.up",selected:directoryReverse){directoryReverse=true}
+                        }.disabled(directoryTab==1)
                     }
-            }}}else{
-                let completed = (currentBook ?? book).completedChapterURLs
-                Section{ForEach(directoryChapters,id:\.url){item in Button{jump(to:ReadingPosition(chapterURL:item.url,chapterIndex:item.index,chapterTitle:item.title,offset:0));directory=false}label:{OriginalTOCLabel(chapter:item,selected:item.url==chapter?.url,read:completed.contains(item.url))}.disabled(work != nil).id(item.url)}}
-            }
-            }.listStyle(.plain).tint(.primary)
-            .onAppear{if let key=chapter?.url,directoryTab==0,directoryQuery.isEmpty{Task{@MainActor in await Task.yield();proxy.scrollTo(key,anchor:.center)}}}
-            .searchable(text:$directoryQuery,prompt:directoryTab==1 ? "搜索书签":"搜索目录")
-            .navigationTitle(directoryTab==1 ? "书签":"目录").readerThemedNavigation().toolbar{ToolbarItem(placement:.topBarTrailing){Button{directoryReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.disabled(directoryTab==1).accessibilityLabel("反转目录顺序")};ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}}
-            .alert("编辑书签备注",isPresented:$noteEditor){
-                TextField("备注",text:$editingNote)
-                Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
-                Button("取消",role:.cancel){editingBookmark=nil}
-            }
+                    ToolbarItem(placement:.confirmationAction){Button("完成"){directory=false}}
+                }
+                .alert("编辑书签备注",isPresented:$noteEditor){
+                    TextField("备注",text:$editingNote)
+                    Button("保存"){if let id=editingBookmark{enqueue(position:nil,bookmark:.editNote(id,String(editingNote.prefix(200))))};editingBookmark=nil}
+                    Button("取消",role:.cancel){editingBookmark=nil}
+                }
             }
         }}
-
+    }
+    private func scrollDirectory(_ proxy:ScrollViewProxy,top:Bool){
+        withAnimation(reduceMotion ? nil:.smooth(duration:0.3)){
+            if directoryTab==0,let item=top ? directoryChapters.first:directoryChapters.last{
+                proxy.scrollTo(item.url,anchor:top ? .top:.bottom)
+            }else if directoryTab==1,let item=top ? directoryBookmarks.first:directoryBookmarks.last{
+                proxy.scrollTo(item.id,anchor:top ? .top:.bottom)
+            }
+        }
     }
     private func bookmarkAndAccess<V:View>(_ view:V)->some View{
         view
@@ -501,7 +586,8 @@ import LocalBookCore
     private func layoutObservers<V:View>(_ view:V)->some View{
         view
         .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
-        .onChange(of:page){_,_ in inlineSelection=false;selectionRange=NSRange(location:0,length:0);if layout.pageSlider{sliderPosition=Double(page)}}
+        .onChange(of:page){_,_ in if layout.pageSlider{sliderPosition=Double(page)}}
+        .onChange(of:selectionRange){_,_ in copiedSelection=false}
         .onChange(of:bookAnimation){_,_ in rebuild()}
         .onChange(of:preferences){_,_ in
             layoutUpdate?.cancel()
@@ -522,22 +608,63 @@ import LocalBookCore
             applyCleanup()
         }
         .onChange(of:scheme){_,_ in rebuild()}
+        .onChange(of:shouldTrackHistory){_,tracking in
+            if !tracking{flushReadingTime(stopping:true)}
+        }
         .task(id:shouldTrackHistory){
-            guard shouldTrackHistory else{return}
+            guard shouldTrackHistory else{flushReadingTime(stopping:true);return}
+            // The token prevents a cancelled old task from flushing a newly
+            // started reading interval after a fast menu open/close.
+            flushReadingTime(stopping:true)
+            let token=UUID()
+            readingClockID=token;readingMeasuredAt=ProcessInfo.processInfo.systemUptime
+            enqueueReadingTime(seconds:0)
+            defer{flushReadingTime(token,stopping:true)}
             do{
-                try await repository.recordReadingHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:0)
                 while !Task.isCancelled{
                     try await Task.sleep(for:.seconds(5));try Task.checkCancellation()
-                    guard shouldTrackHistory else{return}
-                    try await repository.recordReadingHistory(bookID:book.id,chapter:chapter?.title ?? "",seconds:5)
+                    guard shouldTrackHistory,readingClockID==token else{return}
+                    flushReadingTime(token)
                 }
-            }catch is CancellationError{}catch{ /* Reading remains usable when recording fails. */ }
+            }catch is CancellationError{}catch{}
         }
-        .onChange(of:scenePhase){_,phase in if phase != .active{autoReading=false;preloadTask?.cancel()}}
+        .onChange(of:scenePhase){_,phase in
+            if phase != .active{flushReadingTime(stopping:true);autoReading=false;preloadTask?.cancel()}
+        }
         .onDisappear{
+            flushReadingTime(stopping:true)
             layoutUpdate?.cancel()
             if initialized,let data=try? JSONEncoder().encode(preferences.validated){preferenceData=data}
             autoReading=false;preloadTask?.cancel();work?.cancel();readerLease=nil;grantedNetwork=false;grantedPOST=false
+        }
+    }
+    private func flushReadingTime(_ expected:UUID?=nil,stopping:Bool=false){
+        if let expected,readingClockID != expected{return}
+        guard let previous=readingMeasuredAt else{return}
+        let now=ProcessInfo.processInfo.systemUptime
+        readingFraction += max(0,now-previous)
+        readingMeasuredAt=stopping ? nil:now
+        if stopping{readingClockID=nil}
+        // Carry fractional seconds across ticks and interrupted intervals. Four
+        // seconds spent reading before opening a menu must still record four.
+        let whole=Int(readingFraction)
+        readingFraction -= Double(whole)
+        if whole>0{enqueueReadingTime(seconds:whole)}
+    }
+    private func enqueueReadingTime(seconds:Int){
+        let previous=historyWriteTask
+        let repository=self.repository,id=book.id,title=chapter?.title ?? ""
+        historyWriteTask=Task{@MainActor in
+            if let previous{await previous.value}
+            do{
+                if seconds==0{try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:0);return}
+                var remaining=seconds
+                while remaining>0{
+                    let part=min(60,remaining)
+                    try await repository.recordReadingHistory(bookID:id,chapter:title,seconds:part)
+                    remaining-=part
+                }
+            }catch{ /* Reading remains usable when its history cannot be saved. */ }
         }
     }
     private var directoryChapters:[ChapterRecord]{
@@ -546,7 +673,7 @@ import LocalBookCore
     }
     private var pageTransition:AnyTransition{
         switch layout.animation{
-        case .none,.simulation:return .identity
+        case .none,.simulation,.circularRipple,.linearRipple,.shatter,.fade:return .identity
         case .cover:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.opacity)
         case .slide:return .asymmetric(insertion:.move(edge:turningForward ? .trailing:.leading),removal:.move(edge:turningForward ? .leading:.trailing))
         case .scroll:return .asymmetric(insertion:.move(edge:turningForward ? .bottom:.top),removal:.move(edge:turningForward ? .top:.bottom))
@@ -589,36 +716,41 @@ import LocalBookCore
         }.padding(EdgeInsets(top:CGFloat(header ? layout.headerTop:layout.footerTop),leading:CGFloat(header ? layout.headerLeft:layout.footerLeft),bottom:CGFloat(header ? layout.headerBottom:layout.footerBottom),trailing:CGFloat(header ? layout.headerRight:layout.footerRight)))
     }
     private var originalReadMenu:some View{
-        VStack(spacing:10){
+        VStack(spacing:5){
+            VStack(spacing:0){
+                Text(layout.pageSlider ? "第 \(page+1) / \(pages.count) 页":"第 \(position+1) / \(chapters.count) 章")
+                    .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                HStack(spacing:10){
+                    Button{readerMenuVisible=false;changeChapter(-1)}label:{Image(systemName:"chevron.left").frame(width:36,height:44)}
+                        .accessibilityLabel("上一章").disabled(position==0 || work != nil)
+                    ReaderCompactSlider(value:$sliderPosition,maximum:Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),label:"阅读进度",onCommit:commitSlider)
+                        .frame(height:44).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
+                    Button{readerMenuVisible=false;changeChapter(1)}label:{Image(systemName:"chevron.right").frame(width:36,height:44)}
+                        .accessibilityLabel("下一章").disabled(position+1>=chapters.count || work != nil)
+                }
+            }.padding(.horizontal,8).padding(.top,5).readerGlass(radius:25)
             HStack(spacing:0){
-                menuControl("搜索","magnifyingglass"){readerMenuVisible=false;textToolsSheet=true}
-                menuControl("自动翻页",autoReading ? "pause.circle":"play.circle"){readerMenuVisible=false;autoPanel=true}
-                menuControl("换源","arrow.left.arrow.right"){readerMenuVisible=false;prepareSwitch()}.disabled(source==nil || onSwitched==nil || work != nil)
-                menuControl("日夜","circle.lefthalf.filled"){preferences.theme=preferences.theme == .dark ? .paper:.dark}
-            }
-            HStack{
-                Button("上一章"){readerMenuVisible=false;changeChapter(-1)}.font(.system(size:16,weight:.medium)).disabled(position==0 || work != nil)
-                Slider(value:$sliderPosition,in:0...Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),step:1,onEditingChanged:{editing in
-                    if !editing{
-                        let index=Int(sliderPosition.rounded())
-                        if layout.pageSlider,pages.indices.contains(index){page=index;scrollLineOffset=nil;anchor=pages[page].location;if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}}
-                        else if !layout.pageSlider,chapters.indices.contains(index),index != position,work==nil{
-                            let target=chapters[index];jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
-                        }
-                    }
-                }).controlSize(.small).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
-                Button("下一章"){readerMenuVisible=false;changeChapter(1)}.font(.system(size:16,weight:.medium)).disabled(position+1>=chapters.count || work != nil)
-            }.font(.caption)
-            HStack{
                 menuControl("目录","list.bullet"){readerMenuVisible=false;directory=true}
-                menuControl("朗读","speaker.wave.2"){readerMenuVisible=false;speechSheet=true}.disabled(content==nil)
-                menuControl("界面","textformat.size"){readerMenuVisible=false;interfaceSheet=true}
-                menuControl("设置","gearshape"){readerMenuVisible=false;settings=true}
-            }
-        }.padding(14).readerGlass(radius:24).padding(.horizontal,8)
+                menuControl("朗读","headphones"){readerMenuVisible=false;speechSheet=true}.disabled(content==nil)
+                menuControl("界面","textformat.size"){openReaderSettings()}
+                menuControl("设置","gearshape"){openReaderSettings(.other)}
+            }.padding(.vertical,6).readerGlass(radius:26)
+        }.buttonStyle(.plain).foregroundStyle(Color.primary).padding(.horizontal,12).padding(.bottom,4)
+            .transition(.move(edge:.bottom).combined(with:.opacity))
+    }
+    private func commitSlider(){
+        endSelection()
+        let index=Int(sliderPosition.rounded())
+        if layout.pageSlider,pages.indices.contains(index){
+            page=index;scrollLineOffset=nil;anchor=pages[page].location
+            if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
+        }else if !layout.pageSlider,chapters.indices.contains(index),index != position,work==nil{
+            let target=chapters[index]
+            jump(to:ReadingPosition(chapterURL:target.url,chapterIndex:target.index,chapterTitle:target.title,offset:0))
+        }
     }
     private func menuControl(_ title:String,_ symbol:String,action:@escaping ()->Void)->some View{
-        Button(action:action){VStack(spacing:4){Image(systemName:symbol).font(.title3);Text(title).font(.caption)}.frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.borderless)
+        Button(action:action){VStack(spacing:4){Image(systemName:symbol).font(.system(size:21));Text(title).font(.caption)}.frame(maxWidth:.infinity,minHeight:48)}.buttonStyle(.plain)
     }
     private func authorizeReading(allowScript:Bool,allowPOST:Bool=false){
         if chapter?.isLocalVolumeHeading==true{if work==nil{readCache()};return}
@@ -740,7 +872,7 @@ import LocalBookCore
                 }
             }
             pages=try Paginator.pages(marked,size:size);rendered=marked
-            scrollText = layout.animation == .scroll ? continuousText(marked) : nil
+            scrollText = continuousText(marked)
             contentRevision=UUID()
             page=Paginator.pageIndex(for:anchor,in:pages)
             if layout.pageSlider{sliderPosition=Double(page)}
@@ -748,9 +880,10 @@ import LocalBookCore
     }
     private func turn(_ delta:Int){
         guard work==nil,delta != 0 else{return}
+        endSelection()
         guard pages.indices.contains(page+delta) else{changeChapter(delta,lastPage:delta<0);return}
         turningForward=delta>0
-        withAnimation(layout.animation == .none || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
+        withAnimation(layout.animation == .none || layout.animation.usesPageEffect || reduceMotion ? nil:.easeInOut(duration:preferences.controls.animationSeconds)){page+=delta}
         scrollLineOffset=nil;anchor=pages[page].location
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
@@ -793,19 +926,26 @@ import LocalBookCore
         if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
     }
     private var inlineRange:NSRange?{
-        guard pages.indices.contains(page),let rendered,selectionRange.location != NSNotFound,selectionRange.length>0,
-              selectionRange.location<=pages[page].length,selectionRange.length<=pages[page].length-selectionRange.location else{return nil}
-        return (rendered.string as NSString).rangeOfComposedCharacterSequences(for:NSRange(location:pages[page].location+selectionRange.location,length:selectionRange.length))
+        guard let rendered,selectionRange.location != NSNotFound,selectionRange.length>0 else{return nil}
+        // Continuous selection is already chapter-relative; paged selection is
+        // relative to the displayed page. Do not truncate a scroll selection to
+        // whichever pagination index a viewport callback last reported.
+        let base:Int,length:Int
+        if layout.animation == .scroll{base=0;length=rendered.length}
+        else{guard pages.indices.contains(page) else{return nil};base=pages[page].location;length=pages[page].length}
+        guard selectionRange.location<=length,selectionRange.length<=length-selectionRange.location else{return nil}
+        return (rendered.string as NSString).rangeOfComposedCharacterSequences(for:NSRange(location:base+selectionRange.location,length:selectionRange.length))
     }
     private var selectedText:String{guard let inlineRange,let rendered else{return ""};return (rendered.string as NSString).substring(with:inlineRange)}
     private var selectionMenu:some View{
-        HStack(spacing:14){
-            Button("复制"){UIPasteboard.general.string=selectedText;inlineSelection=false}.disabled(selectedText.isEmpty)
-            Button("字典"){lookupWord=selectedText;lookupSheet=true;inlineSelection=false}.disabled(selectedText.isEmpty || selectedText.utf8.count>128)
-            Button("摘录"){selectedExcerpt=inlineRange;selectedNote="";noteSelection=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>4096)
-            Button("净化"){selectionReplacement="";selectedCleanup=true}.disabled(selectedText.isEmpty || selectedText.utf8.count>1024)
-            Button("取消"){inlineSelection=false}
-        }.font(.subheadline).buttonStyle(.borderless).padding(12).readerGlass(radius:22)
+        HStack(spacing:20){
+            Button{UIPasteboard.general.string=selectedText;copiedSelection=true}label:{Label(copiedSelection ? "已复制":"复制",systemImage:copiedSelection ? "checkmark":"doc.on.doc")}
+                .disabled(selectedText.isEmpty).accessibilityIdentifier("reader.selection.copy")
+            Button{selectionReplacement="";selectedCleanup=true}label:{Label("净化",systemImage:"text.badge.checkmark")}
+                .disabled(selectedText.isEmpty || selectedText.utf8.count>1024)
+            Button{endSelection()}label:{Label("完成",systemImage:"xmark")}.accessibilityIdentifier("reader.selection.done")
+        }.font(.subheadline).buttonStyle(.plain).padding(.horizontal,16).frame(minHeight:48)
+            .readerGlass(radius:24).padding(.horizontal,12).padding(.bottom,6)
     }
     private func saveInlineAnnotation(){
         guard let selectedExcerpt,let rendered,let chapter,let digest,selectedExcerpt.location>=0,selectedExcerpt.location<=rendered.length,selectedExcerpt.length<=rendered.length-selectedExcerpt.location else{return}
@@ -867,8 +1007,7 @@ import LocalBookCore
         case .images:return !(chapter?.localImageAssets.isEmpty ?? true)
         case .bookmark:return currentPosition != nil && currentBook != nil
         case .search:return book.isTextBook
-        case .annotation:return content != nil && currentBook != nil
-        case .archives:return (currentBook ?? book).fields["readerArchivedBookmarks"] != nil || (currentBook ?? book).fields["readerArchivedAnnotations"] != nil
+        case .annotation,.archives:return false
         }
     }
     private func performMenu(_ item:ReaderMenuAction){
@@ -876,7 +1015,7 @@ import LocalBookCore
         if item != .autoPage{autoReading=false}
         switch item{
         case .speech:speechSheet=true
-        case .cleanup:cleanupSheet=true
+        case .cleanup:openReaderSettings(.cleanup)
         case .reviews:reviewParagraph=nil;reviewSheet=true
         case .images:imageSheet=true
         case .directory:directory=true
@@ -889,7 +1028,8 @@ import LocalBookCore
     }
     private func performTap(_ action:ReaderTapAction){
         guard work==nil else{return}
-        if interfaceSheet{interfaceSheet=false;return}
+        if inlineSelection{return}
+        if interfaceSheet{return}
         if readerMenuVisible{readerMenuVisible=false;return}
         if !preferences.controls.allowTap,action != .settings{return}
         switch action{
@@ -910,7 +1050,7 @@ import LocalBookCore
         // next/previous pair. Capture the outgoing viewport synchronously too.
         if index != position,let outgoing=currentPosition { scrollReturns.remember(outgoing) }
         openAtLastPage=lastPage
-        inlineSelection=false;position=index;content=nil;originalContent=nil;pages=[];rendered=nil;scrollText=nil;page=0;anchor=target.offset;scrollLineOffset=target.scrollLineOffset;expectedDigest=target.contentDigest;expectedParagraph=target.paragraphAnchor;digest=nil;message="";readCache()
+        endSelection();position=index;content=nil;originalContent=nil;pages=[];rendered=nil;scrollText=nil;page=0;anchor=target.offset;scrollLineOffset=target.scrollLineOffset;expectedDigest=target.contentDigest;expectedParagraph=target.paragraphAnchor;digest=nil;message="";readCache()
     }
     private func setBookAnimation(_ value:OriginalPageAnimation?){
         guard let baseline=currentBook,work==nil else{return}
@@ -953,21 +1093,31 @@ import LocalBookCore
 private struct PageSurface:UIViewRepresentable{
     let text:NSAttributedString
     let span:PageSpan
+    var onSelect:((CGPoint)->Void)?=nil
     func makeUIView(context:Context)->CoreTextPageView{CoreTextPageView()}
     func updateUIView(_ view:CoreTextPageView,context:Context){
-        view.text=text;view.span=span;view.setNeedsDisplay()
+        view.text=text;view.span=span;view.onSelect=onSelect;view.setNeedsDisplay()
     }
 }
 final class CoreTextPageView:UIView{
     var text:NSAttributedString?
     var span:PageSpan?
+    var onSelect:((CGPoint)->Void)?{didSet{selectionGesture?.isEnabled=onSelect != nil}}
+    private var selectionGesture:UILongPressGestureRecognizer?
     override init(frame:CGRect){
         super.init(frame:frame)
         backgroundColor = .clear;isOpaque=false;contentMode = .redraw
         isAccessibilityElement=true
         accessibilityIdentifier = "reader.page"
+        let press=UILongPressGestureRecognizer(target:self,action:#selector(selectText(_:)))
+        press.minimumPressDuration=0.45
+        press.isEnabled=false;selectionGesture=press
+        addGestureRecognizer(press)
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+    @objc private func selectText(_ recognizer:UILongPressGestureRecognizer){
+        if recognizer.state == .began{onSelect?(recognizer.location(in:self))}
+    }
     override var accessibilityLabel:String? {
         get{guard let text,let span else{return nil};return (text.string as NSString).substring(with:span.range)}
         set{}

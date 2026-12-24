@@ -30,11 +30,10 @@ struct ReaderApp:App{
     }
 }
 private enum ReaderSection:String,CaseIterable,Identifiable{
-    case shelf,discover,feeds,profile
+    case shelf,discover,statistics,search,profile
     var id:String{rawValue}
-    var title:String{switch self{case .shelf:return "书架";case .discover:return "发现";case .feeds:return "订阅";case .profile:return "我的"}}
-    var systemIcon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .feeds:return "newspaper";case .profile:return "person.crop.circle"}}
-    var icon:String{switch self{case .shelf:return "ic_bottom_books";case .discover:return "ic_bottom_explore";case .feeds:return "ic_bottom_rss_feed";case .profile:return "ic_bottom_person"}}
+    var title:String{switch self{case .shelf:return "书架";case .discover:return "发现";case .statistics:return "统计";case .search:return "搜索";case .profile:return "设置"}}
+    var systemIcon:String{switch self{case .shelf:return "books.vertical";case .discover:return "safari";case .statistics:return "chart.bar";case .search:return "magnifyingglass";case .profile:return "gearshape"}}
 }
 @MainActor struct RootView:View{
     @State private var sources:[SourceDocument]=[]
@@ -75,6 +74,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.ccssne.showDiscovery") private var showDiscovery=true
     @AppStorage("reader.ccssne.showRss") private var showRss=true
     @AppStorage("reader.ccssne.defaultHome") private var defaultHome="shelf"
+    @AppStorage("reader.discoveryHub.mode") private var discoveryMode="discover"
+    @State private var statisticsBook:LibraryRecord?
     @State private var started=false
     @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
@@ -108,14 +109,18 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .environment(\.locale,Locale(identifier:language))
             .tint(accentColor)
             .preferredColorScheme(appearance == .system ? nil:(appearance == .dark ? .dark:.light))
-            .task{if !started{started=true;section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
+            .task{if !started{started=true;if defaultHome=="feeds"{defaultHome="discover";discoveryMode="subscriptions"};section=ReaderSection(rawValue:defaultHome).flatMap{availableSections.contains($0) ? $0:nil} ?? .shelf};await load();RuleTaskRunner.shared.schedule()}
             .task(id:scenePhase){await runForegroundTasks()}
             .sourceLocalImporter(isPresented:$importing,externalFile:$openedSourceFile,repository:repository,preferredKind:nil,onSave:sourceImportCompleted)
             .alert("阅读",isPresented:Binding(get:{status != nil},set:{if !$0{status=nil}})){
                 Button("确定"){status=nil}
             }message:{Text(status ?? "")}
             .onOpenURL{url in
-                if let route=ReaderRoute(url:url),let target=ReaderSection(rawValue:route.rawValue){section=availableSections.contains(target) ? target:.shelf}
+                if let route=ReaderRoute(url:url){
+                    if route == .feeds{discoveryMode="subscriptions"}
+                    let target=ReaderSection(rawValue:route == .feeds ? "discover":route.rawValue) ?? .shelf
+                    section=availableSections.contains(target) ? target:.shelf
+                }
                 else if url.isFileURL,["json","txt"].contains(url.pathExtension.lowercased()){
                     openedSourceFile=SourceImportFile(url:url)
                 }
@@ -133,26 +138,23 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .onChange(of:showRss){_,_ in normalizeHome()}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
+            .fullScreenCover(item:$statisticsBook){book in
+                NavigationStack{OriginalShelfReader(book:book,repository:repository,records:sources,transport:searchTransport,cache:chapterCache,presentedAsCover:true)}
+            }
     }
     private func normalizeHome(){
         if !availableSections.contains(section){section = .shelf}
         if !availableSections.contains(where:{$0.rawValue==defaultHome}){defaultHome=ReaderSection.shelf.rawValue}
     }
     private var darkTheme:Bool{appearance == .dark || (appearance == .system && systemScheme == .dark)}
-    private var availableSections:[ReaderSection]{ReaderSection.allCases.filter{($0 != .discover || showDiscovery) && ($0 != .feeds || showRss)}}
+    private var availableSections:[ReaderSection]{ReaderSection.allCases.filter{$0 != .discover || showDiscovery || showRss}}
     private var accentColor:Color{
         if originalColors,let color=ReadingPreferences.rgb(darkTheme ? nightAccent:dayAccent){return Color(cgColor:color)}
         switch accent{case .blue:return .blue;case .teal:return .teal;case .purple:return .purple;case .rose:return .pink;case .neutral:return .primary}
     }
     private var chrome:ReaderChrome{
-        let raw=darkTheme ? nightPrimary:dayPrimary
-        let hex=UInt32(raw.trimmingCharacters(in:CharacterSet(charactersIn:"#")),radix:16) ?? 0x795548
-        let r=Double((hex>>16)&255)/255,g=Double((hex>>8)&255)/255,b=Double(hex&255)/255
-        func linear(_ value:Double)->Double{value<=0.04045 ? value/12.92:pow((value+0.055)/1.055,2.4)}
-        let dark=originalColors ? (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)<0.179):darkTheme
         let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemGroupedBackground)
-        let header=originalColors ? Color(cgColor:ReadingPreferences.rgb(raw) ?? CGColor(gray:0.5,alpha:1)):Color(uiColor:.systemBackground)
-        return ReaderChrome(background:bg,header:header,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:dark,liquidGlass:true)
+        return ReaderChrome(background:bg,header:bg,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:darkTheme,liquidGlass:true)
     }
     private var navigation:some View{
         // Each tab owns its native navigation bar and navigation history.
@@ -169,8 +171,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
         case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache,importSourceFile:{importing=true})
-        case .discover:ExploreView(records:$sources,transport:searchTransport,repository:repository,loginRegistry:loginRegistry)
-        case .feeds:OriginalRSSHomeView(sources:$sources,repository:repository,transport:searchTransport,loginRegistry:loginRegistry)
+        case .discover:DiscoverSubscriptionHub(records:$sources,transport:searchTransport,repository:repository,loginRegistry:loginRegistry,showDiscovery:showDiscovery,showSubscriptions:showRss)
+        case .statistics:ReadingStatisticsView(repository:repository,openBook:{statisticsBook=$0})
+        case .search:BookSearchView(records:sources,repository:repository,transport:searchTransport,rootNavigation:true)
         case .profile:profile
         }
     }
@@ -179,14 +182,9 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             Section{
                 NavigationLink{SourceManagerView(kind:.book,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:searchTransport)}label:{preference("书源管理","新建、导入、编辑或管理书源","ic_cfg_source")}
                 NavigationLink{OriginalTXTTOCRuleView()}label:{preference("TXT 目录规则","配置 TXT 目录规则","ic_cfg_source")}
-                NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("替换净化","配置替换净化规则","ic_cfg_replace")}
+                NavigationLink{CleanupSettingsView(preferences:cleanupBinding,presentedAsSheet:false)}label:{preference("正文净化","替换规则与内容整理","ic_cfg_replace")}
                 NavigationLink{OriginalDictionaryRuleView()}label:{preference("字典规则","配置字典规则","ic_translate")}
-                Menu{
-                    Button("跟随系统",systemImage:"gearshape"){appearance = .system}
-                    Button("日间",systemImage:"sun.max"){appearance = .light}
-                    Button("夜间",systemImage:"moon"){appearance = .dark}
-                }label:{preference("主题模式","选择主题模式","ic_cfg_theme")}.buttonStyle(.plain)
-                NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","用浏览器写源或看书","ic_cfg_web")}
+                NavigationLink{LocalReaderServiceView(repository:repository)}label:{preference("Web 服务","查看已授权的书籍与规则","ic_cfg_web")}
             }
             Section("设置"){
                 NavigationLink{BackupSettingsView(repository:repository){updated in sources=updated;generation=UUID();status="恢复成功"}}label:{preference("备份与恢复","WebDav 设置/导入旧版本数据","ic_cfg_backup")}
@@ -208,12 +206,27 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             }
             Section("其它"){
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
-                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false)}label:{preference("阅读记录","阅读时间记录","ic_history")}
-                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache)}label:{preference("文件管理","管理私有文件夹的文件","ic_folder_outline")}
-                NavigationLink{List{LabeledContent("阅读",value:versionLabel)}.navigationTitle("关于").readerThemedNavigation()}label:{preference("关于","","ic_cfg_about")}
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{statisticsBook=$0})}label:{preference("阅读记录","阅读时间记录","ic_history")}
+                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache,openBook:{statisticsBook=$0})}label:{preference("文件管理","导入文件、离线下载与缓存","ic_folder_outline")}
+                NavigationLink{about}label:{preference("关于","","ic_cfg_about")}
             }
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("我的").navigationBarTitleDisplayMode(.inline)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
         .readerThemedNavigation(root:true)
+    }
+    private var about:some View{
+        List{
+            Section{
+                Label("阅读",systemImage:"books.vertical.fill").font(.title2.weight(.semibold)).padding(.vertical,8)
+                LabeledContent("版本与构建",value:versionLabel)
+                LabeledContent("平台",value:"iPhone · iPad")
+            }
+            Section("项目"){
+                Link(destination:URL(string:"https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0")!){Label("开源项目",systemImage:"chevron.left.forwardslash.chevron.right")}
+                Link(destination:URL(string:"https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/issues")!){Label("反馈问题",systemImage:"bubble.left.and.bubble.right")}
+                Link(destination:URL(string:"https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/blob/legado-E-iOS/LICENSE")!){Label("开源许可",systemImage:"doc.text")}
+                NavigationLink{DiagnosticsView().readerThemedNavigation()}label:{Label("诊断与日志",systemImage:"stethoscope")}
+            }
+        }.navigationTitle("关于").readerThemedNavigation()
     }
     private func preference(_ title:String,_ summary:String,_ icon:String)->some View{
         HStack(spacing:16){
@@ -280,7 +293,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     private var versionLabel:String{
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0.0"
         let channel=Bundle.main.object(forInfoDictionaryKey:"ReaderReleaseChannel") as? String ?? "rc.3"
-        return version+"-"+channel
+        let build=Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "—"
+        return version+"-"+channel+" · "+build
     }
     private func load()async{
         busy=true;defer{busy=false}

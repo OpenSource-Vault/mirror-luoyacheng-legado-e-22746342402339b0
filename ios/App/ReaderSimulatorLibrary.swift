@@ -6,6 +6,7 @@ import StorageCore
 import SourceCore
 import BookSearchCore
 import NetworkCore
+import RSSCore
 
 /// Isolated, generated test data. The batch fixture never performs network I/O.
 /// A relaunch with the same suite UUID must read the existing position.
@@ -14,6 +15,10 @@ enum ReaderSimulatorLibrary {
         let root = URL.cachesDirectory.appendingPathComponent("ReaderUITests",isDirectory:true)
         let store = SQLiteSourceStore(file:root.appendingPathComponent(id.uuidString + ".sqlite"))
         do {
+            if ProcessInfo.processInfo.environment["READER_UI_TEST_DISCOVERY"] == "1" {
+                try prepareDiscovery(store:store)
+                return SourceRepository(store:store)
+            }
             if let mode = ProcessInfo.processInfo.environment["READER_UI_TEST_BATCH"], ["create","hold","finish","group","quota"].contains(mode) {
                 try prepareBatch(id,store:store,mode:mode)
                 return SourceRepository(store:store)
@@ -47,6 +52,41 @@ enum ReaderSimulatorLibrary {
             assertionFailure("Could not prepare the isolated simulator library")
         }
         return SourceRepository(store:store)
+    }
+
+    /// Static categories and generated, already-saved feed articles. No remote
+    /// content, source credentials, or transport bypass is involved in this fixture.
+    private static func prepareDiscovery(store:SQLiteSourceStore) throws {
+        guard try store.load().isEmpty else{return}
+        let coast=SourceDocument(kind:.book,fields:[
+            "bookSourceUrl":.string("https://discovery.example.test/coast"),
+            "bookSourceName":.string("海岸书单"),"bookSourceGroup":.string("小说"),
+            "exploreUrl":.string("最新::/new&&完结::/finished")])
+        let mountain=SourceDocument(kind:.book,fields:[
+            "bookSourceUrl":.string("https://discovery.example.test/mountain"),
+            "bookSourceName":.string("山间书单"),"bookSourceGroup":.string("故事"),
+            "exploreUrl":.string("短篇::/short&&长篇::/long")])
+        let feed=SourceDocument(kind:.rss,fields:[
+            "sourceUrl":.string("https://feeds.example.test/coast"),"sourceName":.string("海岸订阅"),
+            "sourceGroup":.string("随笔"),"sortUrl":.string("今日::/today&&往期::/past"),
+            "ruleArticles":.string("$.items[*]"),"ruleTitle":.string("$.title"),
+            "ruleDescription":.string("$.summary"),"ruleLink":.string("$.link"),
+            "ruleContent":.string("@CSS:article@text")])
+        let other=SourceDocument(kind:.rss,fields:[
+            "sourceUrl":.string("https://feeds.example.test/mountain"),"sourceName":.string("山间订阅"),
+            "sourceGroup":.string("旅行")])
+        _=try store.merge([coast,mountain,feed,other])
+        let categories=try OriginalFeedCategory.categories(feed)
+        for (index,category) in categories.enumerated(){
+            let items:[[String:String]]=[[
+                "title":index==0 ? "海风与灯塔":"山路与晨光",
+                "summary":index==0 ? "这是已经保存在本机的文章摘要，返回列表后仍然可读。":"这是另一个分类的本地文章。",
+                "link":index==0 ? "/story/today":"/story/past"]]
+            let data=try JSONSerialization.data(withJSONObject:["items":items])
+            let plan=try FeedPlan(source:feed,category:category)
+            let response=SourceResponse(data:data,url:URL(string:feed.url)!,status:200,contentType:"application/json",charset:nil)
+            try store.mergeFeed(expected:feed,incoming:plan.parse(response),categoryID:plan.categoryID)
+        }
     }
 
     private static func batchOrigin(_ id:UUID) -> String {

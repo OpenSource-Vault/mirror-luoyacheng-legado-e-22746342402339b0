@@ -33,9 +33,9 @@ final class ReaderNavigationTests: XCTestCase {
         }
         require("导入书源文件")
         require("导入本地书籍")
-        for (tab, expected, name) in [("发现","发现源分组","discover"),("订阅","订阅分组","feeds"),
-                                       ("我的","书源管理","profile"),("书架","搜索书源","shelf")] {
-            let item = control(tab)
+        for (tab, expected, name) in [("发现","发现源分组","discover"),("统计","阅读统计","statistics"),
+                                       ("搜索","搜索","search-root"),("设置","书源管理","settings"),("书架","搜索书源","shelf")] {
+            let item = app.tabBars.buttons.matching(NSPredicate(format:"label == %@",tab)).firstMatch
             XCTAssertTrue(item.waitForExistence(timeout:10),app.debugDescription)
             item.tap()
             require(expected)
@@ -383,7 +383,7 @@ final class ReaderNavigationTests: XCTestCase {
         capture("scroll-moved")
         let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
         center.tap()
-        let back = app.buttons.matching(identifier:"返回").firstMatch
+        let back = app.buttons.matching(identifier:"reader.close").firstMatch
         XCTAssertTrue(back.waitForExistence(timeout:10),app.debugDescription)
         XCTAssertEqual(try measuredY(),y,accuracy:0.5)
         XCTAssertEqual(viewport().frame,frame)
@@ -423,7 +423,7 @@ final class ReaderNavigationTests: XCTestCase {
         let first = page.label
         let center = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
         center.tap()
-        let back = app.buttons.matching(identifier:"返回").firstMatch
+        let back = app.buttons.matching(identifier:"reader.close").firstMatch
         XCTAssertTrue(back.waitForExistence(timeout:10),app.debugDescription)
         capture("toolbar")
         XCTAssertEqual(page.label,first)
@@ -482,4 +482,100 @@ final class ReaderNavigationTests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "海边的信")).firstMatch.waitForExistence(timeout:10))
     }
+    @MainActor func testScrollCopyAndSettingsBackKeepReaderPosition() throws {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_SCROLL"]="reflow"
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        app.launch()
+        require("海边的信",in:app).tap()
+        let text=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","reader.reflow.1.")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout:20),app.debugDescription)
+        let start=app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.74))
+        start.press(forDuration:0.08,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.4)),withVelocity:.slow,thenHoldForDuration:0.4)
+        let before=text.identifier
+        let frame=text.frame
+        text.coordinate(withNormalizedOffset:CGVector(dx:0.4,dy:0.4)).press(forDuration:0.8)
+        let copy=app.buttons.matching(identifier:"reader.selection.copy").firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertTrue(copy.isEnabled,app.debugDescription)
+        copy.tap()
+        XCTAssertTrue(copy.exists)
+        XCTAssertTrue(text.exists,"Copy must retain the continuous UITextView")
+        XCTAssertEqual(text.frame,frame)
+        XCTAssertEqual(text.identifier,before,"Copy must not change the first visible line")
+        copy.tap()
+        app.buttons.matching(identifier:"reader.selection.done").firstMatch.tap()
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        require("界面",in:app).tap()
+        require("字体与排版",in:app).tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label == %@","增加字号")).firstMatch.waitForExistence(timeout:10))
+        app.navigationBars.buttons.firstMatch.tap()
+        require("阅读与翻页",in:app)
+        require("其他设置",in:app)
+        XCTAssertTrue(text.exists,"Back from typography must retain the reading screen")
+        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        XCTAssertEqual(text.identifier,before)
+        capture("selection-copy-and-settings-back")
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        require("目录",in:app).tap()
+        let bottom=app.buttons.matching(identifier:"reader.directory.bottom").firstMatch
+        XCTAssertTrue(bottom.waitForExistence(timeout:10));bottom.tap()
+        app.buttons.matching(identifier:"reader.directory.top").firstMatch.tap()
+        require("清晨的码头",in:app)
+        require("完成",in:app).tap()
+        XCTAssertEqual(text.identifier,before)
+    }
+
+    @MainActor func testPagedCopyKeepsBookAndPage() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        defer{app.terminate()}
+        app.launch();require("海边的信",in:app).tap()
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        let before=page.label
+        page.coordinate(withNormalizedOffset:CGVector(dx:0.35,dy:0.25)).press(forDuration:0.8)
+        let copy=app.buttons.matching(identifier:"reader.selection.copy").firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:10));XCTAssertTrue(copy.isEnabled)
+        copy.tap()
+        XCTAssertTrue(app.textViews.matching(identifier:"reader.selection").firstMatch.exists)
+        app.buttons.matching(identifier:"reader.selection.done").firstMatch.tap()
+        XCTAssertTrue(page.waitForExistence(timeout:10));XCTAssertEqual(page.label,before)
+        capture("paged-copy-keeps-page")
+    }
+
+    @MainActor func testCircularRippleAndRapidTurnsRestoreCommittedPage() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        func open(){app.launch();require("海边的信",in:app).tap()}
+        open()
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        require("界面",in:app).tap()
+        require("阅读与翻页",in:app).tap()
+        let ripple=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","水波纹 · 圆")).firstMatch
+        for _ in 0..<5{if ripple.exists && ripple.isHittable{break};app.swipeUp()}
+        XCTAssertTrue(ripple.exists && ripple.isHittable,app.debugDescription);ripple.tap()
+        app.buttons.matching(identifier:"reader.layout.close").firstMatch.tap()
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout:10))
+        let first=page.label
+        let next=app.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
+        next.tap();next.tap()
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",first),object:page)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:10),.completed)
+        let committed=page.label
+        XCTAssertFalse(committed.isEmpty)
+        capture("circular-ripple-next-page")
+        app.terminate();open()
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        XCTAssertEqual(page.label,committed)
+    }
+
 }

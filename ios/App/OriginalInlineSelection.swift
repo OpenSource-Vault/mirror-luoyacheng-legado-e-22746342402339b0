@@ -3,25 +3,60 @@ import SwiftUI
 import UIKit
 import SigmaCore
 
-struct OriginalInlineSelection:UIViewRepresentable{
+@MainActor struct OriginalInlineSelection:UIViewRepresentable{
     let text:NSAttributedString
     @Binding var selection:NSRange
+    var initialPoint:CGPoint?=nil
     func makeCoordinator()->Coordinator{Coordinator(selection:$selection)}
-    func makeUIView(context:Context)->UITextView{
-        let view=UITextView()
+    func makeUIView(context:Context)->SelectionTextView{
+        let view=SelectionTextView(usingTextLayoutManager:false)
         view.isEditable=false;view.isSelectable=true;view.isScrollEnabled=false
         view.backgroundColor = .clear;view.textContainerInset = .zero;view.textContainer.lineFragmentPadding=0
         view.attributedText=text;view.delegate=context.coordinator
+        view.accessibilityIdentifier="reader.selection"
+        view.initialPoint=initialPoint
         return view
     }
-    func updateUIView(_ view:UITextView,context:Context){
+    func updateUIView(_ view:SelectionTextView,context:Context){
         context.coordinator.selection=$selection
-        if !view.attributedText.isEqual(to:text){view.attributedText=text}
+        if !view.attributedText.isEqual(to:text){
+            let range=view.selectedRange
+            view.attributedText=text
+            if range.location != NSNotFound,range.location<=text.length,range.length<=text.length-range.location{
+                view.selectedRange=range
+            }
+        }
     }
-    final class Coordinator:NSObject,UITextViewDelegate{
+    static func dismantleUIView(_ view:SelectionTextView,coordinator:Coordinator){
+        coordinator.active=false
+        view.delegate=nil
+        view.resignFirstResponder()
+    }
+    final class SelectionTextView:UITextView{
+        var initialPoint:CGPoint?
+        override func layoutSubviews(){
+            super.layoutSubviews()
+            guard bounds.width>0,bounds.height>0,let point=initialPoint else{return}
+            initialPoint=nil
+            guard let position=closestPosition(to:point),
+                  let word=tokenizer.rangeEnclosingPosition(position,with:.word,inDirection:UITextDirection.storage(.forward)) else{return}
+            becomeFirstResponder()
+            selectedTextRange=word
+        }
+    }
+    @MainActor final class Coordinator:NSObject,UITextViewDelegate{
         var selection:Binding<NSRange>
+        var active=true
         init(selection:Binding<NSRange>){self.selection=selection}
-        func textViewDidChangeSelection(_ textView:UITextView){selection.wrappedValue=textView.selectedRange}
+        func textViewDidChangeSelection(_ textView:UITextView){
+            let range=textView.selectedRange
+            // TextKit can report selection during its own layout. Publish after
+            // that pass, and ignore callbacks from a dismantled reader.
+            Task{@MainActor [weak self] in
+                guard let self,self.active,self.selection.wrappedValue != range else{return}
+                self.selection.wrappedValue=range
+            }
+        }
     }
 }
 struct OriginalChapterEditView:View{

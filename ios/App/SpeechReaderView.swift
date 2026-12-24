@@ -9,6 +9,7 @@ import MediaPlayer
     @Published var paused=false
     @Published var offset=0
     @Published var status=""
+    @Published var speaking=false
     private let synthesizer=AVSpeechSynthesizer()
     private var segments:[SpeechSegment]=[]
     private var cursor=0
@@ -20,6 +21,9 @@ import MediaPlayer
     private var remoteTargets:[(MPRemoteCommand,Any)]=[]
     private var voiceID:String?
     private var pageMode=false
+    var onListeningSeconds:((Int)->Void)?
+    private var measuredAt:TimeInterval?
+    private var measuredFraction:TimeInterval=0
     override init(){super.init();synthesizer.delegate=self}
     func start(text:String,at offset:Int,voice:String,voiceID:String?,speed:Double,mediaButtons:Bool,pageMode:Bool,onPosition:@escaping(Int)->Void){
         stop()
@@ -48,6 +52,18 @@ import MediaPlayer
         if paused{if synthesizer.continueSpeaking(){paused=false}}
         else if running,synthesizer.pauseSpeaking(at:.immediate){paused=true}
     }
+    func measureListening(){
+        guard let previous=measuredAt else{return}
+        let now=ProcessInfo.processInfo.systemUptime
+        measuredFraction += max(0,now-previous);measuredAt=now
+        var whole=Int(measuredFraction)
+        measuredFraction -= Double(whole)
+        while whole>0{let part=min(60,whole);onListeningSeconds?(part);whole-=part}
+    }
+    private func setSpeaking(_ value:Bool){
+        if speaking{measureListening()}
+        speaking=value;measuredAt=value ? ProcessInfo.processInfo.systemUptime:nil
+    }
     private func installMediaControls(){
         let commands=MPRemoteCommandCenter.shared()
         for (command,action) in [(commands.playCommand,0),(commands.pauseCommand,1),(commands.togglePlayPauseCommand,2),(commands.stopCommand,3)]{
@@ -66,6 +82,7 @@ import MediaPlayer
         MPNowPlayingInfoCenter.default().nowPlayingInfo=[MPMediaItemPropertyTitle:"阅读 · 语音朗读",MPNowPlayingInfoPropertyPlaybackRate:1.0]
     }
     func stop(){
+        setSpeaking(false)
         let hadAudio=running
         if !remoteTargets.isEmpty{
             for (command,token) in remoteTargets{command.removeTarget(token)}
@@ -75,6 +92,15 @@ import MediaPlayer
         active=nil;running=false;paused=false;callback=nil
         synthesizer.stopSpeaking(at:.immediate)
         if hadAudio{try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)}
+    }
+    nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didStart utterance:AVSpeechUtterance){
+        Task{@MainActor [weak self] in guard let self,self.active===utterance else{return};self.setSpeaking(true)}
+    }
+    nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didPause utterance:AVSpeechUtterance){
+        Task{@MainActor [weak self] in guard let self,self.active===utterance else{return};self.setSpeaking(false)}
+    }
+    nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didContinue utterance:AVSpeechUtterance){
+        Task{@MainActor [weak self] in guard let self,self.active===utterance else{return};self.setSpeaking(true)}
     }
     nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,willSpeakRangeOfSpeechString characterRange:NSRange,utterance:AVSpeechUtterance){
         Task{@MainActor [weak self] in
@@ -87,7 +113,7 @@ import MediaPlayer
     nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didFinish utterance:AVSpeechUtterance){
         Task{@MainActor [weak self] in
             guard let self,self.active===utterance,self.running else{return}
-            self.cursor+=1;self.speakNext()
+            self.setSpeaking(false);self.cursor+=1;self.speakNext()
         }
     }
     nonisolated func speechSynthesizer(_ synthesizer:AVSpeechSynthesizer,didCancel utterance:AVSpeechUtterance){
@@ -102,6 +128,7 @@ import MediaPlayer
     let start:Int
     let onPosition:(Int)->Void
     var pageEnd:Int?=nil
+    var onListeningSeconds:((Int)->Void)?=nil
     @StateObject private var speech=SpeechPlayback()
     @AppStorage("reader.speech.voice") private var voice="zh-CN"
     @AppStorage("reader.speech.voiceID") private var voiceID=""
@@ -109,6 +136,8 @@ import MediaPlayer
     @AppStorage("reader.speech.engine") private var engine="default"
     @AppStorage("reader.speech.mediaButtons") private var mediaButtons=true
     @AppStorage("reader.speech.pageOnly") private var pageOnly=false
+    @AppStorage("reader.history.enabled") private var historyEnabled=true
+    @AppStorage("reader.speech.sleepMinutes") private var sleepMinutes=0
     @State private var speechSettings=false
     private var selectedText:String{
         guard pageOnly,let pageEnd,pageEnd>start,pageEnd<text.utf16.count else{return text}
@@ -122,10 +151,9 @@ import MediaPlayer
     var body:some View{
         NavigationStack{Form{
             Section{
-                Button("朗读设置",systemImage:"gearshape"){speechSettings=true}
+                NavigationLink{settingsPage}label:{Label("朗读设置",systemImage:"gearshape")}.disabled(speech.running)
                 if engine=="baidu" || engine=="ali"{
                     Button("配置在线引擎",systemImage:"globe"){speech.stop();online=true}
-                    Text("此引擎需要你自己的服务账号与已认证 HTTPS 接口；未配置时不会发送正文。").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section("系统朗读"){
@@ -143,12 +171,28 @@ import MediaPlayer
                 }}
                 if speech.running{Text("朗读位置：\(speech.offset) / \(text.utf16.count)").font(.caption.monospacedDigit())}
                 Text(speech.status).font(.caption)
-                Text("朗读当前章节的显示正文；语音依赖设备系统语音，跟随系统朗读范围，按有限间隔保存阅读位置。关闭此界面停止朗读。").font(.caption)
+                if sleepMinutes>0{Label("\(sleepMinutes) 分钟后停止",systemImage:"moon.zzz").font(.caption).foregroundStyle(.secondary)}
             }
         }.navigationTitle("语音朗读").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}}}}
-        .sheet(isPresented:$online){HTTPSpeechView(text:selectedText,start:max(start,began ? speech.offset:start),onPosition:onPosition)}
-        .sheet(isPresented:$speechSettings){
-            NavigationStack{Form{
+        .sheet(isPresented:$online){HTTPSpeechView(text:selectedText,start:max(start,began ? speech.offset:start),onPosition:onPosition,onListeningSeconds:{seconds in if historyEnabled{onListeningSeconds?(seconds)}})}
+        .task{
+            speech.onListeningSeconds={seconds in if historyEnabled{onListeningSeconds?(seconds)}}
+            do{while !Task.isCancelled{try await Task.sleep(for:.seconds(5));try Task.checkCancellation();speech.measureListening()}}catch{}
+        }
+        .task(id:speech.running){
+            guard speech.running,sleepMinutes>0 else{return}
+            do{try await Task.sleep(for:.seconds(sleepMinutes*60));try Task.checkCancellation();speech.stop()}catch{}
+        }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in
+            if let type=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,type==AVAudioSession.InterruptionType.began.rawValue{speech.stop()}
+        }
+        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)){note in
+            if let reason=note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,reason==AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue{speech.stop()}
+        }
+        .onDisappear{speech.stop()}
+    }
+    private var settingsPage:some View{
+            Form{
                 Section("朗读设置"){
                     Toggle("媒体按钮控制",isOn:$mediaButtons)
                     Toggle("只朗读当前页",isOn:$pageOnly)
@@ -156,7 +200,7 @@ import MediaPlayer
                         Text("默认").tag("default");Text("系统语音引擎").tag("system")
                         Text("百度（需配置）").tag("baidu");Text("阿里（需配置）").tag("ali")
                     }
-                    Text("百度、阿里不是免账号的内置语音。本版可通过自有 HTTPS 服务配置，未实现直接云 API 鉴权。").font(.caption).foregroundStyle(.secondary)
+                    Picker("定时停止",selection:$sleepMinutes){Text("关闭").tag(0);ForEach([5,10,15,30,45,60],id:\.self){Text("\($0) 分钟").tag($0)}}
                 }
                 Section("系统 TTS 设置"){
                     Picker("系统声音",selection:$voiceID){
@@ -167,14 +211,10 @@ import MediaPlayer
                     }
                     ReaderNumberRow(title:"语速",value:$speed,range:0.5...2,step:0.05)
                 }
-            }.disabled(speech.running).navigationTitle("朗读设置").readerThemedNavigation().toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){speechSettings=false}}}}
-        }
-        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){note in
-            if let type=note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,type==AVAudioSession.InterruptionType.began.rawValue{speech.stop()}
-        }
-        .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.routeChangeNotification)){note in
-            if let reason=note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,reason==AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue{speech.stop()}
-        }
-        .onDisappear{speech.stop()}
+                Section{DisclosureGroup("朗读帮助"){
+                    Text("系统声音可以在 iOS 设置中安装。朗读保存当前位置；关闭朗读界面会停止播放。在线引擎使用你配置的 HTTPS 服务，发送正文前会确认。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }}
+            }.disabled(speech.running).navigationTitle("朗读设置").readerThemedNavigation()
     }
 }

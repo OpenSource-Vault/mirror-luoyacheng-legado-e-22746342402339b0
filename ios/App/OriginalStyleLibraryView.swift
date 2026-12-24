@@ -6,6 +6,7 @@ import TypographyCore
 struct OriginalStyleLibraryView:View{
     @Binding var preferences:ReadingPreferences
     let shareLayout:Bool
+    var presentedAsSheet=true
     @Environment(\.dismiss) private var dismiss
     @AppStorage("reader.ccssne.customReadStyles") private var stored=Data()
     @State private var styles:[OriginalStyleExchange.Style]=[]
@@ -16,7 +17,9 @@ struct OriginalStyleLibraryView:View{
     @State private var exportFile=SourceJSONFile()
     @State private var message=""
     var body:some View{
-        NavigationStack{
+        if presentedAsSheet{NavigationStack{content}}else{content}
+    }
+    private var content:some View{
             List{
                 Section("默认样式"){
                     ForEach(OriginalReaderStyle.defaults){style in
@@ -32,7 +35,7 @@ struct OriginalStyleLibraryView:View{
                 }
                 if !message.isEmpty{Text(message).font(.caption)}
             }.listStyle(.insetGrouped).navigationTitle("文字背景样式").readerThemedNavigation()
-            .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}};ToolbarItem(placement:.topBarTrailing){Menu{
+            .toolbar{if presentedAsSheet{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}};ToolbarItem(placement:.topBarTrailing){Menu{
                 Button("导入"){importing=true}
                 Button("导出"){do{exportFile=SourceJSONFile(data:try OriginalStyleExchange.encode(styles));exporting=true}catch{message=error.localizedDescription}}.disabled(styles.isEmpty)
                 Button("保存"){name=preferences.originalStyleName ?? "";saving=true}
@@ -46,7 +49,6 @@ struct OriginalStyleLibraryView:View{
             }
             .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"readConfig"){result in if case .failure(let error)=result{message=error.localizedDescription}}
             .task{if !stored.isEmpty{do{styles=try OriginalStyleExchange.decode(stored)}catch{message=error.localizedDescription}}}
-        }
     }
     private func save(_ values:[OriginalStyleExchange.Style]){
         do{stored=values.isEmpty ? Data():try OriginalStyleExchange.encode(values);styles=values}catch{message=error.localizedDescription}

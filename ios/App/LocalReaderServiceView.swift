@@ -85,34 +85,105 @@ import SigmaCore
     @State private var selectedBooks=Set<String>()
     @State private var shareContent=false
     @State private var visible=false
+    @State private var route:PermissionRoute?
+    private enum PermissionRoute:String,Identifiable{case sources,feeds,books,help;var id:String{rawValue}}
     var body:some View{
         Form{
             Section("本机 Web / MCP"){
-                Text(service.status)
-                if service.token.isEmpty{Button("启动只读服务"){confirm=true}.disabled(loading)}
-                else{
+                Label(service.status,systemImage:service.token.isEmpty ? "network":"checkmark.circle")
+                if service.token.isEmpty{
+                    Button{confirm=true}label:{ReaderActionRow(title:"启动只读服务",symbol:"play.circle")}.disabled(loading)
+                }else{
                     Text("http://127.0.0.1:18765/mcp").textSelection(.enabled)
                     Text("Bearer "+service.token).font(.caption.monospaced()).textSelection(.enabled)
-                    Text("GET /getBookSources · /getBookshelf · /getChapterList · /getBookContent · POST /mcp").font(.caption)
                     Button("停止服务",role:.destructive){service.stop()}
                 }
-                Text("仅监听本机回环地址，临时令牌、最多4连接、请求16 KiB、连接5秒。默认仅返回聚合数量。离开页面或切后台停止，不提供局域网控制或写操作。").font(.caption)
             }
-            if service.token.isEmpty{Section("可选书源及 RSS 授权（最多50条）"){
-                Text("选中的书源完整 JSON 可能包含私密字段或密钥。只选择确定可以分享的书源。Keychain 登录会话不会读取。").font(.caption)
-                ForEach(candidates){source in Toggle(source.name,isOn:Binding(get:{selected.contains(source.id)},set:{value in if value,selected.count<50{selected.insert(source.id)}else if !value{selected.remove(source.id)}}))}
-            }
-            Section("可选书架授权（最多20本）"){
-                Text("允许读取所选书籍的完整书架定义与目录，可能包含阅读进度、笔记及书籍地址；不读取登录凭证。默认不读取正文；下方可单独授权已保存正文。").font(.caption)
-                Toggle("同时授权已保存的当前章正文",isOn:$shareContent)
-                ForEach(books){book in Toggle(book.title,isOn:Binding(get:{selectedBooks.contains(book.id)},set:{value in if value,selectedBooks.count<20{selectedBooks.insert(book.id)}else if !value{selectedBooks.remove(book.id)}}))}
-            }
+            Section{
+                permissionLink("书源授权",symbol:"books.vertical",detail:"\(selectedCount(.book)) 项",route:.sources)
+                permissionLink("订阅授权",symbol:"dot.radiowaves.left.and.right",detail:"\(selectedCount(.rss)) 项",route:.feeds)
+                permissionLink("书架授权",symbol:"book.closed",detail:"\(selectedBooks.count) 本",route:.books)
+            }header:{Text("访问权限")}footer:{Text(service.token.isEmpty ? "未选择的资料不会共享。启动前可在下一层选择授权范围。":"停止服务后可以修改本次授权范围。")}
+                .disabled(!service.token.isEmpty || loading)
+            Section{
+                Button{route = .help}label:{ReaderSettingsActionLabel(symbol:"questionmark.circle",title:"使用说明")}
             }
         }.navigationTitle("Web 服务").readerThemedNavigation()
-        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次授权 \(selected.count) 条来源、\(selectedBooks.count) 本书籍的完整定义和目录。当前章正文授权：\(shareContent ? "是":"否")。持有临时令牌的本机客户端可读取。")}
-        .task{visible=true;if let docs=try? await repository.load(){candidates=Array(docs.prefix(500))};if let values=try? await repository.libraryBooks(){books=Array(values.prefix(500))}}
+        .navigationDestination(item:$route){destination in
+            switch destination{
+            case .sources:sourcePermissions(.book)
+            case .feeds:sourcePermissions(.rss)
+            case .books:bookPermissions
+            case .help:serviceHelp
+            }
+        }
+        .confirmationDialog("启动本机只读服务？",isPresented:$confirm){Button("启动"){start()}}message:{Text("本次共享 \(selected.count) 条来源、\(selectedBooks.count) 本书籍。当前章正文：\(shareContent ? "允许":"不允许")。持有临时令牌的本机客户端可读取。")}
+        .task{
+            visible=true
+            if let docs=try? await repository.load(){candidates=Array(docs.prefix(500));selected.formIntersection(Set(candidates.map(\.id)))}
+            if let values=try? await repository.libraryBooks(){books=Array(values.prefix(500));selectedBooks.formIntersection(Set(books.map(\.id)))}
+        }
+        .onAppear{visible=true}
         .onChange(of:scene){_,value in if value != .active{service.stop()}}
-        .onDisappear{visible=false;selected=[];selectedBooks=[];service.stop()}
+        .onDisappear{
+            visible=false;service.stop()
+            // Moving into an authorization page must not erase its selection.
+            if route==nil{selected=[];selectedBooks=[]}
+        }
+    }
+    private func permissionLink(_ title:String,symbol:String,detail:String,route:PermissionRoute)->some View{
+        Button{self.route=route}label:{
+            HStack(spacing:12){
+                ReaderActionRow(title:title,symbol:symbol)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Image(systemName:"chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }.buttonStyle(.plain)
+    }
+    private func selectedCount(_ kind:SourceKind)->Int{candidates.filter{$0.kind==kind && selected.contains($0.id)}.count}
+    private func sourcePermissions(_ kind:SourceKind)->some View{
+        List{
+            Section{
+                if candidates.filter({$0.kind==kind}).isEmpty{ContentUnavailableView("暂无可选来源",systemImage:kind == .book ? "books.vertical":"dot.radiowaves.left.and.right")}
+                ForEach(candidates.filter{$0.kind==kind}){source in
+                    Button{
+                        if selected.contains(source.id){selected.remove(source.id)}else if selected.count<50{selected.insert(source.id)}
+                    }label:{ReaderChoiceRow(title:source.name,symbol:kind == .book ? "book.closed":"dot.radiowaves.left.and.right",selected:selected.contains(source.id))}
+                        .buttonStyle(.plain).disabled(!selected.contains(source.id) && selected.count>=50)
+                }
+            }header:{Text("已选 \(selectedCount(kind)) 项 · 来源合计 \(selected.count)/50")}footer:{Text("选中后会共享来源的完整配置。登录会话不会共享。")}
+        }.navigationTitle(kind == .book ? "书源授权":"订阅授权").readerThemedNavigation()
+    }
+    private var bookPermissions:some View{
+        List{
+            Section{
+                Toggle("共享已保存的当前章正文",isOn:$shareContent)
+            }footer:{Text("默认只共享书籍资料和目录，不共享正文。")}
+            Section("已选 \(selectedBooks.count)/20 本"){
+                if books.isEmpty{ContentUnavailableView("书架暂无书籍",systemImage:"book.closed")}
+                ForEach(books){book in
+                    Button{
+                        if selectedBooks.contains(book.id){selectedBooks.remove(book.id)}else if selectedBooks.count<20{selectedBooks.insert(book.id)}
+                    }label:{ReaderChoiceRow(title:book.title,symbol:"book.closed",selected:selectedBooks.contains(book.id),subtitle:book.author)}
+                        .buttonStyle(.plain).disabled(!selectedBooks.contains(book.id) && selectedBooks.count>=20)
+                }
+            }
+        }.navigationTitle("书架授权").readerThemedNavigation()
+    }
+    private var serviceHelp:some View{
+        List{
+            Section("连接"){
+                Text("服务只允许本机客户端连接。启动后使用显示的地址和临时令牌；离开页面或切到后台时停止。")
+                Text("没有选择资料时，只提供聚合数量；不提供写入操作。")
+            }
+            Section("授权内容"){
+                Text("书源与订阅的完整配置可能含有私密字段，只选择可以分享的项目。不会读取 Keychain 登录会话。")
+                Text("书架资料包含目录、阅读进度、笔记与书籍地址。正文需要单独开启共享。")
+            }
+            Section("接口"){
+                Text("GET /getBookSources · /getBookshelf · /getChapterList · /getBookContent · POST /mcp").font(.footnote.monospaced()).textSelection(.enabled)
+            }
+        }.navigationTitle("使用说明").readerThemedNavigation()
     }
     private func start(){
         guard !loading else{return};loading=true
@@ -122,13 +193,13 @@ import SigmaCore
                 let docs=try await repository.load(),allBooks=try await repository.libraryBooks()
                 guard scene == .active,visible else{return}
                 let shared=docs.filter{doc in selected.contains(doc.id) && candidates.contains(doc)}
-                guard shared.count==selected.count else{return}
+                guard shared.count==selected.count else{service.status="来源已变更，请重新选择授权";return}
                 let sharedBooks=allBooks.filter{selectedBooks.contains($0.id) && books.contains($0)}
-                guard sharedBooks.count==selectedBooks.count else{return}
+                guard sharedBooks.count==selectedBooks.count else{service.status="书籍已变更，请重新选择授权";return}
                 var chapters:[String:[ChapterRecord]]=[:]
                 var content:[String:[Int:String]]=[:]
                 for book in sharedBooks{
-                    let list=try await repository.libraryChapters(bookID:book.id);guard list.count<=5000 else{return};chapters[book.id]=list
+                    let list=try await repository.libraryChapters(bookID:book.id);guard list.count<=5000 else{service.status="目录过大，无法共享此书";return};chapters[book.id]=list
                     if shareContent,let chapter=list.first(where:{$0.index==book.chapterIndex}){
                         let text:String?
                         if let edit=book.chapterEdits[chapter.url]{text=edit.text}
@@ -139,7 +210,7 @@ import SigmaCore
                 }
                 guard scene == .active,visible else{return}
                 service.start(LocalReaderSnapshot(sources:docs.filter{$0.kind == .book}.count,feeds:docs.filter{$0.kind == .rss}.count,books:allBooks.count,sharedSources:shared,sharedBooks:sharedBooks,sharedChapters:chapters,sharedContent:content))
-            }catch{service.stop()}
+            }catch{service.stop();service.status="读取授权资料失败，请重试"}
         }
     }
 }

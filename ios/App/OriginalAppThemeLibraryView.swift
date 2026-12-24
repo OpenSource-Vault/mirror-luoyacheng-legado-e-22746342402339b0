@@ -7,6 +7,7 @@ struct OriginalAppThemeLibraryView:View{
     let currentDay:OriginalAppTheme
     let currentNight:OriginalAppTheme
     let apply:(OriginalAppTheme)->Void
+    var embedded=false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("reader.ccssne.customAppThemes") private var saved=Data()
     @State private var themes:[OriginalAppTheme]=[]
@@ -18,7 +19,9 @@ struct OriginalAppThemeLibraryView:View{
     @State private var document=SourceJSONFile()
     @State private var message=""
     var body:some View{
-        NavigationStack{
+        if embedded{themeList}else{NavigationStack{themeList}}
+    }
+    private var themeList:some View{
             List{
                 Section("默认主题"){ForEach(OriginalAppTheme.defaults){theme in row(theme)}}
                 Section("自定义主题"){
@@ -29,7 +32,7 @@ struct OriginalAppThemeLibraryView:View{
                 if !message.isEmpty{Text(message).font(.caption)}
             }.listStyle(.insetGrouped).navigationTitle("主题列表").readerThemedNavigation()
             .toolbar{
-                ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}
+                if !embedded{ToolbarItem(placement:.cancellationAction){Button("关闭"){dismiss()}}}
                 ToolbarItem(placement:.topBarTrailing){Menu{
                     Button("导入主题"){importing=true}
                     Button("导出主题"){do{document=SourceJSONFile(data:try OriginalAppThemeExchange.encode(themes));exporting=true}catch{message=error.localizedDescription}}.disabled(themes.isEmpty)
@@ -45,7 +48,6 @@ struct OriginalAppThemeLibraryView:View{
             }
             .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"themeConfig"){result in if case .failure(let error)=result{message=error.localizedDescription}}
             .task{if !saved.isEmpty{do{themes=try OriginalAppThemeExchange.decode(saved)}catch{message=error.localizedDescription}}}
-        }
     }
     private func row(_ theme:OriginalAppTheme)->some View{
         Button{apply(theme);dismiss()}label:{

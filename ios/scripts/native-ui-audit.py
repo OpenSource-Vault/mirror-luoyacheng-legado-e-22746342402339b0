@@ -34,8 +34,16 @@ shelf = sources["BookDetailView.swift"]
 for required in ("shelfGroupMenu", "书架排序", "搜索书源", "shelfMenu", "筛选书架", ".fullScreenCover(item:$openingBook"):
     assert required in shelf, required
 reader = sources["ChapterReaderView.swift"]
-for required in (".overlay(alignment:.top)", ".toolbar(.hidden,for:.tabBar)", ".toolbar(.hidden,for:.navigationBar)", 'readerHeaderAction("arrow.left.arrow.right")', 'readerHeaderAction("arrow.clockwise")', 'readerHeaderAction("arrow.down.to.line")', 'readerHeaderAction("ellipsis.circle")'):
+for required in (".overlay(alignment:.top)", ".toolbar(.hidden,for:.tabBar)", ".toolbar(.hidden,for:.navigationBar)", 'readerHeaderAction("chevron.left")', 'readerHeaderAction("arrow.clockwise")', 'readerHeaderAction("arrow.down.to.line")', 'ReaderAnchoredMenu(title:"更多"', 'accessibilityIdentifier("reader.close")', "ReaderCompactSlider"):
     assert required in reader, required
+assert 'DiscoverSubscriptionHub(records:$sources' in root_view
+assert 'ReadingStatisticsView(repository:repository' in root_view
+assert 'rootNavigation:true' in root_view
+assert '.readerThemedNavigation(root:rootNavigation)' in sources['BookSearchView.swift']
+assert 'case shelf,discover,statistics,search,profile' in root_view
+assert 'ReaderPageTurnSurface' in reader
+if '.onChange(of:page)' in reader:
+    assert 'inlineSelection=false' not in reader.split('.onChange(of:page)')[1].split('.onChange(')[0]
 for name in ("OriginalDictionaryView.swift","OriginalTXTTOCRuleView.swift","CleanupSettingsView.swift"):
     assert ".readerBatchBar()" in sources[name], name
 assert "ReaderCacheExportView" in sources["BookDetailView.swift"]

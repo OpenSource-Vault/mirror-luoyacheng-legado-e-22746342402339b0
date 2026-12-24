@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 @MainActor struct OriginalLibraryRecordsView:View{
     let repository:SourceRepository
     let bookmarks:Bool
-    var openBook:((LibraryRecord)->AnyView)?=nil
+    var openBook:((LibraryRecord)->Void)?=nil
     @State private var books:[LibraryRecord]=[]
     @State private var records:[ReaderHistoryEntry]=[]
     @AppStorage("reader.history.enabled") private var recording=true
@@ -47,7 +47,7 @@ import UniformTypeIdentifiers
                 if visible.isEmpty{ContentUnavailableView("暂无阅读记录",systemImage:"clock")}
                 ForEach(visible){entry in
                     if let openBook,let book=books.first(where:{$0.id==entry.id}){
-                        NavigationLink{openBook(book)}label:{historyRow(entry)}
+                        Button{openBook(book)}label:{historyRow(entry)}.buttonStyle(.plain)
                     }else{historyRow(entry)}
 
                 }
@@ -60,11 +60,21 @@ import UniformTypeIdentifiers
                 ToolbarItem(placement:.topBarTrailing){Button("导出",systemImage:"square.and.arrow.up"){exportBookmarks()}.disabled(books.allSatisfy{$0.readingBookmarks.isEmpty})}
             }else{
                 ToolbarItem(placement:.topBarTrailing){Button{searchVisible=true}label:{Image(systemName:"magnifyingglass")}.accessibilityLabel("搜索")}
-                ToolbarItem(placement:.topBarTrailing){Menu{
-                    Picker("排序",selection:$sort){Label("名称",systemImage:"textformat.abc").tag("name");Label("阅读时长",systemImage:"timer").tag("duration");Label("阅读时间",systemImage:"clock").tag("time")}
-                    Toggle("倒序",isOn:$reverse)
-                }label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("排序")}
-                ToolbarItem(placement:.topBarTrailing){Button{recording.toggle()}label:{Image(systemName:recording ? "record.circle.fill":"record.circle")}.accessibilityLabel(recording ? "关闭阅读记录":"开启阅读记录")}
+                ToolbarItem(placement:.topBarTrailing){
+                    ReaderAnchoredMenu(title:"排序",symbol:"arrow.up.arrow.down",width:260){
+                        ReaderMenuButton(title:"阅读时间",symbol:"clock",selected:sort=="time"){sort="time"}
+                        ReaderMenuButton(title:"阅读时长",symbol:"timer",selected:sort=="duration"){sort="duration"}
+                        ReaderMenuButton(title:"书籍名称",symbol:"textformat.abc",selected:sort=="name"){sort="name"}
+                        Divider()
+                        ReaderMenuButton(title:"倒序排列",symbol:"arrow.down",selected:reverse){reverse.toggle()}
+                    }
+                }
+                ToolbarItem(placement:.topBarTrailing){
+                    Button{recording.toggle()}label:{
+                        Label(recording ? "记录中":"已暂停",systemImage:recording ? "clock.badge.checkmark":"pause.circle")
+                            .font(.subheadline).labelStyle(.titleAndIcon)
+                    }.accessibilityLabel(recording ? "暂停阅读记录":"开启阅读记录")
+                }
             }
         }
         .task{await reload()}

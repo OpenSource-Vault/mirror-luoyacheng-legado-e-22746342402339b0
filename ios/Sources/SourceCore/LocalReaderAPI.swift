@@ -3,7 +3,7 @@ import Foundation
 import SigmaCore
 
 public enum ReaderRoute:String,CaseIterable,Sendable{
-    case shelf,discover,feeds,profile
+    case shelf,discover,feeds,profile,statistics,search
     public init?(url:URL){
         guard let parts=URLComponents(url:url,resolvingAgainstBaseURL:false),parts.scheme=="legado-reader",
               parts.user==nil,parts.password==nil,parts.port==nil,parts.query==nil,parts.fragment==nil,

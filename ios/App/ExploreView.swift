@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import SourceCore
 import NetworkCore
@@ -10,119 +11,206 @@ import WebLoginCore
     let transport:AnonymousSearchTransport
     let repository:SourceRepository
     let loginRegistry:LoginRegistry
+    let showsNavigationTitle:Bool
+    @StateObject private var browseState:ExploreBrowseState
     @Environment(\.readerChrome) private var chrome
+    @State private var openedSource:SourceDocument?
     @State private var editing:SourceDocument?
     @State private var searching:SourceDocument?
     @State private var loggingIn:SourceDocument?
     @State private var deleting:SourceDocument?
     @State private var error:String?
-    private var eligible:[SourceDocument]{SourceQuery(kind:.book,enabled:.enabled,sort:.priority).apply(to:records).filter{$0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
-    @State private var selectedID=""
-    @State private var categoryID=""
-    @State private var dynamic:[ExploreCategory]=[]
-    @State private var work:Task<Void,Never>?
-    @State private var message=""
-    @State private var categoryRequestID=UUID()
-    private var selected:SourceDocument?{eligible.first{$0.id==selectedID}}
-    private var categories:[ExploreCategory]{selected == nil ? []:dynamic}
-    private var category:ExploreCategory?{categories.first{$0.id==categoryID} ?? categories.first}
-    @State private var keyword=""
-    @State private var sourceGroup:String?
+
+    init(records:Binding<[SourceDocument]>,transport:AnonymousSearchTransport,repository:SourceRepository,
+         loginRegistry:LoginRegistry,browseState:ExploreBrowseState?=nil,showsNavigationTitle:Bool=true){
+        _records=records;self.transport=transport;self.repository=repository;self.loginRegistry=loginRegistry
+        self.showsNavigationTitle=showsNavigationTitle
+        _browseState=StateObject(wrappedValue:browseState ?? ExploreBrowseState())
+    }
+    private var eligible:[SourceDocument]{
+        SourceQuery(kind:.book,enabled:.enabled,sort:.priority).apply(to:records).filter{
+            $0.discoveryEnabled && !($0.fields["exploreUrl"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        }
+    }
     private var discoveryGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var shown:[SourceDocument]{eligible.filter{source in
-        (sourceGroup == nil || source.groups.contains(sourceGroup ?? "")) && source.matchesHomeQuery(keyword)
+        (browseState.sourceGroup == nil || source.groups.contains(browseState.sourceGroup ?? "")) && source.matchesHomeQuery(browseState.keyword)
     }}
     var body:some View{
         List{
+            if shown.isEmpty{
+                ContentUnavailableView(eligible.isEmpty ? "暂无发现源":"没有匹配的发现源",systemImage:"safari",
+                    description:Text(eligible.isEmpty ? "在书源管理中添加或启用带分类的书源。":"试试其他关键词或分组。"))
+            }
             Section{
-                if shown.isEmpty{ContentUnavailableView(eligible.isEmpty ? "暂无发现源":"没有匹配的发现源",systemImage:"safari",description:Text(eligible.isEmpty ? "请在书源管理中启用带发现规则的书源。":"请清除搜索词或切换分组。"))}
                 ForEach(shown){source in
-                    Button{
-                        work?.cancel();dynamic=[];message=""
-                        selectedID=selectedID==source.id ? "":source.id
-                        if selectedID==source.id{prepare()}
-                    }label:{
-                        HStack{
-                            Text(source.name).font(.system(size:16*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2)
-                            Spacer()
-                            if selectedID==source.id,work != nil{ProgressView()}
-                            Image(systemName:selectedID==source.id ? "chevron.down":"chevron.right").font(.system(size:14)).foregroundStyle(.secondary)
-                        }.frame(minHeight:44)
-                    }.buttonStyle(.plain).contextMenu{
-                        Button("编辑"){editing=source}
-                        Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
-                        if (try? LoginPolicy(source:source)) != nil{Button("登录"){loggingIn=source}}
-                        Button("搜索"){searching=source}
-                        Button("刷新"){work?.cancel();selectedID=source.id;dynamic=[];message="";prepare()}
-                        Button("删除",role:.destructive){deleting=source}
-                    }
-                    if selectedID==source.id{
-                        if categories.isEmpty{
-                            if work != nil{HStack{ProgressView();Button("取消",role:.cancel){cancelCategories()}}.buttonStyle(.borderless).padding(8)}
-                            else if !message.isEmpty{Button("重试"){prepare()}.padding(8)}
-                        }
-                        if !message.isEmpty{Text(message).font(.caption).foregroundStyle(.secondary).padding(8)}
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:145),spacing:10)],spacing:10){
-                            ForEach(categories){item in
-                                NavigationLink{
-                                    CategoryBooksView(source:source,category:item,transport:transport,repository:repository,allowScript:ExploreCategory.usesScript(source))
-                                        .navigationTitle(item.title).readerThemedNavigation()
-                                }label:{
-                                    Text(item.title).font(.system(size:14)).foregroundStyle(.primary)
-                                        .frame(maxWidth:.infinity,minHeight:40).padding(.horizontal,6)
-                                        .background(Color(uiColor:.tertiarySystemFill),in:Capsule())
-                                }.buttonStyle(.plain)
+                    Button{openedSource=source}label:{
+                        HStack(spacing:14){
+                            Image(systemName:"books.vertical").font(.title3).foregroundStyle(chrome.accent).frame(width:30)
+                            VStack(alignment:.leading,spacing:4){
+                                Text(source.name).font(.system(size:16*chrome.fontScale)).foregroundStyle(.primary).lineLimit(2)
+                                if !source.groups.isEmpty{Text(source.groups.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
                             }
-                        }.padding(10)
+                            Spacer(minLength:0)
+                        }.frame(maxWidth:.infinity,minHeight:50,alignment:.leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("discover.source."+source.id)
+                    .contextMenu{
+                        Button("编辑",systemImage:"pencil"){editing=source}
+                        Button("置顶",systemImage:"pin"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
+                        if (try? LoginPolicy(source:source)) != nil{Button("登录",systemImage:"person.crop.circle"){loggingIn=source}}
+                        Button("搜索",systemImage:"magnifyingglass"){searching=source}
+                        Button("刷新分类",systemImage:"arrow.clockwise"){browseState.invalidate(source.id);openedSource=source}
+                        Button("删除",systemImage:"trash",role:.destructive){deleting=source}
                     }
                 }
             }
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("发现").readerThemedNavigation(root:true)
-        .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
+        }
+        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+        .navigationTitle(showsNavigationTitle ? "发现":"").readerThemedNavigation(root:true)
+        .searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选发现源")
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
-                Menu{
-                    Button{sourceGroup=nil}label:{if sourceGroup==nil{Label("全部",systemImage:"checkmark")}else{Text("全部")}}
-                    ForEach(discoveryGroups,id:\.self){name in Button{sourceGroup=name}label:{if sourceGroup==name{Label(name,systemImage:"checkmark")}else{Text(name)}}}
-                }label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("发现源分组")
+                ReaderAnchoredMenu(title:"发现源分组",symbol:"rectangle.3.group",width:260){
+                    ReaderMenuButton(title:"全部",symbol:"square.grid.2x2",selected:browseState.sourceGroup==nil){browseState.sourceGroup=nil}
+                    ForEach(discoveryGroups,id:\.self){name in
+                        ReaderMenuButton(title:name,symbol:"folder",selected:browseState.sourceGroup==name){browseState.sourceGroup=name}
+                    }
+                }
+            }
+            ToolbarItem(placement:.topBarTrailing){
+                NavigationLink{SourceManagerView(kind:.book,records:$records,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"slider.horizontal.3")}
+                    .accessibilityLabel("发现源管理")
+            }
+        }
+        .navigationDestination(isPresented:Binding(get:{openedSource != nil},set:{if !$0{openedSource=nil}})){
+            if let source=openedSource{
+                SourceDiscoveryView(initialSource:source,records:$records,transport:transport,repository:repository,
+                                    loginRegistry:loginRegistry,browseState:browseState)
             }
         }
         .sheet(item:$editing){source in SourceFieldEditor(kind:.book,original:source,repository:repository){records=$0}}
         .sheet(item:$searching){source in NavigationStack{BookSearchView(records:[source],repository:repository,transport:transport,initialSourceID:source.id)}}
         .sheet(item:$loggingIn){source in if let policy=try? LoginPolicy(source:source){NavigationStack{WebLoginView(policy:policy,registry:loginRegistry)}}}
-        .confirmationDialog("删除发现源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}}message:{Text("同时删除对应书源："+(deleting?.name ?? ""))}
+        .confirmationDialog("删除发现源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){
+            Button("删除",role:.destructive){if let source=deleting{change{try await repository.delete(ids:[source.id])};deleting=nil}}
+        }message:{Text("同时删除对应书源："+(deleting?.name ?? ""))}
         .alert("发现",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
-        .onChange(of:records){_,_ in work?.cancel();dynamic=[];selectedID=""
-            if let sourceGroup,!discoveryGroups.contains(sourceGroup){self.sourceGroup=nil}
+        .onChange(of:records){_,_ in
+            browseState.reconcile(records)
+            if let group=browseState.sourceGroup,!discoveryGroups.contains(group){browseState.sourceGroup=nil}
         }
-        .onChange(of:sourceGroup){_,_ in if !shown.contains(where:{$0.id==selectedID}){cancelCategories();dynamic=[];selectedID="";message=""}}
-        .onChange(of:keyword){_,_ in
-            if !shown.contains(where:{$0.id==selectedID}){work?.cancel();dynamic=[];selectedID="";message=""}
+    }
+    private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){
+        Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}
+    }
+}
+
+/// A source opens its own category page. Pushing a category never toggles the
+/// source row or rebuilds the root navigation history.
+@MainActor private struct SourceDiscoveryView:View{
+    let initialSource:SourceDocument
+    @Binding var records:[SourceDocument]
+    let transport:AnonymousSearchTransport
+    let repository:SourceRepository
+    let loginRegistry:LoginRegistry
+    @ObservedObject var browseState:ExploreBrowseState
+    @State private var categories:[ExploreCategory]=[]
+    @State private var work:Task<Void,Never>?
+    @State private var requestID=UUID()
+    @State private var message=""
+    @State private var attempted=false
+    @State private var resumeLoading=false
+    @State private var visible=false
+    @State private var editing:SourceDocument?
+    @State private var loggingIn:SourceDocument?
+    private var source:SourceDocument?{records.first{$0.id==initialSource.id && $0.enabled && $0.discoveryEnabled}}
+    var body:some View{
+        List{
+            if source==nil{
+                ContentUnavailableView("发现源不可用",systemImage:"books.vertical",description:Text("这个书源已被停用或移除，请返回选择其他来源。"))
+            }else{
+                if work != nil{
+                    HStack(spacing:12){ProgressView();Text("正在加载分类");Spacer();Button("取消",role:.cancel){cancelLoading(userInitiated:true)}}
+                        .buttonStyle(.borderless).accessibilityIdentifier("discover.categories.loading")
+                }
+                if !message.isEmpty{
+                    Section{
+                        Text(message).font(.subheadline).foregroundStyle(.secondary)
+                        if work==nil{Button("重新加载",systemImage:"arrow.clockwise"){prepare()}.accessibilityIdentifier("discover.categories.retry")}
+                    }
+                }
+                if let source,!categories.isEmpty{
+                    Section("分类"){
+                        ForEach(categories){category in
+                            NavigationLink{
+                                CategoryBooksView(source:source,category:category,transport:transport,repository:repository,
+                                                  allowScript:ExploreCategory.usesScript(source))
+                                    .navigationTitle(category.title).readerThemedNavigation()
+                            }label:{Label(category.title,systemImage:"text.book.closed").foregroundStyle(.primary).frame(minHeight:44)}
+                        }
+                    }
+                }else if work==nil,message.isEmpty,source != nil{
+                    ContentUnavailableView("暂无分类",systemImage:"square.grid.2x2",description:Text("该书源没有返回可用的分类。"))
+                    Button("重新加载",systemImage:"arrow.clockwise"){prepare()}
+                }
+            }
         }
-        .onDisappear{if work != nil{cancelCategories()}}
+        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}
+        .navigationTitle(source?.name ?? initialSource.name).readerThemedNavigation()
+        .toolbar{
+            ToolbarItem(placement:.topBarTrailing){
+                Menu{
+                    Button("刷新分类",systemImage:"arrow.clockwise"){prepare()}.disabled(source==nil || work != nil)
+                    if let source{
+                        Button("编辑书源",systemImage:"pencil"){editing=source}
+                        if (try? LoginPolicy(source:source)) != nil{Button("登录",systemImage:"person.crop.circle"){loggingIn=source}}
+                    }
+                }label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("分类操作")
+            }
+        }
+        .sheet(item:$editing){source in SourceFieldEditor(kind:.book,original:source,repository:repository){records=$0}}
+        .sheet(item:$loggingIn){source in if let policy=try? LoginPolicy(source:source){NavigationStack{WebLoginView(policy:policy,registry:loginRegistry)}}}
+        .onAppear{
+            visible=true
+            if let source,let saved=browseState.categories(for:source),!resumeLoading{categories=saved;attempted=true}
+            if !attempted || resumeLoading{resumeLoading=false;prepare()}
+        }
+        .onChange(of:source){_,_ in
+            cancelLoading(userInitiated:false);categories=[];attempted=false;browseState.invalidate(initialSource.id)
+            if visible{prepare()}
+        }
+        .onDisappear{
+            visible=false;resumeLoading=work != nil;cancelLoading(userInitiated:false)
+        }
     }
-    private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{records=try await action()}catch{self.error=error.localizedDescription}}}
-    private func cancelCategories(){
-        categoryRequestID=UUID();work?.cancel();work=nil;message="分类加载已取消，可重试"
+    private func cancelLoading(userInitiated:Bool){
+        requestID=UUID();work?.cancel();work=nil
+        if userInitiated{resumeLoading=false;message="分类加载已取消，可重新加载。"}
     }
-    private func prepare(network:Bool=true){
-        guard let source=selected else{return}
-        work?.cancel()
-        let requestID=UUID();categoryRequestID=requestID
-        work=nil;dynamic=[];message=""
+    private func prepare(){
+        guard let source else{return}
+        cancelLoading(userInitiated:false);attempted=true;message=""
         guard let url=URL(string:source.url),let origin=HTTPSOrigin(url) else{
-            message="书源地址不是受支持的 HTTPS 地址，无法加载分类。";return
+            message="书源地址不可用，请在书源设置中检查地址。";return
         }
+        let token=UUID();requestID=token
         work=Task{@MainActor in
-            defer{if categoryRequestID==requestID{work=nil}}
+            defer{if requestID==token{work=nil}}
             do{
                 guard try await repository.load().contains(source) else{throw SearchFailure.permission}
-                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:network)
-                let values=try await ExploreCategory.prepare(source,permission:SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:network,authorization:lease),allowScript:true,transport:network ? transport:nil)
                 try Task.checkCancellation()
-                guard selected==source,categoryRequestID==requestID else{return}
-                dynamic=values;message=values.isEmpty ? "脚本未返回可用分类，可能为空或返回了不支持的地址。":""
-            }catch is CancellationError{}catch{if selected==source,categoryRequestID==requestID{message="分类加载失败："+error.localizedDescription+"。可重试或查看书源设置。"}}
+                guard visible,requestID==token,self.source==source else{return}
+                let lease=try transport.authorize(sourceID:source.id,origin:origin,allowScriptNetwork:true)
+                let permission=SearchPermission(sourceID:source.id,origin:origin,allowScriptNetwork:true,authorization:lease)
+                let values=try await ExploreCategory.prepare(source,permission:permission,allowScript:true,transport:transport)
+                try Task.checkCancellation()
+                guard try await repository.load().contains(source),lease.isActive(capability:.page) else{throw SearchFailure.permission}
+                guard visible,requestID==token,self.source==source else{return}
+                categories=values;browseState.save(values,for:source)
+                message=values.isEmpty ? "书源没有返回可用分类，请检查规则后重试。":""
+            }catch is CancellationError{}catch{
+                if visible,requestID==token,self.source==source{message="分类加载失败："+error.localizedDescription}
+            }
         }
     }
 }
@@ -150,8 +238,11 @@ import WebLoginCore
     @State private var reachedEnd=false
     @State private var pageFailed=false
     @State private var nextPageTask:Task<Void,Never>?
+    @State private var requestID=UUID()
+    @State private var nextPageRequestID=UUID()
     @State private var initialPrompt=false
     @State private var pageActive=false
+    @State private var resumeLoading=false
     var body:some View {
         List{
             if settingsExpanded{requestSection}
@@ -172,10 +263,15 @@ import WebLoginCore
             }label:{ReaderHeaderIcon(name:"ellipsis")}}
         }
         .readerThemedNavigation()
-        .onAppear{pageActive=true;if !initialPrompt{initialPrompt=true;load()}else{loadAvailableCovers()}}
+        .onAppear{
+            pageActive=true
+            if !initialPrompt{initialPrompt=true;load()}
+            else if resumeLoading{resumeLoading=false;load(continuing:loadedPage != nil && page == (loadedPage ?? 0)+1)}
+            else{loadAvailableCovers()}
+        }
         .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
-        .onChange(of:source){_,_ in nextPageTask?.cancel();work?.cancel();hits=[];loadedPage=nil;reachedEnd=true;pageFailed=true;covers.reset();message="书源已更新，请刷新"}
-        .onDisappear{pageActive=false;nextPageTask?.cancel();work?.cancel();covers.cancel()}
+        .onChange(of:source){_,_ in resumeLoading=false;stopLoading();hits=[];loadedPage=nil;reachedEnd=true;pageFailed=true;covers.reset();message="书源已更新，请刷新"}
+        .onDisappear{pageActive=false;resumeLoading=work != nil;stopLoading();covers.cancel()}
     }
     private var resultSection:some View{
             Section{
@@ -213,15 +309,20 @@ import WebLoginCore
     }
     private func scheduleNextPage(){
         guard pageActive,nextPageTask==nil,!reachedEnd,!pageFailed,let loadedPage,loadedPage<100 else{return}
+        let token=UUID();nextPageRequestID=token
         nextPageTask=Task{@MainActor in
-            defer{nextPageTask=nil}
+            defer{if nextPageRequestID==token{nextPageTask=nil}}
             do{try await Task.sleep(for:.milliseconds(200));try Task.checkCancellation()}catch{return}
-            guard pageActive,work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
+            guard pageActive,nextPageRequestID==token,work==nil,!pageFailed,!reachedEnd,self.loadedPage==loadedPage else{return}
             page=loadedPage+1;load(continuing:true)
         }
     }
+    private func stopLoading(){
+        requestID=UUID();nextPageRequestID=UUID()
+        nextPageTask?.cancel();nextPageTask=nil;work?.cancel();work=nil
+    }
     private func cancelLoading(){
-        nextPageTask?.cancel();work?.cancel();covers.cancel();pageFailed=true;message="已取消，可手动重试"
+        resumeLoading=false;stopLoading();covers.cancel();pageFailed=true;message="已取消，可手动重试"
     }
     private func loadAvailableCovers(){
         guard pageActive,!pageFailed,let activePermission else{return}
@@ -232,10 +333,13 @@ import WebLoginCore
         pageFailed=false
         let current=page,post=allowPOST,login=allowLogin,script=allowScript || allowFieldScripts || MainSourceEngine.isMain(source)
         let network=allowScriptNetwork && script && MainSourceEngine.needsNetwork(source)
+        let token=UUID();requestID=token;message=""
         work=Task{@MainActor in
-            defer{work=nil}
+            defer{if requestID==token{work=nil}}
             do{
                 guard try await repository.load().contains(source),let base=URL(string:source.url),let origin=HTTPSOrigin(base) else{throw SearchFailure.permission}
+                try Task.checkCancellation()
+                guard pageActive,requestID==token else{return}
                 let permission:SearchPermission
                 if continuing{
                     guard let existing=activePermission,existing.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
@@ -255,12 +359,15 @@ import WebLoginCore
                 try Task.checkCancellation()
                 guard try await repository.load().contains(source),permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try Task.checkCancellation()
+                guard pageActive,requestID==token else{return}
                 let previous=hits.count
                 if current==1 || loadedPage == nil || current != (loadedPage ?? 0)+1{covers.reset();hits=result;reachedEnd=result.isEmpty}
                 else{var ids=Set(hits.map(\.id));hits.append(contentsOf:result.filter{ids.insert($0.id).inserted});reachedEnd=hits.count==previous}
                 loadedPage=current;reachedEnd=reachedEnd || current>=100;message=hits.isEmpty ? "暂无书籍":""
                 covers.load(hits,sources:[source],repository:repository,transport:transport,permissions:[source.id:permission])
-            }catch is CancellationError{pageFailed=true;message="已取消，可手动重试"}catch{pageFailed=true;message="加载失败："+error.localizedDescription}
+            }catch is CancellationError{
+                if pageActive,requestID==token{pageFailed=true;message="已取消，可手动重试"}
+            }catch{if pageActive,requestID==token{pageFailed=true;message="加载失败："+error.localizedDescription}}
         }
     }
 }

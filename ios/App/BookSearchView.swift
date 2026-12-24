@@ -14,6 +14,7 @@ import SigmaCore
     private var effectiveRecords:[SourceDocument]{managedRecords ?? records}
     let repository:SourceRepository
     let transport:AnonymousSearchTransport
+    var rootNavigation=false
     var switchFrom:LibraryRecord?=nil
     var initialSourceID:String?=nil
     var onSwitched:((LibraryRecord,[ChapterRecord],SourceDocument,SearchPermission)->Void)?=nil
@@ -40,6 +41,9 @@ import SigmaCore
     @State private var persistVariables=false
     @State private var exact=false
     @State private var work:Task<Void,Never>?
+    @State private var requestID=UUID()
+    @State private var showSort=false
+    @State private var showTypes=false
     @State private var hits:[SearchHit]=[]
     @State private var searchPermissions:[String:SearchPermission]=[:]
     @State private var pageActive=false
@@ -69,22 +73,12 @@ import SigmaCore
     var body:some View {
         List {
             if eligible.isEmpty && work==nil{
-                Section{ContentUnavailableView("暂无可搜索书源",systemImage:"books.vertical",description:Text("请在我的 → 书源管理中导入并启用当前类型的 HTTPS 书源。"))}
+                Section{ContentUnavailableView("暂无可搜索书源",systemImage:"books.vertical",description:Text("请在设置 → 书源管理中导入并启用书源。"))}
             }
             if hits.isEmpty && work==nil && executedQuery.isEmpty && switchFrom==nil{
                 Section{HStack{Text("搜索历史");Spacer();Button("清空"){historyData=Data()}.disabled(history.isEmpty)};ForEach(history,id:\.self){term in Button{query=term;if canStart{start()}else{openScope()}}label:{Label(term,systemImage:"clock")}}}
             }
             if !executedQuery.isEmpty{Section{
-                if !status.isEmpty{
-                    HStack{
-                        Text(status).font(.caption).foregroundStyle(.secondary)
-                        Spacer(minLength:4)
-                        if work==nil{
-                            Button("重试"){query=executedQuery;start()}.font(.caption).disabled(chosen.isEmpty)
-                            if outcomes.contains(where:{$0.error != nil}){Button("失败详情"){showLog=true}.font(.caption)}
-                        }
-                    }.buttonStyle(.borderless)
-                }
                 if groups.isEmpty{
                     if work != nil { Text("正在搜索…").foregroundStyle(.secondary) }
                     else if !hits.isEmpty {
@@ -127,7 +121,8 @@ import SigmaCore
             }
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("搜索")
-        .readerThemedNavigation()
+        .readerThemedNavigation(root:rootNavigation)
+        .safeAreaInset(edge:.top,spacing:0){if !executedQuery.isEmpty{searchProgress}}
         .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"书名、作者")
         .onSubmit(of:.search){if canStart{start()}else if work==nil && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{openScope()}}
         .toolbar{
@@ -141,7 +136,7 @@ import SigmaCore
                 }
             }
             ToolbarItem(placement:.topBarTrailing){
-                Menu{searchMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("搜索选项")
+                ReaderAnchoredMenu(title:"搜索选项",symbol:"ellipsis"){searchMenuItems}
             }
         }
         .sheet(item:$editionGroup){group in
@@ -166,15 +161,15 @@ import SigmaCore
             else{selected=Set(eligible.map(\.id))}
             if let old=switchFrom{query=old.title;if canStart{start()}}
         }
-        .sheet(isPresented:$scopeSheet){scopePicker}
-        .sheet(isPresented:$showSourceManager,onDismiss:{
-            Task{@MainActor in
+        .navigationDestination(isPresented:$scopeSheet){scopePicker}
+        .navigationDestination(isPresented:$showSort){sortSelector}
+        .navigationDestination(isPresented:$showTypes){typeSelector}
+        .navigationDestination(isPresented:$advancedSheet){advancedSettings}
+        .navigationDestination(isPresented:$showSourceManager){
+            SourceManagerView(kind:.book,records:Binding(get:{effectiveRecords},set:{managedRecords=$0}),repository:repository,loginRegistry:LoginRegistry(vault:KeychainCookieVault(),authorizationStore:transport.authorizationStore),transport:transport)
+            .onDisappear{Task{@MainActor in
                 if let values=try? await repository.load(){managedRecords=values;selected.formIntersection(Set(eligible.map(\.id)));if selected.isEmpty{selected=Set(eligible.map(\.id))};NotificationCenter.default.post(name:Notification.Name("ReaderSourcesChanged"),object:nil)}
-            }
-        }){
-            NavigationStack{
-                SourceManagerView(kind:.book,records:Binding(get:{effectiveRecords},set:{managedRecords=$0}),repository:repository,loginRegistry:LoginRegistry(vault:KeychainCookieVault(),authorizationStore:transport.authorizationStore),transport:transport)
-            }
+            }}
         }
         .onChange(of:mediaType){_,_ in cancelSearch();selected=Set(eligible.map(\.id));hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
@@ -187,27 +182,47 @@ import SigmaCore
         }
         .onAppear{pageActive=true;loadAvailableCovers()}
         .onChange(of:covers.busy){_,busy in if !busy{loadAvailableCovers()}}
-        .onDisappear{pageActive=false;work?.cancel();covers.cancel()}
+        .onDisappear{pageActive=false;if work != nil{cancelSearch()};covers.cancel()}
     }
     @ViewBuilder private var searchMenuItems:some View{
-        Toggle("精准搜索",isOn:$exact)
-        Button("书源管理",systemImage:"books.vertical"){showSourceManager=true}.disabled(work != nil)
-        if chosen.count==1,let selected=chosen.first{Text(selected.name)}
-        Button("多分组/书源（\(chosen.count)）",systemImage:"rectangle.3.group"){openScope()}.disabled(work != nil)
-        Button{selected=Set(eligible.map(\.id))}label:{if !eligible.isEmpty && chosen.count==eligible.count{Label("全部书源",systemImage:"checkmark")}else{Text("全部书源")}}.disabled(work != nil)
-        ForEach(SourceQuery.groups(in:eligible,kind:.book),id:\.self){name in
-            let ids=Set(eligible.filter{$0.groups.contains(name)}.map(\.id))
-            Button{selected=ids}label:{if !ids.isEmpty && selected==ids{Label(name,systemImage:"checkmark")}else{Text(name)}}.disabled(work != nil)
-        }
-        Menu("排序",systemImage:"arrow.up.arrow.down"){
-            Picker("排序",selection:$sort){Text("相关度").tag(SearchResultSort.relevance);Text("来源数").tag(SearchResultSort.sourceCount);Text("书名").tag(SearchResultSort.title)}
-        }
+        ReaderMenuButton(title:"结果排序",symbol:"arrow.up.arrow.down"){showSort=true}
+        ReaderMenuButton(title:"精准搜索",symbol:"scope",selected:exact){exact.toggle()}
+        ReaderMenuButton(title:"书源管理",symbol:"books.vertical"){showSourceManager=true}.disabled(work != nil)
+        ReaderMenuButton(title:"多选分组",symbol:"rectangle.3.group"){openScope()}.disabled(work != nil)
         if switchFrom==nil && initialSourceID==nil{
-            Menu("书籍类型"){
-                Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}
-            }
+            ReaderMenuButton(title:"书籍类型",symbol:"text.book.closed"){showTypes=true}.disabled(work != nil)
         }
-        if !failedEligibleIDs.isEmpty{Button("重试失败书源"){selected=failedEligibleIDs;query=executedQuery;start()}.disabled(work != nil)}
+        Divider()
+        ReaderMenuButton(title:"高级设置",symbol:"slider.horizontal.3"){advancedSheet=true}.disabled(work != nil)
+        if !failedEligibleIDs.isEmpty{ReaderMenuButton(title:"重试失败书源",symbol:"arrow.clockwise"){selected=failedEligibleIDs;query=executedQuery;start()}.disabled(work != nil)}
+    }
+    private var searchProgress:some View{
+        VStack(alignment:.leading,spacing:6){
+            HStack{
+                Label("已完成 \(outcomes.count) / \(total) 个书源",systemImage:work == nil ? "checkmark.circle":"arrow.triangle.2.circlepath").font(.subheadline.monospacedDigit())
+                Spacer()
+                if work != nil{Button("停止"){cancelSearch()}}
+                else{Button("重试"){query=executedQuery;start()}.disabled(chosen.isEmpty)}
+                if outcomes.contains(where:{$0.error != nil}){Button{showLog=true}label:{Image(systemName:"exclamationmark.circle")}.accessibilityLabel("查看失败原因")}
+            }
+            if work != nil{ProgressView(value:Double(outcomes.count),total:Double(max(1,total)))}
+            else if !status.isEmpty{Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+        }.padding(.horizontal,16).padding(.vertical,10).background(chrome.background)
+    }
+    private var sortSelector:some View{
+        List{
+            Button{sort = .relevance;showSort=false}label:{ReaderChoiceRow(title:"相关度",symbol:"sparkle.magnifyingglass",selected:sort == .relevance)}
+            Button{sort = .sourceCount;showSort=false}label:{ReaderChoiceRow(title:"来源数",symbol:"books.vertical",selected:sort == .sourceCount)}
+            Button{sort = .title;showSort=false}label:{ReaderChoiceRow(title:"书名",symbol:"textformat.abc",selected:sort == .title)}
+        }.buttonStyle(.plain).navigationTitle("结果排序").readerThemedNavigation()
+    }
+    private var typeSelector:some View{
+        List{
+            Button{mediaType = .text;showTypes=false}label:{ReaderChoiceRow(title:"小说",symbol:"book.closed",selected:mediaType == .text)}
+            Button{mediaType = .image;showTypes=false}label:{ReaderChoiceRow(title:"漫画",symbol:"photo.on.rectangle",selected:mediaType == .image)}
+            Button{mediaType = .audio;showTypes=false}label:{ReaderChoiceRow(title:"听书",symbol:"headphones",selected:mediaType == .audio)}
+            Button{mediaType = .video;showTypes=false}label:{ReaderChoiceRow(title:"视频",symbol:"play.rectangle",selected:mediaType == .video)}
+        }.buttonStyle(.plain).navigationTitle("书籍类型").readerThemedNavigation()
     }
     private var availableGroups:[String]{SourceQuery.groups(in:eligible,kind:.book)}
     private var filteredSources:[SourceDocument]{eligible.filter{sourceFilter.isEmpty || $0.name.localizedCaseInsensitiveContains(sourceFilter) || $0.url.localizedCaseInsensitiveContains(sourceFilter) || $0.groups.contains(where:{$0.localizedCaseInsensitiveContains(sourceFilter)})}}
@@ -222,9 +237,10 @@ import SigmaCore
         scopeMode=draftSource==nil ? 0:1;sourceFilter="";scopeSheet=true
     }
     private var scopePicker:some View{
-        NavigationStack{
+        Group{
             List{
                 Section{Picker("搜索范围",selection:$scopeMode){Text("分组").tag(0);Text("书源").tag(1)}.pickerStyle(.segmented)}
+                Section{Button{draftGroups=[];draftSource=nil;selected=Set(eligible.map(\.id));scopeSheet=false}label:{ReaderChoiceRow(title:"全部书源",symbol:"books.vertical",selected:selected==Set(eligible.map(\.id)))}}
                 if scopeMode==0{
                     Section{
                         ForEach(availableGroups,id:\.self){name in
@@ -241,14 +257,13 @@ import SigmaCore
                         }
                     }
                 }
-            }.listStyle(.insetGrouped).navigationTitle("多分组/书源").readerThemedNavigation()
+            }.listStyle(.insetGrouped).navigationTitle("多选分组").readerThemedNavigation()
                 .modifier(ReaderScopeSearch(enabled:scopeMode==1,keyword:$sourceFilter))
                 .toolbar{
                     ToolbarItem(placement:.cancellationAction){Button("取消"){scopeSheet=false}}
                     ToolbarItem(placement:.confirmationAction){Button("确定"){applyScope()}}
                 }
-                .safeAreaInset(edge:.bottom){Button("全部书源",systemImage:"books.vertical"){selected=Set(eligible.map(\.id));scopeSheet=false}.readerGlassButton().padding(.bottom,8)}
-        }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+        }
     }
     private func applyScope(){
         if scopeMode==0{
@@ -259,7 +274,7 @@ import SigmaCore
         selected.formIntersection(Set(eligible.map(\.id)));scopeSheet=false
     }
     private var advancedSettings:some View{
-        NavigationStack{
+        Group{
             List{
                 Section{
                     if switchFrom==nil && initialSourceID==nil{Picker("类型",selection:$mediaType){Text("小说").tag(BookSourceType.text);Text("漫画").tag(BookSourceType.image);Text("听书").tag(BookSourceType.audio);Text("视频").tag(BookSourceType.video)}.disabled(work != nil)}
@@ -271,14 +286,15 @@ import SigmaCore
                     Toggle("使用已选来源的登录会话",isOn:$allowLogin).disabled(work != nil)
                     if work != nil{Button("取消搜索",role:.cancel){cancelSearch()}}
                     else{Button("搜索"){advancedSheet=false;start()}.disabled(!canStart)}
-                    Text("搜索会向已选的启用书源发送关键词并加载同源封面。默认匿名 HTTPS，JS 仅限隔离计算。POST、脚本联网、登录和变量保存为可选高级权限。仅选择可信且有权访问的来源。").font(.caption).foregroundStyle(.secondary)
+                    DisclosureGroup("访问与权限说明"){Text("搜索会访问所选书源。登录、脚本联网和变量保存使用各来源已有授权。").font(.caption).foregroundStyle(.secondary)}
                 }
             }.listStyle(.insetGrouped).navigationTitle("高级设置").readerThemedNavigation()
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){advancedSheet=false}}}
         }
     }
     private func cancelSearch(){
-        stopCoverLoading=true;work?.cancel();covers.cancel()
+        stopCoverLoading=true;requestID=UUID();work?.cancel();work=nil;covers.cancel()
+        if !executedQuery.isEmpty{status="搜索已停止，保留已完成结果"}
     }
     private func loadAvailableCovers(){
         guard pageActive,!stopCoverLoading,!executedQuery.isEmpty else{return}
@@ -299,15 +315,16 @@ import SigmaCore
         remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
         hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
         let coordinator=SearchCoordinator(transport:transport)
+        let currentRequest=UUID();requestID=currentRequest
         work=Task { @MainActor in
-            defer{work=nil}
+            defer{if requestID==currentRequest{work=nil}}
             do {
                 for offset in stride(from:0,to:sources.count,by:12){
                     try Task.checkCancellation()
                     let batch=Array(sources.dropFirst(offset).prefix(12))
                     try await coordinator.search(sources:batch,keyword:keyword,permissions:permissions,allowScript:script){result in
                     await MainActor.run {
-                        guard !Task.isCancelled,eligible.contains(where:{current in sources.contains(where:{$0.id==result.sourceID && $0==current})}) else { return }
+                        guard requestID==currentRequest,!Task.isCancelled,eligible.contains(where:{current in sources.contains(where:{$0.id==result.sourceID && $0==current})}) else { return }
                         outcomes.append(result)
                         hits.append(contentsOf:result.hits)
                         status="已完成 \(outcomes.count)/\(total) 个书源"
@@ -316,10 +333,11 @@ import SigmaCore
                 }
                 }
                 try Task.checkCancellation()
+                guard requestID==currentRequest else{return}
                 status="搜索结束 · \(hits.count) 条结果 · \(outcomes.filter{$0.error != nil}.count) 个书源失败"
                 if !Task.isCancelled{loadAvailableCovers()}
-            }catch is CancellationError{status="搜索已取消，保留已完成结果"}
-            catch{status="搜索未完成："+SearchDiagnostic.message(error)}
+            }catch is CancellationError{if requestID==currentRequest{status="搜索已取消，保留已完成结果"}}
+            catch{if requestID==currentRequest{status="搜索未完成："+SearchDiagnostic.message(error)}}
         }
     }
 }
