@@ -1,39 +1,42 @@
 # 阅读 iOS 开发交接 · 2026-12-25（北京时间）
 
-[开发分支](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/tree/codex/ios-legado-completion) 从 `legado-E-iOS` 的 `d69256dfb8af4bf0953e67b97af237207656d441` 建立。首次检查远端没有同名分支，检出后工作区干净。[Draft PR #2](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/2) 以 `legado-E-iOS` 为目标。未合并、改标签或发布。项目名、图标、Bundle ID、最低系统、主题和许可证沿用原仓库。
+[当前分支](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/tree/codex/ios-reader-experience-20261225) 的 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 以 `codex/ios-legado-completion` 为目标。[Draft PR #2](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/2) 仍指向 `legado-E-iOS`。没有合并、发版、打标签或运行 Stage F。保留项目身份、图标、GPL 与依赖归属。
 
 ## 当前交付
 
-**[下载 iPhone / iPad 未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941/artifacts/17794186695)**。解压 GitHub 的外层产物即可取得 `Reader-iOS-dev-b9528987034b-unsigned.ipa`、`SHA256SUMS.txt` 和 `BUILD-INFO.txt`。适用 iOS / iPadOS 17+，安装前需要合法签名。本次只做开发验证，版本字段沿用 1.0.0 / rc.12 / 36，按文件名和构建清单区分历史发行包。
+**[下载 iPhone / iPad 未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17828026235)**，1.0.0 RC.13 / Build 37，iOS 与 iPadOS 17+。解压 Actions 的外层 ZIP，取出 `Reader-iOS-dev-ce180fa80e45-unsigned.ipa`、`BUILD-INFO.txt` 和 `SHA256SUMS.txt`。先核对摘要并备份原数据。设备上安装需要合法的签名和匹配的描述文件，覆盖升级还要保持应用身份及签名兼容。未做安装或真机验收。
 
-- [构建提交 b952898](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/b9528987034b6a95ce18e7e51876666030705aaf) 的 [手动 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941) 成功。后续交接提交只改文档。Stage F、创建发行和标签操作均未执行。
-- 文件大小 8,883,938 字节。IPA 本身的 SHA-256 为 `dcf4217720b3346cf1eeb6fa5d44a4040261bd7aeb4ce6c066d71ad51e3fda13`。
-- GitHub 上的 IPA 和设备应用保留 30 天，模拟器记录 14 天，测试日志 7 天。工作区另存 IPA、校验清单、日志、模拟器记录和按设备与场景命名的原始 PNG。
+- [构建提交](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/ce180fa80e4577dafa40feeaae5da94a9f06dd36) 为 `ce180fa80e4577dafa40feeaae5da94a9f06dd36`。[手动 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 启用 `build_device=true`。此后交接提交仅改 Markdown，验证以构建提交为准。
+- IPA 共 9,450,887 字节，SHA-256 为 `2b0a7e3cb9e04b6646844b78cadabd0712337a555ec05b4ec76d74dcb52ffca0`。
+- Actions 保留 IPA 及构建中间包 30 天、模拟器记录 14 天、日志 7 天。工作区 `outputs/ce180fa80e45/` 另存 IPA、校验清单、日志、原始截图与模拟器记录。
 
 | 验收项 | 实际结果 |
 | --- | --- |
-| [编译和测试日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941/artifacts/17794765544) | Xcode 26.3、Swift 6.2.4、iOS 及模拟器 SDK 26.2。Swift 共 479 项，475 通过、4 项缺私有输入跳过、0 失败。XcodeGen、模拟器、ARM64 Release、原生界面 SDK 检查及 IPA 校验通过 |
-| [设备应用中间包](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941/artifacts/17793070579) | 下载后核对工作流产物摘要、提交清单和 IPA 摘要，重跑 `verify-ipa.py`。IPA 的 25 个文件与同次设备应用逐一比对一致。Mach-O 为 ARM64、iPhoneOS、最低 17.0、SDK 26.2，设备族 1 和 2，无代码签名或描述文件 |
-| [模拟器原图及运行记录](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941/artifacts/17794970134) | iPhone 17 和 iPad Air 11 英寸（M2）均为 26.2，各 8 项 XCUITest 通过，共 16 次。保留 76 张实际 PNG，覆盖分组、当前章、额度提示、任务操作、重启、改字号、旋转和跨章定位。未做签名和安装，真机待验收 |
+| [构建和测试日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827961574) | Xcode 26.3、Swift 6.2.4、设备及模拟器 SDK 26.2。工程生成、模拟器、ARM64 Release、原生界面 SDK 检查通过。Swift 505 项中 501 通过，4 项缺外部输入跳过，0 失败 |
+| [设备应用中间包](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17825588288) | 下载后核对 Actions 摘要、构建清单及 IPA 校验和，重跑 `verify-ipa.py`。IPA 和同次设备应用 25 个文件逐项一致。ARM64 iPhoneOS、最低 17.0、设备族 1 和 2、`org.opensourcevault.legado.reader`，无签名和描述文件 |
+| [模拟器原图和记录](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827702726) | iPhone 17 及 iPad Air 11 英寸（M2）均为系统 26.2，各 16 项 XCUITest 通过，共 32 次。保留 104 张原始 PNG，亮暗和大字截图仅覆盖首屏 |
 
-两类模拟器均用 ReaderNavigationTests 点击原生控件。书籍与网络响应由 Debug 模拟器的隔离测试库生成，存储使用 SQLite，未访问外部站点。
+## 本轮变化与证据
 
-- 在空队列全选两本书，选择「下载整本」并确认。第一本已存 1/2 章后暂停，确认两本可继续。继续后再次暂停，选择「取消任务并保留下载」。终止重开，确认第一本仍有 1/2 章，两本均无批量任务。另一个用例从已排队状态开始，离页返回后终止重开，继续直至两本均为 2/2 章。
-- 已有另一个分组的待下载任务时，筛选「海岸」并全选两本。各有四章，从第 2、3 章开始，完成后分别保存 3/4 和 2/4 章。清除筛选后另一组待下载的书保留原任务，仍为 0/4 章。原图名称为 batch-group、batch-current 和 batch-unaffected。
-- 两本同源书使用一次请求的测试上限。首章保存后额度耗尽，两本均暂停，提示书源、涉及本数、原因和重试时间。离页返回仍无法提前继续。终止进程后保留已存 1/2 章，旧时间不再显示，用户点击继续后两本完成。对应 quota-paused、quota-reopened 和 quota-finished。额度窗口到期和请求排空由可控时钟单元测试覆盖，未在界面等待实际的半小时。
-- 滚动模式实际拖动后显隐工具栏，终止重开，比较 UITextView 的实际偏移和视口尺寸。新增用例从「界面 → 字体与排版」点两次加号，确认实际字体增加 1 点。改字号后和横屏时首行字符范围均包含操作前的锚点。回转竖屏、切到下一章滚动、终止重开、返回前一章并再前进，比较字号、顶部行字符范围及偏移，位置误差上限为 0.5 点。
-- 两端分别将原图全宽、纵向 22% 到 78% 解码为 RGB。scroll-moved 与 scroll-reopened、reflow-adjusted 与 reflow-portrait、reflow-adjusted 与 reflow-return、reflow-next 与 reflow-reopened 共八组同布局对照的像素差均为零。横屏与竖屏分别核对锚点，未直接比较不同布局的像素。
-- 保留主标签切换、搜索返回、分页阅读工具栏、翻页、重启和横竖屏测试。亮暗和大字截图只覆盖首屏。联网导入、多分组同书取消、章节边缘回拉、飞行模式和系统后台尚未覆盖界面回归。
+接手时 [f852d3f](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/f852d3f56d6eb1080bd559942f9c4fe428d929a7) 包含候选代码 `a345254`。上一开发包 [b952898](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941) 来自 PR #2。中间运行含失败和一次已通过的中间构建，见[问题、逐项回归和运行记录](READER-EXPERIENCE-20261225.md)。本次未读取到原始参考图和用户设备崩溃日志，沿用已有图片映射，不能从测试通过推断所有退出原因。
 
-编译日志仍有三个设置视图未使用 `origin` 的警告和 WebLoginSession 的异步 API 建议。一次旋转成功不能排除系统时序问题，旧系统、真机及多窗口需继续复测。
+- `7c01584`、`73c7e8c` 改进选择范围、搜索取消、订阅恢复、TTS 管理、排版预览与单位。双端实际长按、复制和返回，分页可继续翻页，滚动时保留首行。TXT、字典多选打开管理菜单，TTS 编辑回退、取消批量删除及只删除第二行均已验证。
+- `c5b8b39` 改为同书和唯一章节匹配后再按内容摘要或唯一段落定位。分组与入架由同一事务保存。`01a0523` 调整阅读及听书计时、跨午夜拆分、过渡取消和滑块。`1df1031` 补 UTF-32、EPUB 分节锚点和插图归属。
+- `8474b35` 到 `096c3ff` 修正编译错误、iPad 底栏、筛选、标题宽度、设置和章节按钮点击区域及测试目标。发现反复进入返回、来源切换、订阅缓存阅读、收藏和分类回退均在两端通过。
+- `b369c45`、`ce180fa` 修正阅读历史回调和整行点击，滑块只在有效松手或辅助功能调整时提交。两端从书架历史打开上次页面，拖动滑块，退出再从历史打开，核对新页面与返回列表。见 `history-slider`、`history-return`、`speech-delete-one`。
+- 编译测试使用生成数据和隔离的模拟器书库。`testImportThroughOfflineReopen` 贯通书源、搜索、详情、目录、正文、进度、下载、清缓存与离线重开。普通分页和独立脚本一万章用例分别耗时 19.482 秒、4.746 秒，只补末尾缺章，未发一万次网络请求。双端另测按组从各自当前章下载、全本建批、暂停、继续、取消保留已存正文、额度提示、离页和重启恢复。
+- 对每端的 `scroll-moved` 与 `scroll-reopened`、`reflow-adjusted` 与 `reflow-portrait`、`reflow-adjusted` 与 `reflow-return`、`reflow-next` 与 `reflow-reopened`，取原图全宽、纵向 22% 至 78% 比较 RGB，八组差异均为零。横竖屏通过首行字符锚点核对，不跨布局比像素。
+- 外部书源与 RSS、签名更新、系统中断、后台及真实飞行模式保留待验收。当前只支持简繁转换，未接入自动语言翻译。四种动效只对圆纹做了连续点击和重启界面回归，其他动效仍需测跨章、旋转与真机性能。
+
+最新包中阅读历史未使用视图和导入局部变量的编译警告已消除。登录会话及其用例仍有异步接口建议。Intel 备用执行器历史上遇到动态库加载故障及界面超时，当前成功结果来自 macOS ARM 执行器。未为 Intel 问题更改依赖或降低门禁。
 
 ## 依据与版本
 
-- 本次授权恢复开发并允许独立分支。README 和 USER-FIRST-UI 的日常操作、四个独立导航栈、原生工具栏和阅读浮层优先。历史移植记录用于核对功能和数据，暂停、仅原分支和逐屏还原等旧要求已被本次授权取代。
+- 本次授权恢复开发并允许独立分支。README 和 USER-FIRST-UI 的日常操作、五个主标签各自的导航栈、原生工具栏和阅读浮层优先。历史移植记录用于核对功能和数据，暂停、仅原分支和逐屏还原等旧要求已被本次授权取代。
 - Android 语义只对照 [CCSSNE/legado 固定提交](https://github.com/CCSSNE/legado/tree/aa8819f383933923c4355801420e531aa80482f5)。已读取该版 BookInfo.kt 第 148–159 行和 WebBook.kt 第 211–235 行。普通网文使用目录，文件书走下载链接。更新前脚本由 `runPerJs` 控制。其他上游的设计借鉴保留出处，不作本次行为一致的证据。
 - [RC.12 历史运行](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/47854275453) 的构建、发布候选作业成功，[旧标签和附件](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/releases/tag/ios-v1.0.0-rc.12) 对应 `8190e74144ae2a67114f9de1c2c5652884d350cd`，Build 36 有未签名 IPA。此次没有签名安装或真机结论。以后发行前须整体更新 Stage F 版本、脚本、门禁、附件和说明。
 
-## 迭代记录与复验方法
+## PR #2 迭代记录与复验方法
 
 - [b952898](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/b9528987034b6a95ce18e7e51876666030705aaf) 增加分组和筛选范围、当前章身份校验、配额等待与按章节恢复滚动位置。上轮 [8f942c1 的验证和产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51634342251) 为 470 项 Swift 测试通过、4 项跳过、10 次界面测试及 48 张原图。
 
@@ -55,9 +58,11 @@
 - `50563bdd27b9d2c888e30a69c8e381ccfb3e0e7e` 使用 XCUITest 在模拟器内点击原生控件，新增横竖屏声明。独立的 Debug 模拟器书库使用生成的正文、真实 SQLite 和离线存储接口，不注册网络书源，也不向用户库写入数据。实际点击测试与本地书源链分开验收。
 - 本机 Windows 10.0.26100 无 Xcode、iOS SDK 和原生 Swift。WSL Swift 6.1.2 的完整 `swift test -j 4` 在原始基线上因 Apple ImageIO 等依赖无法构建。抽取未改源码的 SigmaCore、SourceCore 和 SourceCoreTests 运行，基线 28 项、修改后 29 项均通过。全量 Swift 解析、包清单、脚本语法、原生界面检查及桥接清单独立检查。清单 157 项、136 个不同名称、69 项仅名称，零项具备清单定义的对照验证。
 - 性能抽样使用 WSL 优化构建，合成 1,201 / 6,001 / 10,000 章任务，100 次解码和相等比较约 86 / 474 / 986 ms。已验证的同尺寸缓冲区直接比较约 0.16 / 0.51 / 0.79 ms。仅测比较环节，未计数据库、网络及 UI。任务启动仍解码校验一次，请求前和事务内校验原始记录。待用 Instruments 实测启动、长篇、内存和磁盘。
-- 仅限任务分支手动执行 `gh workflow run ios-ci.yml --ref codex/ios-legado-completion -f stage=E -f build_device=true`。先用 `gh run list --commit <完整提交>` 查重。普通提交不会启动完整构建，未改 `.github/ios-ci-request`。检查 build 作业中实际执行的步骤。发布作业按设计跳过。
+- PR #3 复验手动执行 `gh workflow run ios-ci.yml --ref codex/ios-reader-experience-20261225 -f stage=E -f build_device=true`。先用 `gh run list --commit <完整提交>` 查重。普通提交不会启动完整构建，未改 `.github/ios-ci-request`。检查 build 作业中实际执行的步骤。发布作业按设计跳过。
 
 ## 功能与兼容性台账
+
+[本轮 15 项小说功能对照及 24 项验收记录](READER-EXPERIENCE-20261225.md) 包含新增及变更行为。以下保留历次测试的限制与测量，耗时仅对应原运行。
 
 位置均相对 `ios/`，模块名对应 `Sources/` 和 `Tests/`。验证范围以所列方法为限。
 
@@ -81,7 +86,7 @@
 | 系统后台 | 平台差异 | App/OfflineDownloadView、ReaderApp | iOS 可挂起进程，脚本类下载不能保证持续后台执行 | 依据 SQLite 中任务和已保存 URL 手动继续。真机待测锁屏、网络切换、强退后恢复 |
 | TXT / EPUB | 部分支持 | LocalBookCore/TXTImporter、EPUBImporter | 无 BOM 文本探测、长行处理（TXT 输入 16 MiB，解码后 32 MiB，最多 4096 章）和嵌套结构容器拆分。保留原文件及本地正文限制 | TXTTests、EPUBTests。超大文件、复杂样式、插图和嵌套锚点需更多实书，未引入 DRM 支持 |
 | 阅读扩展与评论 | 部分支持 | App/ChapterReaderView、TypographyCore、ContentCore | 保留书签、历史、摘录、字典、净化、搜索和已有来源评论。按可构造的请求显示章评或段评。仅有统计时只读，段落不唯一不显示气泡 | CleanupPagingReviewTests 校验能力和唯一段落。待对照真实段评、系统字典、字体预览和长章重排 |
-| 备份与同步 | 部分支持 | StorageCore/SQLiteSourceStore、StorageCoreTests | 复用事务和现有备份格式，刷新丢失当前章或下载时阻止破坏性替换。无新增数据库表 | 回放备份恢复及失败回滚。WebDAV 真实服务、冲突和跨版本大库待验 |
+| 备份与同步 | 部分支持 | StorageCore/SQLiteSourceStore、StorageCoreTests | 增加 `reader_activity` 表。备份 v2 包含历史及活动，v1 导入保留已有统计。刷新丢失当前章或下载时阻止破坏性替换 | 回放备份恢复及失败回滚。WebDAV 真实服务、冲突和跨版本大库待验 |
 | 订阅与媒体 | 部分支持 | RSSCore/FeedPlan、App | Atom 相对链接继承 xml:base，过滤含凭据链接。保留漫画、朗读和音视频模块 | FeedTests 回放。媒体会话、中断恢复和真源操作待验证 |
 | Android 桥接 | 平台差异 | RuleEngine、WebLoginCore、scripts/bridge-contract-report.py | 受限脚本环境、系统网页会话及原生请求代替 Android 专属 API。禁止按名称存在推断一致性 | 保留桥接清单，按失败样例增补双端行为测试。Web 管理、MCP、复杂调度仍列 P3 |
 
@@ -97,11 +102,11 @@
 - 批量下载使用普通同源 GET。需要登录、POST 或脚本的来源无法靠批量操作取得这些能力。用户可在任务详情中确认移出队列并使用当前书源的单本规则。书源内容变更后暂停该书，已保存正文不动。原有单书记录没有批次字段，按原格式读取。新批次只增加可选批次号、顺序和书源摘要，批次内按选择列表顺序执行，不承诺多批次间先后顺序。单次选择的任务编码合计最多 32 MiB。
 - 每个书源在进程内共享 5000 次请求、1 GiB 接收量、4 个并发名额。请求或流量耗尽后至少等到当前窗口结束（从起点计至少 30 分钟，覆盖耗尽前授权的有效期），且所有请求均已释放，才能通过用户主动继续下载开启下一窗口。普通请求、重试、切换书籍和提前点击均不刷新已耗尽额度。旧操作不能使用新窗口。站点的 HTTP 429 需另行等待。任务和落库进度可跨进程恢复，内存限额计数不跨进程持久化。
 - 离线容量沿用 256 MiB。首次使用旧库时在同一事务汇总存量并创建插入、更新、删除触发器。后续写入按字节累计，支持目录级联删除和恢复。Windows 上用 Python SQLite 3.49.1 提取项目建表及触发器语句，内存库一万行，重复写入、更新、级联删除及回滚后与全表求和一致。五组各 100 次用量查询耗时中位数由 293.65 ms 降至 0.15 ms。此测量仅含查询，不含正文解析、磁盘和设备 UI。
-- 本机 WSL Swift 6.1.2 的独立可移植子集执行 36 项通过，含 29 项书源、2 项配额及 5 项滚动锚点测试。配额测试编入原始授权类、HTTPSOrigin、请求类型及 CookieVault 协议。Swift 语法解析、工作流 YAML、原生界面扫描和桥接清单通过。完整测试以同一代码提交的 macOS 结果为准。
+- PR #2 在本机 WSL Swift 6.1.2 的独立可移植子集执行 36 项通过，含 29 项书源、2 项配额及 5 项滚动锚点测试。配额测试编入原始授权类、HTTPSOrigin、请求类型及 CookieVault 协议。Swift 语法解析、工作流 YAML、原生界面扫描和桥接清单通过。完整测试以同一代码提交的 macOS 结果为准。
 - WSL 另用项目固定的 QuickJS-Swift 和实际目录接收类做隔离检查。测试环境补 Linux 的 autoreleasepool 兼容函数并禁用网络，未接完整会话和存储。10000 行数组和 JSON 字符串均保持顺序，10001 行、超过 4 MiB、乱序及坏 JSON 均拒绝。该检查只覆盖脚本和分批传输。
 
 ## 下一轮优先级
 
-1. 下一步优先覆盖多分组同书的界面操作、滚动到底跨章与回拉、临近章节末尾换字号和长时间等待后的额度恢复。用更多书籍实测任务列表和长篇阅读开销。随后推进文件书、WebDAV 冲突、EPUB 复杂排版和评论映射，再扩展媒体与 P3。
+1. 优先补选区手柄拖动、复制内容核对、慢源取消与重搜、TXT 和字典删除目标、系统取消滑动、VoiceOver 和剩余动效回归。继续覆盖多分组同书的界面操作、滚动到底跨章与回拉、临近章节末尾换字号和长时间等待后的额度恢复。用更多书籍实测任务列表和长篇阅读开销。随后推进文件书、WebDAV 冲突、EPUB 复杂排版和评论映射，再扩展媒体与 P3。
 2. 在受控机器提供五个有权访问且规则特征不同的来源和上述固定 Android 版本的对照清单。按 `Tests/ContentCoreTests/RealSourceChainTests.swift` 设置 `LEGADO_E4_REAL=1`、`LEGADO_E5_SOURCE_FILE`、`LEGADO_E4_MANIFEST`、`LEGADO_E4_REPORT` 和 `LEGADO_IOS_REVISION`，在 ios/ 运行 `swift test --filter RealSourceChainTests.testExplicitFiveRealSources`。本轮 E4 增加进度、下载和清缓存重开校验，E5 保持原范围。输入和凭证留在仓库外，检查脱敏报告。当前没有这些私有输入，不计任何线上通过。
 3. 用 iPhone、iPad 实测上述阅读链，覆盖切换和返回、亮暗及大字、旋转后段落、工具栏布局、飞行模式、重新启动和换源失败。检查旧系统材质和 iOS 26+ 原生玻璃。需要签名及真实设备。
