@@ -97,7 +97,7 @@ import NetworkCore
     private func importText(_ raw:String){
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if value.hasPrefix("{") || value.hasPrefix("["){do{try importData(Data(value.utf8))}catch{self.error=error.localizedDescription};return}
-        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效规则或 HTTPS 地址";return}
+        guard work==nil,let url=URL(string:value),HTTPSOrigin(url) != nil else{error="请输入有效规则或 HTTPS 地址";return}
         work=Task{@MainActor in
             defer{work=nil}
             do{

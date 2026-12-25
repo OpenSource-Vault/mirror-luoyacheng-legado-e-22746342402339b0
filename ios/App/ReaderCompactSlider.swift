@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import UIKit
+import SigmaCore
 
 /// A small visual thumb with a full-height UIKit hit target and native
 /// adjustable accessibility. A discrete jump is committed only on release.
 @MainActor struct ReaderCompactSlider:UIViewRepresentable{
-    @Binding var value:Double
-    let maximum:Double
+    let index:Int
+    let count:Int
     let label:String
-    let onCommit:()->Void
+    let onCommit:(Int)->Void
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->Slider{
         let view=Slider()
@@ -23,62 +24,64 @@ import UIKit
         view.addTarget(context.coordinator,action:#selector(Coordinator.changed(_:)),for:.valueChanged)
         view.addTarget(context.coordinator,action:#selector(Coordinator.finished(_:)),for:[.touchUpInside,.touchUpOutside])
         view.addTarget(context.coordinator,action:#selector(Coordinator.cancelled(_:)),for:.touchCancel)
-        view.onAccessibilityAdjustment={[weak coordinator=context.coordinator] value in coordinator?.adjusted(value)}
+        view.onAccessibilityAdjustment={[weak coordinator=context.coordinator,weak view] forward in
+            if let view{coordinator?.adjusted(view,forward:forward)}
+        }
         view.accessibilityIdentifier="reader.progress"
         return view
     }
     func updateUIView(_ view:Slider,context:Context){
-        if view.maximumValue != Float(max(1,maximum)){context.coordinator.dragStart=nil}
-        context.coordinator.parent=self
-        view.maximumValue=Float(max(1,maximum))
-        if !view.isTracking,context.coordinator.dragStart==nil{view.value=Float(value)}
+        let coordinator=context.coordinator
+        coordinator.parent=self
+        coordinator.progress.synchronize(index:index,count:count)
+        view.maximumValue=Float(max(1,count-1))
+        view.isEnabled=context.environment.isEnabled && count>1
+        if !view.isEnabled{coordinator.progress.cancel()}
         view.accessibilityLabel=label
-        view.accessibilityValue="\(Int(value)+1) / \(Int(maximum)+1)"
+        coordinator.refresh(view)
     }
     static func dismantleUIView(_ view:Slider,coordinator:Coordinator){
-        coordinator.dragStart=nil
+        coordinator.progress.cancel()
         view.onAccessibilityAdjustment=nil
         view.removeTarget(coordinator,action:nil,for:.allEvents)
     }
     final class Slider:UISlider{
-        var onAccessibilityAdjustment:((Float)->Void)?
+        var onAccessibilityAdjustment:((Bool)->Void)?
         override var intrinsicContentSize:CGSize{CGSize(width:UIView.noIntrinsicMetric,height:44)}
         override func trackRect(forBounds bounds:CGRect)->CGRect{
             let rect=super.trackRect(forBounds:bounds)
             return CGRect(x:rect.minX,y:bounds.midY-1.5,width:rect.width,height:3)
         }
         override func accessibilityIncrement(){
-            guard isEnabled,value<maximumValue else{return}
-            value=min(maximumValue,value+1);onAccessibilityAdjustment?(value)
+            if isEnabled{onAccessibilityAdjustment?(true)}
         }
         override func accessibilityDecrement(){
-            guard isEnabled,value>minimumValue else{return}
-            value=max(minimumValue,value-1);onAccessibilityAdjustment?(value)
+            if isEnabled{onAccessibilityAdjustment?(false)}
         }
     }
     @MainActor final class Coordinator:NSObject{
         var parent:ReaderCompactSlider
-        var dragStart:Double?
+        var progress=ReaderProgressControl()
         init(_ parent:ReaderCompactSlider){self.parent=parent}
-        @objc func began(_ slider:UISlider){dragStart=parent.value}
-        @objc func changed(_ slider:UISlider){
-            guard dragStart != nil else{return}
-            parent.value=Double(slider.value.rounded())
+        func refresh(_ slider:UISlider){
+            if !progress.dragging{slider.setValue(Float(progress.index),animated:false)}
+            slider.accessibilityValue=progress.description(for:Double(slider.value))
         }
+        @objc func began(_ slider:UISlider){progress.begin()}
+        @objc func changed(_ slider:UISlider){refresh(slider)}
         @objc func finished(_ slider:UISlider){
-            guard let original=dragStart else{return}
-            let target=Double(slider.value.rounded())
-            dragStart=nil;parent.value=target
-            if target != original{parent.onCommit()}
+            let target=progress.release(Double(slider.value))
+            refresh(slider)
+            if let target{parent.onCommit(target)}
         }
         @objc func cancelled(_ slider:UISlider){
-            guard let original=dragStart else{return}
-            dragStart=nil;slider.setValue(Float(original),animated:false);parent.value=original
+            progress.cancel()
+            refresh(slider)
         }
-        func adjusted(_ value:Float){
-            // Accessibility is a separate discrete action, never also a drag
-            // release. This avoids submitting the same page jump twice.
-            dragStart=nil;parent.value=Double(value.rounded());parent.onCommit()
+        func adjusted(_ slider:UISlider,forward:Bool){
+            let target=progress.adjust(forward:forward)
+            refresh(slider)
+            if let target{parent.onCommit(target)}
         }
     }
 }

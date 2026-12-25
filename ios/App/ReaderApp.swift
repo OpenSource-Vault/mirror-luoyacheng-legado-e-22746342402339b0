@@ -76,7 +76,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     @AppStorage("reader.ccssne.showRss") private var showRss=true
     @AppStorage("reader.ccssne.defaultHome") private var defaultHome="shelf"
     @AppStorage("reader.discoveryHub.mode") private var discoveryMode="discover"
-    @State private var statisticsBook:LibraryRecord?
+    @State private var resumingBook:LibraryRecord?
     @State private var started=false
     @State private var searchTransport:AnonymousSearchTransport
     @State private var chapterCache=ChapterCache(folder:URL.cachesDirectory.appendingPathComponent("Reader/ChapterCache-v1"))
@@ -139,7 +139,7 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             .onChange(of:showRss){_,_ in normalizeHome()}
             .onChange(of:section){_,value in sidebar=value}
             .onChange(of:sidebar){_,value in if let value{section=value}}
-            .fullScreenCover(item:$statisticsBook){book in
+            .fullScreenCover(item:$resumingBook){book in
                 NavigationStack{OriginalShelfReader(book:book,repository:repository,records:sources,transport:searchTransport,cache:chapterCache,presentedAsCover:true)}
             }
     }
@@ -177,9 +177,10 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     @ViewBuilder private func destination(_ item:ReaderSection)->some View{
         switch item{
-        case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache,importSourceFile:{importing=true})
+        case .shelf:LocalShelfView(repository:repository,records:sources,transport:searchTransport,cache:chapterCache,
+                                  importSourceFile:{importing=true},openHistoryBook:{resumingBook=$0})
         case .discover:DiscoverSubscriptionHub(records:$sources,transport:searchTransport,repository:repository,loginRegistry:loginRegistry,showDiscovery:showDiscovery,showSubscriptions:showRss)
-        case .statistics:ReadingStatisticsView(repository:repository,openBook:{statisticsBook=$0})
+        case .statistics:ReadingStatisticsView(repository:repository,openBook:{resumingBook=$0})
         case .search:BookSearchView(records:sources,repository:repository,transport:searchTransport,rootNavigation:true)
         case .profile:profile
         }
@@ -214,8 +215,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
             }
             Section("其它"){
                 NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:true)}label:{preference("书签","所有书签","ic_bookmark")}
-                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{statisticsBook=$0})}label:{preference("阅读记录","阅读时间记录","ic_history")}
-                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache,openBook:{statisticsBook=$0})}label:{preference("文件管理","导入文件、离线下载与缓存","ic_folder_outline")}
+                NavigationLink{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{resumingBook=$0})}label:{preference("阅读记录","阅读时间记录","ic_history")}
+                NavigationLink{StorageManagementView(repository:repository,chapterCache:chapterCache,openBook:{resumingBook=$0})}label:{preference("文件管理","导入文件、离线下载与缓存","ic_folder_outline")}
                 NavigationLink{about}label:{preference("关于","","ic_cfg_about")}
             }
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("设置").navigationBarTitleDisplayMode(.inline)

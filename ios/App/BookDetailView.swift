@@ -328,6 +328,7 @@ import UniformTypeIdentifiers
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     let importSourceFile: () -> Void
+    let openHistoryBook: (LibraryRecord) -> Void
     @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
     @State private var shelfMenuDestination:String?
@@ -835,7 +836,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{AnyView(destination($0))})}
+    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:openHistoryBook)}
     private var jobList:some View{ReaderCacheExportView(repository:repository,records:records,transport:transport,cache:cache,initialGroup:group)}
     private var shelfMenu:some View{
         Menu{

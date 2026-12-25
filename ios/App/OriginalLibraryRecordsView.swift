@@ -48,6 +48,7 @@ import UniformTypeIdentifiers
                 ForEach(visible){entry in
                     if let openBook,let book=books.first(where:{$0.id==entry.id}){
                         Button{openBook(book)}label:{historyRow(entry)}.buttonStyle(.plain)
+                            .accessibilityIdentifier("reader.history.resume")
                     }else{historyRow(entry)}
 
                 }

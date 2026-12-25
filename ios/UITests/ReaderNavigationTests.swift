@@ -116,6 +116,89 @@ final class ReaderNavigationTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         require("松林测试语音",in:app).tap()
         require("已选择 2 个引擎",in:app)
+
+        // The app uses a fresh UserDefaults suite for this generated fixture.
+        // Cancel the batch first, then delete only the second row.
+        let batch=app.buttons.matching(identifier:"speech.deleteSelection").firstMatch
+        XCTAssertTrue(batch.waitForExistence(timeout:10))
+        batch.tap()
+        let popup=app.popovers.firstMatch
+        func confirm(_ message:String,action:String){
+            XCTAssertTrue(popup.waitForExistence(timeout:10),app.debugDescription)
+            XCTAssertTrue(popup.staticTexts.matching(NSPredicate(format:"label == %@",message)).firstMatch.waitForExistence(timeout:10),app.debugDescription)
+            let button=popup.buttons.matching(NSPredicate(format:"label == %@",action)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout:10))
+            button.tap()
+            let closed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:popup)
+            XCTAssertEqual(XCTWaiter.wait(for:[closed],timeout:10),.completed)
+        }
+        confirm("删除所选 2 个引擎？",action:"取消")
+        require("已选择 2 个引擎",in:app)
+        let second=app.buttons.matching(identifier:"speech.deletePreset").element(boundBy:1)
+        XCTAssertTrue(second.waitForExistence(timeout:10))
+        second.tap()
+        confirm("删除“松林测试语音”？",action:"删除")
+        require("已选择 1 个引擎",in:app)
+        require("海风测试语音",in:app)
+        XCTAssertFalse(element("松林测试语音",in:app).exists)
+        capture("speech-delete-one")
+    }
+
+    @MainActor func testShelfHistoryResumesAndReturnsToTheRecord() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        defer{app.terminate()}
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        let close=app.buttons.matching(identifier:"reader.close").firstMatch
+        func closeBook(){
+            app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            XCTAssertTrue(close.waitForExistence(timeout:10),app.debugDescription)
+            close.tap()
+            let gone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:page)
+            XCTAssertEqual(XCTWaiter.wait(for:[gone],timeout:10),.completed)
+        }
+        require("海边的信",in:app).tap()
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        let first=page.label
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+        let moved=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",first),object:page)
+        XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:10),.completed)
+        let expected=page.label
+        XCTAssertFalse(expected.isEmpty)
+        closeBook()
+        require("更多",in:app).tap()
+        require("阅读历史",in:app).tap()
+        let resume=app.buttons.matching(identifier:"reader.history.resume").firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout:15),app.debugDescription)
+        XCTAssertTrue(resume.label.contains("海边的信"))
+        resume.tap()
+        XCTAssertTrue(page.waitForExistence(timeout:20),app.debugDescription)
+        XCTAssertEqual(page.label,expected)
+        // Start on page two and drag the UIKit thumb, then return to history
+        // and resume again. The slider and the persisted page must agree.
+        app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        let slider=app.sliders["reader.progress"]
+        XCTAssertTrue(slider.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertTrue(slider.isEnabled && slider.isHittable)
+        slider.adjust(toNormalizedSliderPosition:0.6)
+        let jumped=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",expected),object:page)
+        XCTAssertEqual(XCTWaiter.wait(for:[jumped],timeout:10),.completed,app.debugDescription)
+        let jumpedPage=page.label
+        XCTAssertFalse(jumpedPage.isEmpty)
+        capture("history-slider")
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+        XCTAssertTrue(resume.waitForExistence(timeout:10))
+        resume.tap()
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        XCTAssertEqual(page.label,jumpedPage)
+        closeBook()
+        XCTAssertTrue(resume.waitForExistence(timeout:10))
+        XCTAssertTrue(resume.isHittable)
+        capture("history-return")
     }
 
     @MainActor func testGroupDownloadsEachCurrentChapterWithoutTouchingAnotherQueue() {

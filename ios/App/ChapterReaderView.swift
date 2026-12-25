@@ -60,7 +60,6 @@ import LocalBookCore
     @State private var directoryReverse=false
     @State private var directoryQuery=""
     @AppStorage("reader.brightness") private var readerBrightness:Double=1
-    @State private var sliderPosition:Double=0
     @State private var turningForward=true
     @State private var openAtLastPage=false
     @State private var contentRevision=UUID()
@@ -210,7 +209,7 @@ import LocalBookCore
     }
     @ViewBuilder private func readerPage(rendered:NSAttributedString,viewport:CGSize)->some View{
         if layout.animation == .scroll{
-            OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false;sliderPosition=Double(layout.pageSlider ? page:position)},onSelect:{beginSelection()},selection:$selectionRange,selecting:inlineSelection,allowsSelection:layout.selectText)
+            OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false},onSelect:{beginSelection()},selection:$selectionRange,selecting:inlineSelection,allowsSelection:layout.selectText)
                 .id(chapter?.url)
         }else if inlineSelection,let span=selectionSpan,NSMaxRange(span)<=rendered.length{
             // UITextView requires UIKit paragraph/font attributes. The Core
@@ -598,8 +597,6 @@ import LocalBookCore
     }
     private func layoutObservers<V:View>(_ view:V)->some View{
         view
-        .onChange(of:position){_,_ in sliderPosition=Double(layout.pageSlider ? page:position)}
-        .onChange(of:page){_,_ in if layout.pageSlider{sliderPosition=Double(page)}}
         .onChange(of:selectionRange){_,_ in copiedSelection=false}
         .onChange(of:bookAnimation){_,_ in rebuild()}
         .onChange(of:preferences){_,_ in
@@ -702,7 +699,9 @@ import LocalBookCore
                     .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                 HStack(spacing:10){
                     adjacentChapterControl(-1)
-                    ReaderCompactSlider(value:$sliderPosition,maximum:Double(max(1,layout.pageSlider ? pages.count-1:chapters.count-1)),label:"阅读进度",onCommit:commitSlider)
+                    ReaderCompactSlider(index:layout.pageSlider ? page:position,count:layout.pageSlider ? pages.count:chapters.count,
+                                        label:layout.pageSlider ? "本章页码":"全书章节",onCommit:commitSlider)
+                        .id(layout.pageSlider ? contentRevision:nil)
                         .frame(height:44).disabled(work != nil || (layout.pageSlider ? pages.count:chapters.count)<2)
                     adjacentChapterControl(1)
                 }
@@ -731,9 +730,9 @@ import LocalBookCore
         .accessibilityLabel(Text(title))
         .disabled(!chapters.indices.contains(position+direction) || work != nil)
     }
-    private func commitSlider(){
+    private func commitSlider(_ index:Int){
+        guard scenePhase == .active,readerMenuVisible,work==nil else{return}
         endSelection()
-        let index=Int(sliderPosition.rounded())
         if layout.pageSlider,pages.indices.contains(index){
             turningForward=index>page;page=index;scrollLineOffset=nil;anchor=pages[page].location
             if let pos=currentPosition{enqueue(position:pos,bookmark:nil)}
@@ -868,7 +867,6 @@ import LocalBookCore
             scrollText = continuousText(marked)
             contentRevision=UUID()
             page=Paginator.pageIndex(for:anchor,in:pages)
-            if layout.pageSlider{sliderPosition=Double(page)}
         }catch{pages=[];rendered=nil;message="当前窗口无法完成分页"}
     }
     private func turn(_ delta:Int){
@@ -1029,7 +1027,7 @@ import LocalBookCore
         case .nextPage:turn(1)
         case .previousChapter:changeChapter(-1)
         case .nextChapter:changeChapter(1)
-        case .settings:autoReading=false;readerMenuVisible.toggle();sliderPosition=Double(layout.pageSlider ? page:position)
+        case .settings:autoReading=false;readerMenuVisible.toggle()
         case .directory:autoReading=false;directory=true
         }
     }

@@ -299,7 +299,7 @@ struct ReaderDeleteButton:View{
             Text(message).font(.subheadline).foregroundStyle(.secondary).padding(.bottom,8)
             ReaderMenuButton(title:title,symbol:"trash",destructive:true,action:action)
             ReaderMenuButton(title:"取消",symbol:"xmark"){}
-        }.foregroundStyle(.red)
+        }.foregroundStyle(.red).accessibilityHint(Text(message))
     }
 }
 

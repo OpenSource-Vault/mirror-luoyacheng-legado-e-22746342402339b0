@@ -51,6 +51,7 @@ import NetworkCore
                                     }else{select(preset)}
                                 }label:{ReaderChoiceRow(title:preset.name,symbol:"waveform",selected:selection.contains(preset.id))}.buttonStyle(.plain)
                                 ReaderDeleteButton(message:"删除“\(preset.name)”？"){remove([preset.id])}
+                                    .accessibilityIdentifier("speech.deletePreset")
                             }
                         }
                     }else{Text("引擎配置无法读取，原数据已保留").foregroundStyle(.secondary)}
@@ -60,7 +61,8 @@ import NetworkCore
                     if !status.isEmpty{Text(status).foregroundStyle(.secondary)}
                     if !marked.isEmpty{
                         Section("已选择 "+String(marked.count)+" 个引擎"){
-                            ReaderDeleteButton(message:"删除所选引擎？",showTitle:true){[ids=marked] in remove(ids)}
+                            ReaderDeleteButton(message:"删除所选 \(marked.count) 个引擎？",showTitle:true){[ids=marked] in remove(ids)}
+                                .accessibilityIdentifier("speech.deleteSelection")
                         }
                     }
                 }else{Section("朗读"){
