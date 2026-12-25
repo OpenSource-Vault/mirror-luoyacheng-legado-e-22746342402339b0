@@ -1,187 +1,82 @@
 <div align="center">
 
-<img src="ios/Branding/ReaderIcon.webp" width="112" alt="阅读 iOS 应用图标">
+<img src="ios/Branding/ReaderIcon.webp" width="96" alt="阅读 iOS 应用图标">
 
 # 阅读 · iOS
 
 **Legado for iPhone & iPad**
 
-一个以实用阅读为核心、兼容 Legado 书源的原生 iOS 阅读器。
-
-![Platform](https://img.shields.io/badge/iOS%20%2F%20iPadOS-17%2B-147EFB)
-![Liquid Glass](https://img.shields.io/badge/Liquid%20Glass-iOS%2026%2B-555555)
-![License](https://img.shields.io/badge/License-GPL--3.0-blue)
-![Status](https://img.shields.io/badge/开发状态-恢复开发-blue)
-
-[发行下载](../../releases) · [构建记录](../../actions/workflows/ios-ci.yml) · [功能说明](#功能概览) · [开发计划](#剩余开发计划) · [源码构建](#源码构建)
+[开发状态与成果记录](docs/DEVELOPMENT_STATUS.md) · [未来开发路线图](docs/ROADMAP.md) · [使用指南](ios/docs/USER-GUIDE.md) · [许可证](LICENSE)
 
 </div>
 
-> **2026-12-25 开发验证** · [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) · [iPhone / iPad 开发版未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462) 对应提交 `dd752b4`。版本为 1.0.0 RC.13 / Build 37。最近发行仍为 RC.12 / Build 36。签名升级、真实书源和真机待验收。详见[开发交接](ios/docs/CODEX-RESUME.md)。
+> **暂时冻结 · Frozen / Development Paused**
+>
+> 冻结于 2026 年 12 月 25 日（北京时间）。保留现有功能、在研代码、测试和历史分支。只有项目负责人明确要求恢复开发后，才继续执行路线图。冻结期间不自动推进、构建或发版。
 
-## 项目介绍
+阅读 iOS 是面向 iPhone 和 iPad 的原生小说阅读器。它把 Legado 书源、搜索、目录、换源和离线下载，与本地 TXT / EPUB 阅读、排版和阅读管理放在同一套界面里。长期目标是让读者从找书、导入到断网续读都能保留自己的书库、阅读位置和习惯。
 
-阅读 iOS 是 Legado Android 阅读器的原生移植项目，使用 Swift、SwiftUI、UIKit 和 Core Text。保留书架、发现、搜索、书源、阅读、订阅及本地书籍等核心能力，并采用与 iOS 平台统一的原生界面。
+## 版本与平台
 
-目标是一个能直接使用、操作简单、阅读舒适的阅读器，而不是把规则引擎的内部技术细节做成面向普通用户的功能菜单。
-
-本项目不预置第三方书源，不提供书籍内容服务。请仅导入可信来源并阅读有权访问的内容。复杂规则、登录、源站变化、网络限制均可能影响兼容性。
-
-## 安装与版本
-
-| 项目 | 当前信息 |
+| 项目 | 冻结时的状态 |
 | --- | --- |
-| 设备 | iPhone / iPad，ARM64 |
-| 最低系统 | iOS / iPadOS 17 |
-| 原生 Liquid Glass | iOS / iPadOS 26 及以上；较旧系统使用系统材质 |
-| 当前开发验证 | [1.0.0 RC.13 / Build 37](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680)，未发行 |
-| RC.12 代码提交 | [8190e74](../../commit/8190e74144ae2a67114f9de1c2c5652884d350cd) |
-| RC.12 构建与发行 | [Actions #47854275453](../../actions/runs/47854275453)，构建与发行作业均成功 |
-| 最近已核实发行 | [RC.12 / Build 36](../../releases/tag/ios-v1.0.0-rc.12) |
-| 安装包 | 未签名 IPA；需合法签名，不能直接安装 |
-| 真机验收 | RC.13 仅完成模拟器回归和设备编译，签名安装、升级与真机表现待验证 |
+| 运行平台 | iOS 17+、iPadOS 17+。iOS 26 及以上使用原生 Liquid Glass，旧系统提供材质回退 |
+| 开发候选 | **1.0.0 RC.13 / Build 37**，手动 Stage E 通过，未发行。构建源码 [`dd752b4`](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/dd752b4cb55a9035c8b921f77ba09aaaf33e75da) |
+| 最近公开预发行 | [1.0.0 RC.12 / Build 36](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/releases/tag/ios-v1.0.0-rc.12)，未签名 |
+| 接续分支 | `codex/ios-reader-experience-20261225` · [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3)。默认分支 `legado-E-iOS` 仍是较早基线 |
+| 上次验证 | [构建和测试记录](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/attempts/8) 中 Swift 506 项通过、4 项缺外部输入跳过。iPhone 和 iPad 模拟器各 25 项通过。冻结时未重跑 |
 
-开发验证包请从 [Stage E 产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462) 下载并解压外层 ZIP，取出 `Reader-iOS-dev-dd752b4cb55a-unsigned.ipa`。`BUILD-INFO.txt` 记录完整提交号。开发包需要签名，Actions 产物保留 30 天。
+## 能用来做什么
 
-历史发行请前往 [GitHub Releases](../../releases)，选择已经成功发行的最新 iOS 候选版本。已核对 RC.12 附件 `Reader-iOS-1.0.0-rc.12-unsigned.ipa`。
-
-下载后核对 `SHA256SUMS.txt`，升级前备份书架、书源和设置。保留所有旧版发行，方便追溯及必要时回退。Android 归档附件不是 iOS 安装包。
-
-## 功能概览
-
-以下为源码中已经接入的功能范围，并不代表全部书源、设备或原版功能已通过实际验收。
-
-| 模块 | 已接入功能 |
-| --- | --- |
-| 书架 | 列表 / 宫格、分组、排序、搜索、批量管理、阅读进度、历史记录 |
-| 书籍信息 | 封面、作者、简介、来源、最新章节、分组、目录、编辑、分享、换源；支持自动网络封面及自定义 HTTPS 封面 |
-| 书源 | JSON、文件、网络、二维码导入；启停、分组、编辑、搜索、检测；受限规则兼容 |
-| 搜索与发现 | 精准搜索、单源 / 多源及分组搜索、分类浏览、结果聚合、自动封面 |
-| 在线阅读 | 正文解析、目录分页、章节缓存、预加载、刷新及换源校验 |
-| 本地阅读 | TXT、EPUB 导入；编码与目录规则、文本及部分 EPUB 插图 / 排版 |
-| 阅读排版 | 字体、字号、行距、段距、字距、缩进、边距、主题、页眉页脚、分页 / 滚动 / 翻页动画 |
-| 统计 | 今日阅读与听书、每日目标、连续天数、近 7 / 30 / 90 日趋势和单书记录 |
-| 阅读工具 | 目录、书签、选字复制、编辑正文、替换净化、简繁转换、朗读及自动翻页 |
-| 离线下载 | 单本按范围或全本，多书从当前章或全本。前台离页继续，重开可补缺。普通分页目录最多 32 页、合计 10000 章，受访问和存储限额约束 |
-| 评论 | 部分来源章评、段评、真实段落匹配气泡、日夜样式；不伪造评论 |
-| 订阅与媒体 | RSS / Atom、部分漫画、音频、TTS、视频能力 |
-| 数据 | 本地备份、恢复、缓存管理、部分 WebDAV 与设置迁移 |
-
-### 基本使用
-
-1. 在「设置 → 书源管理」导入可信书源。
-2. 在「搜索」或「发现」的分类里查找书籍，打开详情，加入书架或阅读。点「发现」左上标题可以切换到「订阅」。
-3. 阅读中点击中央呼出顶部和底部工具栏；目录定位当前章，已读章节按实际完成记录淡化。
-4. 阅读工具栏可选起止章或全本。多本下载请打开书架的「更多」→「缓存/导出」，按分组或书名筛选并勾选书籍，选择「从当前章节下载」或「下载整本」。当前章按每本书的进度分别确定，并包含该章。批量任务限无需登录的普通书源，自动跳过付费章节、卷名和已有任务。
-5. 返回阅读后前台下载会继续。重新打开应用后，可回到「缓存/导出」继续未完成的任务。继续和取消只影响当前列表，选择「显示全部书籍」可管理全部分组。暂停作用于整批。额度不足时按提示稍后手动继续，其他可用书源可以先下载。取消保留已存正文。
-6. 长按书架书籍打开详情、编辑；封面自动加载，可在详情更换。
-7. 在阅读器的「界面」中调整排版、翻页、背景及评论样式。滚动模式会记住离开章节时的位置，用「上一章」「下一章」返回时恢复。
-
-## RC.12 历史修复
-
-RC.11 已实际完成 CI 和发行，但用户真机截图暴露了一级页面顶部工具栏消失的问题。RC.12 针对这一回归进行最小范围修复：
-
-- 主标签页恢复各自独立的导航栈，保留书架顶部标题、分组、排序、搜索、更多和筛选框。
-- 书架、搜索详情打开阅读使用独立全屏层；二级页面和阅读器不得出现主标签栏。
-- 阅读器恢复独立返回、书名及右侧浮动玻璃工具组，章节与书源信息单独展示。
-- 上下工具栏使用 overlay，不改变正文可用布局和当前阅读位置。
-- 保留 RC.11 的书源、换源、下载、封面、目录、排版及评论功能。
-- 增加导航结构源码回归检查。该检查不能替代 iPhone/iPad 的实际界面测试。
-
-[RC.12 发行说明](ios/docs/RC12-RELEASE-NOTES.md) · [RC.11 发行说明](ios/docs/RC11-RELEASE-NOTES.md)
-
-## 长期开发原则
-
-以 [用户优先开发规范](ios/docs/USER-FIRST-UI.md) 为长期产品约束：
-
-1. 实用、稳定、简洁优先。不要为了增加功能数量堆叠菜单，不制作只有界面的假功能。
-2. 普通用户不需要操作 Java、Python、JS、内部授权、证据、兼容性开关等底层术语；必要的兼容与安全机制由程序内部处理。
-3. 五个主页面显示底部标签栏。二级页和阅读器隐藏标签栏，但不因此丢失自己的返回、标题或功能工具。
-4. 阅读工具条悬浮于正文；显示/隐藏不重新分页、不改变文字位置。数值排版设置使用小型加减控制或紧凑滑杆。
-5. 统一原生 Liquid Glass 风格，适配亮暗主题、iPad、辅助功能与旧系统。
-6. 自动加载封面、自动处理合法书源规则；失败时提供可理解的重试或换源路径，不伪造数据、不绕过安全边界。
-7. 保留用户书籍、进度、书签及下载内容。换源、更新、迁移必须有校验及失败回滚。
-8. 测试、编译、IPA 发行、签名安装和实际使用是不同验收阶段，不能相互替代。
-
-## 剩余开发计划
-
-按 P0 → P1 → P2 → P3 的顺序，以实际用户可用性为主要验收条件，避免为了追求 Android 全功能对等而重新引入不需要的复杂入口。
-
-| 优先级 | 待开发 / 待验证 | 恢复验收条件 |
+| 场景 | 已接入能力 | 验证边界 |
 | --- | --- | --- |
-| P0-01 导航与真机 UI | 在当前开发分支复核书架四个顶部按钮、发现与订阅切换、统计、搜索、设置的标题和返回；TXT 规则、书源、搜索、详情、目录等二级页无主标签栏；阅读中央唤出工具栏不跳字 | iPhone/iPad，日夜主题，返回/切换标签/重复进入阅读/横竖屏及系统字体测试；真实截图记录 |
-| P0-02 书源端到端 | 选择用户有权访问的代表性来源，验证导入→搜索→详情→目录→正文；重点动态分类、混合请求、分页、编码、受支持的脚本桥接及登录 | 至少 5 条不同规则类型实际运行，记录脱敏失败分类；不得把网络失效和规则不兼容混淆 |
-| P0-03 换源与进度 | 同书识别、作者缺失的安全人工确认、中文编号/卷名/重复标题、目录完整性、正文质量、失败不破坏原书；自定义封面与书签迁移 | 章节匹配与误匹配回归；真实换源失败回滚，正确恢复阅读位置 |
-| P0-04 全本离线下载 | 真机按范围/全本下载、普通及批量书源、暂停恢复、断网、任务重启、异常章节重试；长目录分批、配额中断后的恢复验证；受系统约束的后台续传 | 在一万章合成目录之外验证真实正文下载。断网后可读已下载章节，不丢进度，不绕过访问限制 |
-| P0-05 封面与发现 | 搜索、书架、详情自动封面及刷新，跨域匿名图片、相对 URL、图床错误、缓存去重；发现真实分类、搜索和筛选交互 | 代表性书源端到端、缓存失效与无图回退、无跨域凭据泄漏 |
-| P0-06 阅读准确性 | 分页、连续滚动、仿真翻页、跨章、当前章定位与已读完成记录；正文净化及位置恢复 | 不跳章、不重复正文、不误标跳过章节；大字体、长章节、关闭 App 再进入 |
-| P1-01 排版与主题 | 完善分类卡片与二级细调、调节时透明实时预览、字体导入、标题样式、页眉页脚、背景图及主题共享 | 分页与设置一致、原生玻璃统一、可访问性和夜间适配 |
-| P1-02 段评与气泡 | 扩展合法评论规则、正文段落映射、滑动/仿真翻页气泡、章评与神评样式、大小位置及颜色；已有气泡只支持可唯一匹配真实段落且有空间的普通分页 | 不匹配则不显示内嵌气泡；真实评论、实际段落、点击对应关系及样式验证；不猜测接口 |
-| P1-03 本地 TXT / EPUB | 大文件编码与分章、嵌套目录、EPUB CSS、插图、标题修正、全文搜索、字体和布局 | 多类型合法样本、长文件内存与导入恢复 |
-| P1-04 数据与性能 | 缓存管理、磁盘/内存预热、读写事务、迁移、备份恢复、WebDAV 冲突、启动/耗电/内存；下载缓存与临时缓存隔离 | 备份往返、删除不误伤数据、真实设备性能测量及失败回滚 |
-| P2-01 兼容性补全 | 原版规则与 JS/DOM/Java 桥接的高频缺口、合法网络与 WebView 边界、认证/会话/重定向、旧格式兼容 | 通过差分与隔离测试；先解决实际书源问题，不向用户暴露内部技术开关 |
-| P2-02 RSS、漫画及音视频 | RSS 分页、收藏保留、图片内容、漫画解码、朗读与锁屏、媒体状态和兼容差异 | 使用合法媒体及来源，真机验证，尊重 DRM 与平台能力 |
-| P3-01 其余原版对等 | Web 管理、MCP、后台任务、旧格式迁移、其他 Android 专属能力；仅按明确实际需求开发 | 用户批准需求后再开发，不作为核心阅读可用性的前置条件 |
-| P3-02 正式稳定版 | 签名安装、真机回归、辅助功能、隐私安全复测、已知问题文档 | 核心场景实际可用，全部发行门禁通过，清楚列出剩余限制 |
+| 找书与追更 | 书源导入、编辑、分组、启停与检测，多源搜索、发现、详情、目录、换源、RSS 订阅 | 有快慢源与分页样例，真实来源、登录及复杂脚本待验收 |
+| 组织书库 | 书架列表与宫格、分组排序、封面、历史、书签、阅读与听书统计 | 覆盖部分备份恢复和旧数据迁移，签名升级待验收 |
+| 阅读与排版 | 分页、滚动、选字复制、正文搜索、净化、简繁转换、主题、字体、页眉页脚和朗读 | 已测长段拖选、四种动效的部分交互及设置逐级返回，真机表现待验收 |
+| 本地阅读 | TXT 编码与目录识别、EPUB 重排、插图、表格、注音、原版预览与脚注往返 | 复杂 CSS、非线性脚注和超大文件仍有限制 |
+| 离线与迁移 | 单本范围或全本下载、多书批量下载、补缺、导出、备份及手动 WebDAV | 前台离页可继续，重启后可手动恢复。系统可能挂起后台任务，真实断网和同步冲突待验收 |
 
-完整历史延期清单保留于 [DEFERRED-PARITY.md](ios/docs/DEFERRED-PARITY.md)，它是工程范围参考，不代表所有条目都必须加入普通用户界面。[原版一致性验收清单](ios/docs/CCSSNE-PARITY-ACCEPTANCE.md) 保留历史对照。
+漫画、音视频、规则任务及本机只读服务已有部分实现。完整支持范围、已知问题与对应测试见[开发状态](docs/DEVELOPMENT_STATUS.md)。请仅使用有权访问的内容和书源。
 
-### 本轮验证
+## 获取与安装
 
-本轮在 `codex/ios-reader-experience-20261225` 接续 `codex/ios-legado-completion`。普通推送不请求 iOS 构建。该分支仅允许手动运行 iOS CI 的 E 阶段，须开启 ARM64 编译。双端模拟器检查通过后，在 Actions 的 `reader-development-ipa-<提交>` 产物中提供未签名 IPA、SHA-256 校验清单和提交信息。开发包使用 RC.13 / Build 37，以文件名中的提交号区分，不创建标签或 Release。后续发行前需统一更新版本、脚本及附件校验。
+1. 查看[历史预发行](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/releases/tag/ios-v1.0.0-rc.12)或下载 [RC.13 开发验证包](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462)。Actions 产物有保留期限，可能需要登录。过期后请使用已保存的本地副本，或在恢复开发后按对应源码构建。
+2. 解开 Actions 外层 ZIP，保留 IPA 本身。核对 `BUILD-INFO.txt` 和 `SHA256SUMS.txt`。本次文件名为 `Reader-iOS-dev-dd752b4cb55a-unsigned.ipa`，同版本号的早期开发包内容不同。
+3. 设备安装需要合法签名和匹配的描述文件。覆盖安装前先备份，并确认签名及应用身份兼容。未验证签名安装及旧版覆盖升级。
+4. 首次使用可从书架导入本地书籍，或先导入获授权的书源，再搜索、查看目录和阅读。发现页左上方可切换至订阅。
 
-[dd752b4 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680) 已通过。Swift 506 项通过，4 项因缺少外部输入跳过。工程生成、模拟器与 ARM64 设备编译以及 IPA 校验通过。iPhone 17 和 iPad Air 11 英寸（M2）各通过 25 项界面回归，覆盖五个主入口、发现与订阅、分页与滚动长段拖选和复制核对、慢源取消重搜、四种翻页、EPUB 脚注往返、主题和纸张恢复、阅读历史续读、调整进度、分组下载、额度等待及重启恢复。[功能对照和验收记录](ios/docs/READER-EXPERIENCE-20261225.md) 区分生成样例、真实网络和设备验收结果。
+## 架构与仓库导航
 
-## 源码构建
+原生界面使用 SwiftUI 和 UIKit。Core Text 负责分页测量和绘制，TextKit 处理连续阅读及选区，WebKit 用于受控网页场景。Swift Package Manager 管理核心模块，SQLite 保存书库、进度和离线内容。Kanna、ZIPFoundation 和 QuickJS-Swift 分别提供文档解析、归档和脚本运行能力。
 
-需要 macOS、支持 iOS 26 SDK 的 Xcode（原生 Liquid Glass 构建门禁）、Git、XcodeGen，以及 Swift Package Manager。最低部署版本仍为 iOS 17。
+| 路径 | 用途 |
+| --- | --- |
+| [docs/](docs/) | 冻结状态、恢复入口和后续执行顺序 |
+| [ios/App/](ios/App/) · [ios/Branding/](ios/Branding/) | 应用入口、页面、系统交互、资源目录和主图标原稿 |
+| [ios/Sources/](ios/Sources/) · [ios/Package.swift](ios/Package.swift) | 领域模块、依赖和 SQLite 系统库适配 |
+| [ios/Tests/](ios/Tests/) · [ios/UITests/](ios/UITests/) | 包测试、夹具与两类模拟器交互回归 |
+| [ios/project.yml](ios/project.yml) · [ios/scripts/](ios/scripts/) · [.github/workflows/](.github/workflows/) | 工程生成、静态检查、验证、打包和发行门禁 |
+| [ios/docs/](ios/docs/) | 既有设计规范、上游契约、版本记录、证据与依赖许可 |
+| [app/](app/) · [modules/](modules/) · [gradle/](gradle/) | 保留的 Android、书籍、Rhino、Web 模块与构建体系。iOS 使用独立工程 |
+
+## 从源码运行
+
+以下是恢复开发后的本地复现方法。使用 macOS、Git、Python 3、Xcode 26 及 iOS 26 SDK、对应模拟器运行时、XcodeGen 和 librsvg。编译 SDK 与最低运行系统分开管理。上次验证环境为 Xcode 26.3、Swift 6.2.4、SDK 26.2。
 
 ```bash
-git clone -b codex/ios-legado-completion https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0.git
+git clone --branch codex/ios-reader-experience-20261225 https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0.git
 cd mirror-luoyacheng-legado-e-22746342402339b0/ios
 brew install xcodegen librsvg
-swift test
 bash scripts/generate-project.sh
 open Reader.xcodeproj
 ```
 
-模拟器无签名构建：
+在 Xcode 选择 `Reader` 和 iPhone 或 iPad 模拟器，运行应用。需要复现上次验证时，在独立工作树使用上表的完整构建提交。`swift test` 在 `ios/` 下执行核心模块测试。界面测试另用 `ReaderNavigation` 方案，详见[测试流程](.github/workflows/ios-ci.yml)。日常文档工作无需构建。
 
-```bash
-xcodebuild -project Reader.xcodeproj \
-  -scheme Reader -configuration Debug \
-  -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' \
-  CODE_SIGNING_ALLOWED=NO build
-```
+## 恢复开发
 
-发行使用 [.github/workflows/ios-ci.yml](.github/workflows/ios-ci.yml) 的 Stage F 流程。同一代码提交需依次通过源码检查、Swift 测试、工程生成、模拟器与 ARM64 编译、IPA 结构与 SHA-256 校验，才会创建独立预发行。不能绕开门禁，也不能覆盖已有 RC 标签。真机安装仍须合法签名。
+收到明确恢复指令后，先读[开发状态与成果记录](docs/DEVELOPMENT_STATUS.md)，核对分支、未提交变更、IPA 摘要及测试边界，再按[未来开发路线图](docs/ROADMAP.md)的 R0、R1 接续。保留现有应用身份和数据，不自动合并、打标签或发行。
 
-## 仓库结构
+## 来源与许可
 
-```text
-ios/
-├── App/       # SwiftUI / UIKit 页面及交互
-├── Sources/   # 书源、规则、网络、正文、排版、存储等模块
-├── Tests/     # 自动化测试
-├── Branding/  # 用户指定图标
-├── scripts/   # 工程生成、构建与发行校验
-├── docs/      # 开发规范、历史对照及发行说明
-├── Package.swift
-└── project.yml
-app/           # 保留的 Android 原版代码和资料
-```
-
-- `legado-E-iOS`：iOS 基线及 PR 目标分支。
-- `main`：保留原 Android 仓库历史，不随 iOS 整改修改。
-- 已发行标签及其构建产物保留。
-
-## 参考、许可与文档
-
-- 上游：[CCSSNE/legado 固定基准](https://github.com/CCSSNE/legado/tree/aa8819f383933923c4355801420e531aa80482f5)；保留项目的原版历史。
-- 参考：[desire668/Lereader（闲阅）](https://github.com/desire668/Lereader)，参考目录定位、章节匹配、换源事务、封面缓存及分类组织的设计思路，本项目独立实现相关调整。
-- [用户优先开发规范](ios/docs/USER-FIRST-UI.md)
-- [架构](ios/docs/ARCHITECTURE.md) · [移植契约](ios/docs/CCSSNE-PORT-CONTRACT.md) · [发行门禁](ios/docs/RELEASE-GATES.md)
-- [GPL-3.0 许可](LICENSE)；第三方依赖许可见 `ios/docs/licenses` 及对应发行的 `LICENSES.zip`。
-
-[当前交接与验收台账](ios/docs/CODEX-RESUME.md)
+沿用 [GPL-3.0 许可证](LICENSE)。保留 Android 历史、原作者及第三方归属，依赖许可见 [ios/docs/licenses](ios/docs/licenses/) 和 [CryptoJS 许可](ios/Sources/JavaScriptRuntime/Resources/cryptojs.LICENSE.txt)。书源行为以 [CCSSNE/legado 固定快照](https://github.com/CCSSNE/legado/tree/aa8819f383933923c4355801420e531aa80482f5) 为基准。另见[参考实现记录](ios/docs/REFERENCE-IMPLEMENTATIONS.md)与[界面规范](ios/docs/USER-FIRST-UI.md)。

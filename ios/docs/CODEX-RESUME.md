@@ -1,5 +1,7 @@
 # 阅读 iOS 开发交接 · 2026-12-25（北京时间）
 
+> **2026-12-25 暂时冻结。** 以下内容保留为既有规范和历史记录。旧文中的推进、构建及发行指令已停止。收到明确恢复指令后，先核对[开发状态](../../docs/DEVELOPMENT_STATUS.md)和[接续路线图](../../docs/ROADMAP.md)。
+
 [当前分支](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/tree/codex/ios-reader-experience-20261225) 的 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 以 `codex/ios-legado-completion` 为目标。[Draft PR #2](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/2) 仍指向 `legado-E-iOS`。没有合并、发版、打标签或运行 Stage F。保留项目身份、图标、GPL 与依赖归属。
 
 ## 当前交付

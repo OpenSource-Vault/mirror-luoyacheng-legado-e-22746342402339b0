@@ -1,5 +1,7 @@
 # 长期开发规范
 
+> **2026-12-25 暂时冻结。** 以下内容保留为既有规范和历史记录。旧文中的推进、构建及发行指令已停止。收到明确恢复指令后，先核对[开发状态](../../docs/DEVELOPMENT_STATUS.md)和[接续路线图](../../docs/ROADMAP.md)。
+
 2026-12-24 已恢复开发。PR #3 从 codex/ios-reader-experience-20261225 指向 codex/ios-legado-completion。PR #2 仍指向 legado-E-iOS，未经明确授权不合并。保留 main、历史分支、标签、应用标识及 iOS 17+。当前规则见 [CODEX-RESUME](CODEX-RESUME.md)。下方早期逐屏要求仅作历史对照，交互按 README、USER-FIRST-UI 和当前用户要求。书源语义对照 CCSSNE/legado 固定提交 aa8819f383933923c4355801420e531aa80482f5。
 
 开发验证的首要交付物是 iPhone / iPad 的 `.ipa`。任务分支仅手动运行 E 阶段并启用 ARM64。下载并核对同一提交的 IPA、校验清单和运行证据，交接时明确签名与真机验收状态。保留中间应用包供核验，不用它替代 IPA。没有另行发行要求时不进入 F 阶段、不发版、不打标签。
