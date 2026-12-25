@@ -155,7 +155,8 @@ private enum ReaderSection:String,CaseIterable,Identifiable{
     }
     private var chrome:ReaderChrome{
         let bg=originalColors ? Color(cgColor:ReadingPreferences.rgb(darkTheme ? nightBackground:dayBackground) ?? CGColor(gray:1,alpha:1)):Color(uiColor:.systemGroupedBackground)
-        return ReaderChrome(background:bg,header:bg,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:darkTheme,liquidGlass:true)
+        let ink=originalColors ? ReaderChrome.symbolColor(darkTheme ? nightPrimary:dayPrimary,over:darkTheme ? nightBackground:dayBackground):Color.primary
+        return ReaderChrome(background:bg,header:bg,headerInk:.primary,accent:accentColor,fontScale:min(1.3,max(0.85,uiFontScale)),shadow:min(24,max(0,navShadow)),image:originalColors ? (darkTheme ? nightImage:dayImage):Data(),imageBlur:originalColors ? Double(min(100,max(0,darkTheme ? nightBlur:dayBlur))):0,defaultCover:defaultCover,darkHeader:darkTheme,liquidGlass:true,symbolInk:ink)
     }
     private var navigation:some View{
         // Each tab owns its native navigation bar and navigation history.

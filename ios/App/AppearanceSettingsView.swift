@@ -39,6 +39,7 @@ struct AppearanceSettingsView:View{
     @AppStorage("reader.ccssne.customAppThemes") private var savedThemes=Data()
     @State private var naming=false
     @State private var saveNight=false
+    @State private var confirmingReset=false
     @State private var themeName=""
     @State private var message:String?
     private var currentDay:OriginalAppTheme{.init(name:"白天",night:false,primary:dayPrimary,accent:dayAccent,background:dayBackground,bottom:dayBottom,transparentNavBar:dayTransparent,backgroundImgPath:dayPath.isEmpty ? nil:dayPath,backgroundImgBlur:dayBlur,backgroundJPEG:dayImage.isEmpty ? nil:dayImage)}
@@ -65,10 +66,10 @@ struct AppearanceSettingsView:View{
                 }
                 NavigationLink{
                     fontSettings
-                }label:{ReaderActionRow(title:"界面字号",symbol:"textformat.size")}
+                }label:{ReaderActionRow(title:"界面字号",symbol:"textformat.size",value:"\(Int((fontScale*100).rounded()))%")}
                 NavigationLink{
                     coverSettings
-                }label:{ReaderActionRow(title:"默认封面",symbol:"photo")}
+                }label:{ReaderActionRow(title:"默认封面",symbol:"photo",value:defaultCover.isEmpty ? "系统默认":"自定义")}
                 NavigationLink{
                     OriginalAppThemeLibraryView(currentDay:currentDay,currentNight:currentNight,apply:applyTheme,embedded:true)
                 }label:{ReaderActionRow(title:"主题列表",symbol:"paintpalette")}
@@ -103,6 +104,7 @@ struct AppearanceSettingsView:View{
                 .background(appearance==value ? chrome.accent.opacity(0.12):Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:18))
                 .contentShape(RoundedRectangle(cornerRadius:18))
         }.buttonStyle(.plain).accessibilityAddTraits(appearance==value ? .isSelected:[])
+            .accessibilityIdentifier("theme.mode."+value.rawValue)
     }
     private var fontSettings:some View{
         Form{
@@ -122,6 +124,11 @@ struct AppearanceSettingsView:View{
     }
     private func themeSettings(night:Bool)->some View{
         Form{
+            Section("实时预览"){
+                themePreview(night ? currentNight:currentDay)
+                    .listRowInsets(EdgeInsets()).accessibilityIdentifier("theme.preview")
+                if !originalColors {Toggle("使用自定义日夜配色",isOn:$originalColors)}
+            }
             Section("配色"){
                 color("主色调","",night ? $nightPrimary:$dayPrimary)
                 color("强调色","",night ? $nightAccent:$dayAccent)
@@ -133,11 +140,33 @@ struct AppearanceSettingsView:View{
             }
             Section{
                 Button{beginSave(night:night)}label:{ReaderActionRow(title:"保存为新主题",symbol:"square.and.arrow.down")}
-                Button{resetTheme(night:night)}label:{ReaderActionRow(title:"恢复默认配色",symbol:"arrow.counterclockwise")}
+                Button{confirmingReset=true}label:{ReaderActionRow(title:"恢复默认配色",symbol:"arrow.counterclockwise")}
+                    .confirmationDialog(night ? "恢复夜间配色并移除夜间背景图？":"恢复白天配色并移除白天背景图？",isPresented:$confirmingReset,titleVisibility:.visible){
+                        Button("恢复默认",role:.destructive){resetTheme(night:night)}
+                        Button("取消",role:.cancel){}
+                    }
             }
         }.navigationTitle(night ? "夜间主题":"白天主题").readerThemedNavigation()
         .alert("保存主题",isPresented:$naming){TextField("主题名称",text:$themeName);Button("保存"){saveTheme()};Button("取消",role:.cancel){}}
         .alert("主题设置",isPresented:Binding(get:{message != nil},set:{if !$0{message=nil}})){Button("确定"){message=nil}}message:{Text(message ?? "")}
+    }
+    private func themePreview(_ theme:OriginalAppTheme)->some View{
+        let background=Color(cgColor:ReadingPreferences.rgb(theme.background) ?? CGColor(gray:1,alpha:1))
+        let tint=Color(cgColor:ReadingPreferences.rgb(theme.accent) ?? CGColor(gray:0,alpha:1))
+        let sample=ReaderChrome(background:background,accent:tint,fontScale:fontScale,
+                                image:theme.backgroundJPEG ?? Data(),imageBlur:Double(theme.backgroundImgBlur ?? 0),
+                                symbolInk:ReaderChrome.symbolColor(theme.primary,over:theme.background))
+        return VStack(alignment:.leading,spacing:12){
+            HStack{
+                Text("书架").font(.title2.bold())
+                Spacer()
+                Image(systemName:"plus.circle.fill").font(.title2).foregroundStyle(tint)
+            }
+            ReaderActionRow(title:"阅读历史",symbol:"clock",value:"今天")
+                .padding(.horizontal,12).background(.regularMaterial,in:RoundedRectangle(cornerRadius:14))
+        }.padding(16).background{ReaderPageBackground()}.clipped()
+            .environment(\.readerChrome,sample).environment(\.colorScheme,theme.night ? .dark:.light)
+            .accessibilityElement(children:.combine).accessibilityLabel(theme.night ? "夜间外观预览":"白天外观预览")
     }
     private var advancedSettings:some View{
         Form{

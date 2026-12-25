@@ -441,6 +441,8 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 
 - EPUB 新导入的复杂章节用 EPUBReflow 保留表格行列边界、列表、注音、图注与注释。原版预览支持书内线性章节间链接和 WebKit 返回，限制外部访问。既有书籍不重写正文和进度。Swift 6.1.2 与仓库 Kanna 6.0.0 已执行结构化文本样例，原版预览另用两节 EPUB 做界面回归。
 
+- 阅读背景使用纸张色卡，日夜切换可跨重启恢复先前样式和背景图。整页预览与原设置共用正文排版和信息栏，数值行可展开滑块。应用主题的白天、夜间编辑页增加预览。新界面回归保留所有既有测试，给两台模拟器增加运行时间。
+
 ## 13. 接手与交付
 
 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `ce180fa80e4577dafa40feeaae5da94a9f06dd36` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。

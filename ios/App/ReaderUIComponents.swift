@@ -7,6 +7,7 @@ import NetworkCore
 import SourceCore
 import ImageIO
 import CryptoKit
+import TypographyCore
 import PhotosUI
 import StorageCore
 
@@ -116,6 +117,22 @@ struct ReaderChrome {
     var defaultCover:Data=Data()
     var darkHeader=false
     var liquidGlass=true
+    var symbolInk=Color.primary
+
+    static func symbolColor(_ primary:String,over background:String)->Color {
+        func luminance(_ color:CGColor)->Double {
+            let c=(color.components ?? []).prefix(3).map{value -> Double in
+                let n=Double(value)
+                return n<=0.04045 ? n/12.92:pow((n+0.055)/1.055,2.4)
+            }
+            guard c.count==3 else{return 0}
+            return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]
+        }
+        guard let ink=ReadingPreferences.rgb(primary),let paper=ReadingPreferences.rgb(background) else{return .primary}
+        let a=luminance(ink),b=luminance(paper)
+        if (max(a,b)+0.05)/(min(a,b)+0.05)<3 {return b>0.179 ? .black:.white}
+        return Color(cgColor:ink)
+    }
 }
 private struct ReaderChromeKey:EnvironmentKey{static let defaultValue=ReaderChrome()}
 extension EnvironmentValues{
@@ -182,7 +199,7 @@ struct ReaderChoiceRow:View{
     @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
     var body:some View{
         HStack(spacing:12){
-            if !symbol.isEmpty{Image(systemName:symbol).font(.body).frame(width:24).accessibilityHidden(true)}
+            if !symbol.isEmpty{Image(systemName:symbol).font(.body).frame(width:24).foregroundStyle(chrome.symbolInk).accessibilityHidden(true)}
             VStack(alignment:.leading,spacing:3){
                 Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale))).foregroundStyle(.primary)
                 if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)}
@@ -204,7 +221,7 @@ struct ReaderActionRow:View{
     @ScaledMetric(relativeTo:.body) private var titleSize:CGFloat=17
     var body:some View{
         HStack(spacing:12){
-            Image(systemName:symbol).font(.body).frame(width:24).accessibilityHidden(true)
+            Image(systemName:symbol).font(.body).frame(width:24).foregroundStyle(destructive ? Color.red:chrome.symbolInk).accessibilityHidden(true)
             VStack(alignment:.leading,spacing:3){
                 Text(LocalizedStringKey(title)).font(.system(size:titleSize*CGFloat(chrome.fontScale)))
                 if !subtitle.isEmpty{Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(.secondary)}

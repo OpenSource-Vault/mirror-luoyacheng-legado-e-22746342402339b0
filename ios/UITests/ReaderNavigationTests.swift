@@ -117,6 +117,94 @@ final class ReaderNavigationTests: XCTestCase {
         capture("search-resubmitted-return")
     }
 
+    @MainActor private func reveal(_ item:XCUIElement,in app:XCUIApplication){
+        for _ in 0..<4 {
+            if item.waitForExistence(timeout:2) && item.isHittable{return}
+            app.swipeUp()
+        }
+        XCTAssertTrue(item.exists && item.isHittable,app.debugDescription)
+    }
+
+    @MainActor func testThemeModeAndSixDetailPages(){
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        let mode=app.buttons.matching(identifier:"theme.mode.dark").firstMatch
+        func open(){
+            app.launch()
+            let settings=app.tabBars.buttons["设置"]
+            XCTAssertTrue(settings.waitForExistence(timeout:15));settings.tap()
+            let theme=element("主题设置",in:app)
+            reveal(theme,in:app);theme.tap()
+            XCTAssertTrue(mode.waitForExistence(timeout:15))
+        }
+        open()
+        for (title,content) in [("应用图标","默认图标"),("界面字号","阅读，让文字更清晰"),("默认封面","未提供封面时使用"),
+                                ("主题列表","默认主题"),("白天主题","白天外观预览"),("夜间主题","夜间外观预览")] {
+            let row=element(title,in:app)
+            reveal(row,in:app);row.tap()
+            require(content,in:app)
+            if title=="白天主题" || title=="夜间主题"{capture(title=="白天主题" ? "theme-day":"theme-night")}
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(mode.waitForExistence(timeout:10))
+        }
+        if !mode.isHittable {app.swipeDown()}
+        mode.tap()
+        XCTAssertTrue(mode.isSelected)
+        capture("theme-mode-dark")
+        app.terminate();open()
+        XCTAssertTrue(mode.isSelected)
+        app.buttons.matching(identifier:"theme.mode.system").firstMatch.tap()
+    }
+
+    @MainActor func testNightPaperRoundTripAndPagePreview(){
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        let paper=app.buttons.matching(identifier:"reader.paper.green").firstMatch
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        func open(){
+            app.launch();require("海边的信",in:app).tap()
+            XCTAssertTrue(page.waitForExistence(timeout:20))
+            page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            require("界面",in:app).tap()
+            require("阅读背景",in:app)
+        }
+        func toggleNight(){
+            let night=app.switches.matching(identifier:"reader.layout.night").firstMatch
+            reveal(night,in:app)
+            night.coordinate(withNormalizedOffset:CGVector(dx:0.92,dy:0.5)).tap()
+        }
+        open()
+        require("阅读背景",in:app).tap()
+        reveal(paper,in:app);paper.tap()
+        XCTAssertTrue(paper.isSelected)
+        capture("reader-paper-green")
+        let preview=app.descendants(matching:.any).matching(identifier:"reader.layout.preview").firstMatch
+        if !preview.isHittable {app.swipeDown()}
+        XCTAssertTrue(preview.waitForExistence(timeout:10));preview.tap()
+        XCTAssertTrue(app.navigationBars["整页预览"].waitForExistence(timeout:10),app.debugDescription)
+        capture("reader-full-preview")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(paper.waitForExistence(timeout:10))
+        app.navigationBars.buttons.firstMatch.tap()
+        toggleNight()
+        closeReadingSettings(in:app)
+        XCTAssertTrue(page.waitForExistence(timeout:10))
+        app.terminate();open()
+        require("阅读背景",in:app).tap()
+        let dark=app.buttons.matching(identifier:"reader.paper.dark").firstMatch
+        reveal(dark,in:app);XCTAssertTrue(dark.isSelected)
+        app.navigationBars.buttons.firstMatch.tap()
+        toggleNight()
+        require("阅读背景",in:app).tap()
+        reveal(paper,in:app);XCTAssertTrue(paper.isSelected)
+    }
+
     @MainActor func testSelectedRulesAndSpeechEnginesKeepToolbarActions(){
         continueAfterFailure=false
         let app=application()

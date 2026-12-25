@@ -165,6 +165,40 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     public var originalNightForeground:String?
     public var backgroundAsset:String?
     public var backgroundAlpha:Double?
+    private struct DayPaper:Codable,Equatable,Sendable {
+        let theme:ReaderTheme
+        let asset:String?
+        let alpha:Double?
+        let style:String?
+    }
+    private var dayPaper:DayPaper?
+
+    /// Preserve the paper independently of any font or spacing changes
+    /// made while reading at night. Old dark-only records fall back to white.
+    public mutating func setNightMode(_ enabled:Bool){
+        guard enabled != (theme == .dark) else{return}
+        if enabled {
+            dayPaper=DayPaper(theme:theme,asset:backgroundAsset,alpha:backgroundAlpha,style:originalStyleName)
+            theme = .dark
+            originalStyleName=nil
+            backgroundAsset=nil
+            backgroundAlpha=nil
+        }else{
+            theme=dayPaper?.theme ?? .paper
+            if let dayPaper {
+                backgroundAsset=dayPaper.asset
+                backgroundAlpha=dayPaper.alpha
+                originalStyleName=dayPaper.style
+            }
+            dayPaper=nil
+        }
+    }
+    public mutating func selectPaper(_ next:ReaderTheme){
+        if next == .dark {setNightMode(true);return}
+        setNightMode(false)
+        theme=next
+        originalStyleName=nil
+    }
     public var backgroundOpacity:Double{min(1,max(0,(backgroundAlpha ?? 1).isFinite ? (backgroundAlpha ?? 1):1))}
     public var layout:OriginalReaderLayout{
         get{if let originalLayout{return originalLayout.validated};var value=OriginalReaderLayout();value.top=margin;value.bottom=margin;value.left=margin;value.right=margin;return value.validated}
@@ -177,6 +211,12 @@ public struct ReadingPreferences:Codable,Equatable,Sendable {
     public init(){}
     public var validated:ReadingPreferences {
         var value=self
+        if theme != .dark || dayPaper?.theme == .dark {
+            value.dayPaper=nil
+        }else if let paper=dayPaper {
+            let asset=paper.asset.flatMap{key in OriginalReaderStyle.backgrounds.contains(where:{$0.asset==key}) ? key:nil}
+            value.dayPaper=DayPaper(theme:paper.theme,asset:asset,alpha:paper.alpha.map{clamp($0,0...1,1)},style:paper.style)
+        }
         func clamp(_ n:Double,_ range:ClosedRange<Double>,_ fallback:Double)->Double{n.isFinite ? min(range.upperBound,max(range.lowerBound,n)):fallback}
         value.fontSize=clamp(fontSize,12...40,20)
         value.lineSpacing=clamp(lineSpacing,0...40,8)

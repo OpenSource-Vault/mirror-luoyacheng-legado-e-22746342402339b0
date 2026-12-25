@@ -9,16 +9,31 @@ struct ReaderNumberRow:View{
     let range:ClosedRange<Double>
     var step:Double=1
     var unit="pt"
+    @State private var expanded=false
     private var display:String{
         let number=unit=="%" ? value*100:value
         return number.formatted(.number.precision(.fractionLength(0...2)))+(unit=="pt" ? " ":"")+unit
     }
     var body:some View{
-        ViewThatFits(in:.horizontal){
-            HStack{Text(title).font(.subheadline).fixedSize().accessibilityHidden(true);Spacer(minLength:4);controls}
-            VStack(alignment:.leading){Text(title).font(.subheadline).accessibilityHidden(true);controls}
+        VStack(alignment:.leading,spacing:4){
+            ViewThatFits(in:.horizontal){
+                HStack{toggle.fixedSize();Spacer(minLength:4);controls}
+                VStack(alignment:.leading){toggle;controls}
+            }
+            if expanded {
+                Slider(value:Binding(get:{value},set:{adjust($0-value)}),in:range,step:step)
+                    .accessibilityLabel(title).accessibilityValue(display)
+            }
         }.padding(.vertical,3)
         .accessibilityElement(children:.contain)
+    }
+    private var toggle:some View{
+        Button{expanded.toggle()}label:{
+            HStack(spacing:6){
+                Text(title).font(.subheadline)
+                Image(systemName:expanded ? "chevron.up":"chevron.down").font(.caption2).foregroundStyle(.secondary)
+            }.frame(minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel((expanded ? "收起":"展开")+title+"滑块")
     }
     private var controls:some View{
         HStack(spacing:8){

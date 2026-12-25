@@ -5,10 +5,11 @@ import TypographyCore
 import ContentCore
 
 enum ReaderLayoutRoute:Hashable{
-    case root,font,margins,headers,background,turns,other,comments,cleanup,fonts,styles,images,interaction,tip(Int)
+    case root,font,margins,headers,background,turns,other,comments,cleanup,fonts,styles,images,interaction,preview,tip(Int)
     var title:String{
         switch self{
         case .root:return "阅读设置"
+        case .preview:return "整页预览"
         case .font:return "字体与排版"
         case .margins:return "页面边距"
         case .headers:return "页眉页脚"
@@ -27,6 +28,7 @@ enum ReaderLayoutRoute:Hashable{
     var symbol:String{
         switch self{
         case .root,.other:return "gearshape"
+        case .preview:return "rectangle.expand.vertical"
         case .font,.fonts:return "textformat"
         case .margins:return "rectangle.inset.filled"
         case .headers,.tip:return "text.alignleft"
@@ -85,6 +87,7 @@ enum ReaderLayoutRoute:Hashable{
     @ViewBuilder private var contents:some View{
         switch route{
         case .root:home
+        case .preview:ReaderTypographyPreview(preferences:preferences,fullPage:true)
         case .fonts:SystemFontPicker(selected:$preferences.systemFontName)
         case .styles:OriginalStyleLibraryView(preferences:$preferences,shareLayout:shareLayout,presentedAsSheet:false)
         case .images:ReaderBackgroundLibrary(preferences:$preferences)
@@ -112,9 +115,9 @@ enum ReaderLayoutRoute:Hashable{
                     }
                     VStack(spacing:8){
                         ReaderNumberRow(title:"亮度",value:$brightness,range:0.1...1,step:0.05,unit:"%")
-                        Toggle(isOn:Binding(get:{preferences.theme == .dark},set:{preferences.theme=$0 ? .dark:.paper;preferences.originalStyleName=nil})){
+                        Toggle(isOn:Binding(get:{preferences.theme == .dark},set:{preferences.setNightMode($0)})){
                             Label("夜间模式",systemImage:"moon")
-                        }
+                        }.accessibilityIdentifier("reader.layout.night")
                     }.padding(14).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:20))
                 }.padding(16)
             }
@@ -173,16 +176,21 @@ enum ReaderLayoutRoute:Hashable{
         case .background:
             previewSection
             Section("阅读主题"){
-                ForEach(ReaderTheme.allCases,id:\.self){theme in
-                    Button{preferences.theme=theme;preferences.originalStyleName=nil}label:{
-                        ReaderChoiceRow(title:themeTitle(theme),symbol:theme == .dark ? "moon":"circle.lefthalf.filled",selected:preferences.theme==theme)
-                    }.buttonStyle(.plain)
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 152:92),spacing:10)],spacing:10){
+                    ForEach(ReaderTheme.allCases,id:\.self){theme in paperButton(theme)}
                 }
+                .padding(.vertical,4)
             }
             Section("背景与样式"){
                 NavigationLink(value:ReaderLayoutRoute.styles){ReaderActionRow(title:"主题样式库",symbol:"square.stack")}
                 NavigationLink(value:ReaderLayoutRoute.images){ReaderActionRow(title:"背景图片",symbol:"photo")}
-                Toggle("共用排版",isOn:$shareLayout)
+                Toggle(isOn:$shareLayout){
+                    VStack(alignment:.leading,spacing:4){
+                        Text("共用排版")
+                        Text(shareLayout ? "切换样式时保留当前字体与排版":"切换样式时应用样式中保存的排版")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if preferences.backgroundAsset != nil{
                     ReaderNumberRow(title:"背景不透明度",value:Binding(get:{preferences.backgroundOpacity},set:{preferences.backgroundAlpha=$0}),range:0...1,step:0.05,unit:"%")
                     Button("移除背景图片",role:.destructive){preferences.backgroundAsset=nil}
@@ -245,9 +253,41 @@ enum ReaderLayoutRoute:Hashable{
         }
     }
     private var previewSection:some View{
-        Section("实时预览"){
+        Section{
             ReaderTypographyPreview(preferences:preferences).listRowInsets(EdgeInsets(top:0,leading:0,bottom:0,trailing:0))
+        }header:{
+            HStack{
+                Text("实时预览")
+                Spacer()
+                NavigationLink(value:ReaderLayoutRoute.preview){
+                    Label("整页预览",systemImage:"arrow.up.left.and.arrow.down.right").frame(minHeight:44)
+                }.buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityIdentifier("reader.layout.preview")
+            }
         }
+    }
+    private func paperButton(_ theme:ReaderTheme)->some View{
+        var sample=preferences
+        if sample.theme != theme {sample.selectPaper(theme)}
+        let palette=sample.palette(dark:scheme == .dark)
+        let selected=preferences.theme==theme
+        let shape=RoundedRectangle(cornerRadius:14,style:.continuous)
+        return Button{
+            if !selected {preferences.selectPaper(theme)}
+        }label:{
+            VStack(alignment:.leading,spacing:8){
+                HStack{
+                    Text("Aa").font(.title3)
+                    Spacer(minLength:0)
+                    if selected {Image(systemName:"checkmark.circle.fill").font(.subheadline)}
+                }
+                Text(themeTitle(theme)).font(.subheadline).fixedSize(horizontal:false,vertical:true)
+            }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                .foregroundStyle(Color(cgColor:palette.foreground))
+                .background(Color(cgColor:palette.background),in:shape)
+                .overlay(shape.strokeBorder(selected ? Color.accentColor:Color.secondary.opacity(0.22),lineWidth:selected ? 2:1))
+        }.buttonStyle(.plain).accessibilityLabel(themeTitle(theme))
+            .accessibilityAddTraits(selected ? .isSelected:[])
+            .accessibilityIdentifier("reader.paper."+theme.rawValue)
     }
     private func tip(_ index:Int)->OriginalTipContent{index<3 ? preferences.layout.header[index]:preferences.layout.footer[index-3]}
     private func tipLink(_ index:Int)->some View{
@@ -271,12 +311,14 @@ enum ReaderLayoutRoute:Hashable{
 
 @MainActor private struct ReaderTypographyPreview:View{
     let preferences:ReadingPreferences
+    var fullPage=false
     @Environment(\.colorScheme) private var scheme
     private let sample="山间的风轻轻翻过书页，远处的灯火渐次亮起。\n文字的呼吸，藏在行距与留白之间。\n雨后的山谷一片清亮。"
     var body:some View{
         let value=preferences.validated,palette=value.palette(dark:scheme == .dark)
         let layout=value.layout
-        let text=ReaderTypography.attributed(sample,preferences:value,color:palette.foreground)
+        let bodyText=fullPage ? Array(repeating:sample,count:24).joined(separator:"\n"):sample
+        let text=ReaderTypography.attributed(bodyText,preferences:value,color:palette.foreground)
         VStack(spacing:12){
             if layout.headerVisible{bar(true,layout,palette.foreground)}
             GeometryReader{geo in
@@ -285,7 +327,7 @@ enum ReaderLayoutRoute:Hashable{
                         .accessibilityIdentifier("reader.typography.preview")
                         .allowsHitTesting(false)
                 }else{Text("请减小页边距或字号").font(.caption)}
-            }.frame(height:max(132,CGFloat(value.fontSize+value.lineSpacing)*4)).clipped()
+            }.frame(height:fullPage ? nil:max(132,CGFloat(value.fontSize+value.lineSpacing)*4)).clipped()
             if layout.footerVisible{bar(false,layout,palette.foreground)}
         }.padding(EdgeInsets(top:layout.top,leading:layout.left,bottom:layout.bottom,trailing:layout.right))
             .background{
@@ -321,6 +363,7 @@ enum ReaderLayoutRoute:Hashable{
     let effect:OriginalPageAnimation
     let preferences:ReadingPreferences
     @State private var page=0
+    @State private var forward=true
     @State private var revision=UUID()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -334,13 +377,23 @@ enum ReaderLayoutRoute:Hashable{
                 if !spans.isEmpty{
                     let current=min(page,spans.count-1)
                     ReaderPageTurnSurface(text:text,span:spans[current],page:current,revision:revision,effect:effect,
-                                          forward:true,duration:preferences.controls.animationSeconds,reduceMotion:reduceMotion,
+                                          forward:forward,duration:preferences.controls.animationSeconds,reduceMotion:reduceMotion,
                                           background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,
                                           backgroundOpacity:preferences.backgroundOpacity,onSelect:{_ in})
-                        .frame(height:130).onTapGesture{page=(current+1)%spans.count}
+                        .frame(height:130).contentShape(Rectangle())
+                        .onTapGesture{point in turn(point.x>(geo.size.width-24)/2,current:current,count:spans.count)}
+                        .simultaneousGesture(DragGesture(minimumDistance:18).onEnded{gesture in
+                            guard abs(gesture.translation.width)>abs(gesture.translation.height) else{return}
+                            turn(gesture.translation.width<0,current:current,count:spans.count)
+                        })
                 }
-                Text("轻点试翻 · "+effect.title).font(.caption).foregroundStyle(.secondary)
+                Text("轻点两侧或左右滑动 · "+effect.title).font(.caption).foregroundStyle(.secondary)
             }.padding(12)
-        }.accessibilityLabel("翻页预览").accessibilityHint("轻点预览当前翻页方式")
+        }.accessibilityLabel("翻页预览").accessibilityHint("轻点两侧或左右滑动试翻")
+    }
+    private func turn(_ right:Bool,current:Int,count:Int){
+        guard count>1 else{return}
+        forward=right != preferences.controls.rightToLeft
+        page=(current+(forward ? 1:count-1))%count
     }
 }

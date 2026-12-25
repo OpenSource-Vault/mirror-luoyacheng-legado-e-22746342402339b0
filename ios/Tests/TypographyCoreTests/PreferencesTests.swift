@@ -3,6 +3,36 @@ import Foundation
 import CoreGraphics
 import TypographyCore
 final class PreferencesTests:XCTestCase{
+    func testNightModeRestoresPaperAcrossRelaunchWithoutUndoingTypography()throws{
+        var value=ReadingPreferences.whiteIndented
+        value.theme = .custom
+        value.originalStyleName="松林"
+        value.backgroundAsset=try XCTUnwrap(OriginalReaderStyle.backgrounds.first).asset
+        value.backgroundAlpha=0.55
+        let day=value
+        value.setNightMode(true)
+        value.setNightMode(true)
+        XCTAssertEqual(value.theme,.dark)
+        XCTAssertNil(value.backgroundAsset)
+        value.fontSize=25
+        value.layout.letterSpacing=1.2
+        var restored=ReadingPreferences.decode(try JSONEncoder().encode(value))
+        restored.setNightMode(false)
+        XCTAssertEqual(restored.originalStyleName,day.originalStyleName)
+        XCTAssertEqual(restored.theme,.custom)
+        XCTAssertEqual(restored.backgroundAsset,day.backgroundAsset)
+        XCTAssertEqual(restored.backgroundOpacity,0.55)
+        XCTAssertEqual(restored.fontSize,25)
+        XCTAssertEqual(restored.layout.letterSpacing,1.2)
+        var legacy=ReadingPreferences()
+        legacy.theme = .dark
+        legacy.setNightMode(false)
+        XCTAssertEqual(legacy.theme,.paper)
+        legacy.selectPaper(.green)
+        legacy.selectPaper(.dark)
+        legacy.setNightMode(false)
+        XCTAssertEqual(legacy.theme,.green)
+    }
     func testDefaultChineseNovelLayout()throws{
         let value=ReadingPreferences.decode(Data())
         XCTAssertEqual(value.layout.indent,2)
