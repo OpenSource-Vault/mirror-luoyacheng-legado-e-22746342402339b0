@@ -34,8 +34,17 @@ final class DiscoverSubscriptionNavigationTests:XCTestCase {
         item.tap()
     }
     @MainActor private func mode(_ title:String,in app:XCUIApplication){
-        requireID("discoverSubscription.mode",in:app).tap()
+        // Native navigation glass exposes both the hosting container (Other)
+        // and its Button with this identifier. Only the button is actionable.
+        let button=app.buttons.matching(identifier:"discoverSubscription.mode").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout:15),app.debugDescription)
+        XCTAssertTrue(button.isEnabled && button.isHittable,app.debugDescription)
+        button.tap()
+        let popup=app.popovers.firstMatch
+        XCTAssertTrue(popup.waitForExistence(timeout:10),app.debugDescription)
         chooseMenuItem(title,in:app)
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@",title),object:button)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:10),.completed,app.debugDescription)
     }
     @MainActor private func openHub(_ app:XCUIApplication){
         app.launch()
@@ -105,7 +114,9 @@ final class DiscoverSubscriptionNavigationTests:XCTestCase {
         continueAfterFailure=false
         let app=application()
         defer{app.terminate()}
-        openHub(app);mode("订阅",in:app)
+        openHub(app)
+        _=requireID("discover.source.book:https://discovery.example.test/coast",in:app)
+        mode("订阅",in:app)
         requireID("feeds.source.rss:https://feeds.example.test/coast",in:app).tap()
         _=requireText("海风与灯塔",in:app)
         XCTAssertEqual(app.alerts.count,0)

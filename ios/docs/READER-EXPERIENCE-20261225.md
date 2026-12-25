@@ -201,6 +201,8 @@
 
 - [3ed9e78 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51678575138) 确认发现标题与筛选正常，但新增的透明关闭区域影响了打开阅读设置，两端各 3 项失败。移除透明层，让按钮自身定义完整点击区。再次核对设置返回、选字和跨章回归。
 
+- [a1877b3 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51686082242) 首次未分到执行器，第二次 Intel 两端超时，第三次 ARM 两端跨章与设置通过。iPad 全通过，iPhone 14/15。一次发现模式点按命中同标识的 Other 容器后菜单没有出现。改为等待来源和实际按钮，验证按钮可点击、弹层出现并且选择后标题变化。
+
 ## 6. 关键实现与兼容性说明
 
 ### 6.1 发现与订阅
