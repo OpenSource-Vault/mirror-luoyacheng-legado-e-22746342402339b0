@@ -173,8 +173,21 @@ public enum EPUBImporter{
            let bytes=try? zip.read(nav.path,limit:512*1024),let raw=String(data:bytes,encoding:.utf8),
            !raw.uppercased().contains("<!ENTITY"),!raw.uppercased().contains(" SYSTEM "),!raw.uppercased().contains(" PUBLIC "),
            let doc=try? Kanna.HTML(html:raw,encoding:.utf8,option:.htmlParseUseLibxml([.RECOVER,.NONET,.NOERROR,.NOWARNING])){
-            for a in doc.css("nav a"){
-                if let href=a["href"],let title=a.text{addLabel(href,base:nav.path,title:title)}
+            // A page list and a landmarks list often point inside the same spine
+            // item as the TOC. Their page numbers must not become chapter names.
+            let navigation=Array(doc.css("nav"))
+            let toc=navigation.filter{node in
+                let type=node["epub:type"] ?? node["type"] ?? ""
+                return type.split(separator:" ").contains("toc") || node["role"]=="doc-toc"
+            }
+            for section in toc.isEmpty ? navigation:toc{
+                let type=section["epub:type"] ?? section["type"] ?? ""
+                if ["landmarks","page-list"].contains(type) || ["doc-pagelist","doc-landmarks"].contains(section["role"] ?? ""){continue}
+                for a in section.css("a"){
+                    if let href=a["href"],let title=a.text?.trimmingCharacters(in:.whitespacesAndNewlines){
+                        addLabel(href,base:nav.path,title:title)
+                    }
+                }
             }
         }
         if let id=spine.attrs["toc"],let ncx=items[id],let root=try? XMLTree.parse(zip.read(ncx.path,limit:2*1024*1024)){
@@ -227,7 +240,12 @@ public enum EPUBImporter{
                     nodes = Array(wrapper.xpath("./node()"))
                 }
                 let markers=nodes.enumerated().compactMap{index,node -> (Int,String,String)? in
-                    guard let id=node["id"] ?? node["name"],let name=names[id] else{return nil}
+                    if let id=node["id"] ?? node["name"],let name=names[id]{return (index,name,id)}
+                    // A heading is commonly the first child of a chapter section.
+                    // Keep the wrapper and all illustrations with that heading.
+                    guard ["section","article","div"].contains(node.tagName?.lowercased() ?? ""),
+                          let first=node.xpath("./*[1]").first,
+                          let id=first["id"] ?? first["name"],let name=names[id] else{return nil}
                     return (index,name,id)
                 }
                 if markers.count>=2,markers.count==names.count,Set(markers.map { $0.2 }).count==markers.count,nodes.count<=10000,nodes.allSatisfy({$0.toHTML != nil}){
@@ -249,7 +267,8 @@ public enum EPUBImporter{
                     if let key=asset(path),!images.contains(key){images.append(key)}
                 }else{skipped+=1}
             }
-            var text=try PlainChapterText.fromHTML(fragment)
+            let structured = fragmentDoc.xpath("//table | //li | //ruby | //aside | //figure | //blockquote | //*[@role='doc-noteref'] | //a[@href and contains(@href,'#')]").first != nil
+            var text=try structured ? EPUBReflow.text(fragmentDoc):PlainChapterText.fromHTML(fragment)
             if text.isEmpty {
                 guard !images.isEmpty else{continue}
                 text="（本章为插图，请打开章节图片。）"
@@ -307,9 +326,22 @@ public struct EPUBOriginalPreview:Sendable{
             guard raw.count<=32*1024*1024-total else{throw EPUBError.limit};total+=raw.count
             if mime=="application/xhtml+xml" || mime=="text/html"{
                 guard let html=String(data:raw,encoding:.utf8),!html.contains("\0"),!html.uppercased().contains("<!ENTITY") else{throw EPUBError.unsupported}
-                // CSP also supplied as a response header by the host scheme.
-                // Insert a meta policy before any book-controlled element.
-                let safe="<meta http-equiv=\"Content-Security-Policy\" content=\""+Self.policy+"\">"+html
+                // The policy precedes all book markup. Constrain overflow to
+                // each table or code block instead of scrolling the whole page.
+                let safe="""
+                <meta http-equiv="Content-Security-Policy" content="\(Self.policy)">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                body { line-height:1.65; overflow-wrap:anywhere; margin:1em }
+                img,svg { max-width:100% !important; height:auto !important }
+                table,pre { display:block; max-width:100% !important; overflow-x:auto }
+                table { border-collapse:collapse; overflow-wrap:normal }
+                th,td { padding:.35em .6em; border:1px solid #8887; min-width:3em }
+                blockquote { margin-inline:1em; padding-inline-start:.8em; border-inline-start:3px solid #8887 }
+                rt { font-size:.55em }
+                :target { scroll-margin-top:1em; outline:2px solid #2979c9; outline-offset:.15em }
+                </style>
+                """+html
                 items[path]=EPUBPreviewResource(data:Data(safe.utf8),mime:"text/html")
             }else{items[path]=EPUBPreviewResource(data:raw,mime:mime)}
         }
@@ -323,11 +355,21 @@ public struct EPUBOriginalPreview:Sendable{
         var parts=URLComponents();parts.scheme=Self.scheme;parts.host="book";parts.path="/"+pages[index]
         return parts.url
     }
+    /// Only declared reading-order documents are navigable. A resource
+    /// such as a stylesheet, image or the package manifest is never a page.
+    public func pageIndex(for url:URL)->Int?{
+        guard let key=resourceKey(url),resources[key]?.mime=="text/html" else{return nil}
+        return pages.firstIndex(of:key)
+    }
     public func resource(_ url:URL)->EPUBPreviewResource?{
+        guard let key=resourceKey(url) else{return nil}
+        return resources[key]
+    }
+    private func resourceKey(_ url:URL)->String?{
         guard url.scheme==Self.scheme,url.host=="book",url.user==nil,url.password==nil,url.port==nil,url.query==nil,
               let path=URLComponents(url:url,resolvingAgainstBaseURL:false)?.percentEncodedPath.removingPercentEncoding,path.hasPrefix("/") else{return nil}
         let key=String(path.dropFirst())
         guard EPUBArchive.valid(key) else{return nil}
-        return resources[key]
+        return key
     }
 }

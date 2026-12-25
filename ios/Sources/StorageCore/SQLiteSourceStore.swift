@@ -222,6 +222,7 @@ public struct SQLiteSourceStore: Sendable {
         try execute(db, "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_books (id TEXT PRIMARY KEY NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS reader_history (id TEXT PRIMARY KEY NOT NULL,payload BLOB NOT NULL)")
+        try execute(db, "CREATE TABLE IF NOT EXISTS reader_activity (id TEXT PRIMARY KEY NOT NULL,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS library_chapters (book_id TEXT NOT NULL REFERENCES library_books(id) ON DELETE CASCADE, url TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK(ordinal >= 0), payload BLOB NOT NULL, PRIMARY KEY(book_id,url), UNIQUE(book_id,ordinal))")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_jobs (book_id TEXT PRIMARY KEY NOT NULL REFERENCES library_books(id) ON DELETE CASCADE,payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS offline_chapters (book_id TEXT NOT NULL,url TEXT NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(book_id,url),FOREIGN KEY(book_id,url) REFERENCES library_chapters(book_id,url) ON DELETE CASCADE)")
@@ -1014,7 +1015,7 @@ extension SQLiteSourceStore {
     public func moveShelf(ids:Set<String>,group:String)throws{
         try changeShelfGroups(ids:ids,groups:[group],change:.replace)
     }
-    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{
+    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange,expectedGroups:[String:[String]]?=nil)throws{
         guard !ids.isEmpty,ids.count<=4096 else{throw StorageError("Invalid shelf group selection")}
         let groups=try ShelfQuery.validatedGroups(groups)
         try withDatabase{db in try transaction(db){
@@ -1023,6 +1024,7 @@ extension SQLiteSourceStore {
                     try bindText(db,stmt,1,id);return try readRecords(db,stmt,as:LibraryRecord.self).first
                 }
                 guard let current else{throw ReadingStateError.conflict}
+                if let expectedGroups,expectedGroups[id] != current.shelfGroups{throw ReadingStateError.conflict}
                 let fields=try ShelfQuery.updatingGroups(current,groups:groups,change:change).fields
                 try statement(db,"UPDATE library_books SET payload=? WHERE id=?"){stmt in
                     try bindRecord(db,stmt,1,LibraryRecord(fields:fields));try bindText(db,stmt,2,id)
@@ -1269,14 +1271,23 @@ extension SQLiteSourceStore {
         let seeded=try statement(db,"SELECT 1 FROM metadata WHERE key='reader_history_v1'"){sqlite3_step($0)==SQLITE_ROW}
         guard !seeded else{return}
         let books=try statement(db,"SELECT payload FROM library_books"){try readRecords(db,$0,as:LibraryRecord.self)}
+        try fillMissingReadingHistory(db,books:books)
+        try execute(db,"INSERT INTO metadata(key,value) VALUES('reader_history_v1','done')")
+    }
+    /// Legacy backups contain positions, but no measured totals. Add missing
+    /// recent-book records without replacing activity already kept on device.
+    private func fillMissingReadingHistory(_ db:OpaquePointer,books:[LibraryRecord])throws{
         for book in books{
+            try Task.checkCancellation()
             guard let position=book.readingPosition else{continue}
             let milliseconds=book.fields["durChapterTime"]?.int ?? 0
             guard milliseconds>0 else{continue}
             let entry=ReaderHistoryEntry(id:book.id,title:book.title,author:book.author,chapter:position.chapterTitle,lastRead:Date(timeIntervalSince1970:Double(milliseconds)/1000),seconds:0)
-            try putReadingHistory(db,entry)
+            try statement(db,"INSERT OR IGNORE INTO reader_history(id,payload) VALUES(?,?)"){stmt in
+                try bindText(db,stmt,1,entry.id);try bindRecord(db,stmt,2,entry)
+                guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+            }
         }
-        try execute(db,"INSERT INTO metadata(key,value) VALUES('reader_history_v1','done')")
     }
     private func putReadingHistory(_ db:OpaquePointer,_ entry:ReaderHistoryEntry)throws{
         try statement(db,"INSERT OR REPLACE INTO reader_history(id,payload) VALUES(?,?)"){stmt in
@@ -1290,8 +1301,8 @@ extension SQLiteSourceStore {
             return try statement(db,"SELECT payload FROM reader_history"){try readRecords(db,$0,as:ReaderHistoryEntry.self)}
         }}
     }
-    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{
-        guard (0...60).contains(seconds),chapter.utf8.count<=8192 else{throw ReadingStateError.invalid}
+    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date(),calendar:Calendar = .current)throws{
+        guard (0...60).contains(seconds),chapter.utf8.count<=8192,now.timeIntervalSince1970.isFinite else{throw ReadingStateError.invalid}
         try withDatabase{db in try transaction(db){
             try seedReadingHistory(db)
             guard let book=try statement(db,"SELECT payload FROM library_books WHERE id=?",{stmt in
@@ -1302,7 +1313,39 @@ extension SQLiteSourceStore {
             }
             let duration=min(1_000_000_000,max(0,old?.seconds ?? 0)+seconds)
             try putReadingHistory(db,ReaderHistoryEntry(id:bookID,title:book.title,author:book.author,chapter:chapter,lastRead:now,seconds:duration))
+            try putActivity(db,book:book,kind:.reading,seconds:seconds,now:now,calendar:calendar)
         }}
+    }
+    public func readingActivity()throws->[ReaderActivityEntry]{
+        try withDatabase{db in try statement(db,"SELECT payload FROM reader_activity"){try readRecords(db,$0,as:ReaderActivityEntry.self)}}
+    }
+    public func recordListeningHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date(),calendar:Calendar = .current)throws{
+        guard (0...60).contains(seconds),chapter.utf8.count<=8192,now.timeIntervalSince1970.isFinite else{throw ReadingStateError.invalid}
+        try withDatabase{db in try transaction(db){
+            try seedReadingHistory(db)
+            guard let book=try statement(db,"SELECT payload FROM library_books WHERE id=?",{stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:LibraryRecord.self).first
+            }) else{return}
+            let old=try statement(db,"SELECT payload FROM reader_history WHERE id=?"){stmt in
+                try bindText(db,stmt,1,bookID);return try readRecords(db,stmt,as:ReaderHistoryEntry.self).first
+            }
+            try putReadingHistory(db,ReaderHistoryEntry(id:bookID,title:book.title,author:book.author,chapter:chapter,lastRead:now,seconds:old?.seconds ?? 0))
+            try putActivity(db,book:book,kind:.listening,seconds:seconds,now:now,calendar:calendar)
+        }}
+    }
+    private func putActivity(_ db:OpaquePointer,book:LibraryRecord,kind:ReaderActivityKind,seconds:Int,now:Date,calendar:Calendar)throws{
+        for (day,duration) in ReaderActivityCalendar.split(seconds:seconds,endingAt:now,calendar:calendar){
+            let id=day+":"+kind.rawValue+":"+book.id
+            let old=try statement(db,"SELECT payload FROM reader_activity WHERE id=?"){stmt in
+                try bindText(db,stmt,1,id);return try readRecords(db,stmt,as:ReaderActivityEntry.self).first
+            }
+            let value=ReaderActivityEntry(bookID:book.id,title:book.title,author:book.author,day:day,kind:kind,
+                seconds:min(1_000_000_000,max(0,old?.seconds ?? 0)+duration),lastRead:now)
+            try statement(db,"INSERT OR REPLACE INTO reader_activity(id,payload) VALUES(?,?)"){stmt in
+                try bindText(db,stmt,1,id);try bindRecord(db,stmt,2,value)
+                guard sqlite3_step(stmt)==SQLITE_DONE else{throw failure(db)}
+            }
+        }
     }
     public func books() throws -> [LibraryRecord] {
         try withDatabase { db in
@@ -1497,7 +1540,9 @@ public actor SourceRepository {
     public func load() throws -> [SourceDocument] { try store.load() }
     public func libraryBooks()throws->[LibraryRecord] {try store.books()}
     public func readingHistory()throws->[ReaderHistoryEntry]{try store.readingHistory()}
-    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int)throws{try store.recordReadingHistory(bookID:bookID,chapter:chapter,seconds:seconds)}
+    public func recordReadingHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{try store.recordReadingHistory(bookID:bookID,chapter:chapter,seconds:seconds,now:now)}
+    public func readingActivity()throws->[ReaderActivityEntry]{try store.readingActivity()}
+    public func recordListeningHistory(bookID:String,chapter:String,seconds:Int,now:Date=Date())throws{try store.recordListeningHistory(bookID:bookID,chapter:chapter,seconds:seconds,now:now)}
     public func markAutoRefreshAttempt(bookID:String,now:Date)throws->LibraryRecord{try store.markAutoRefreshAttempt(bookID:bookID,now:now)}
     public func markShelfRefreshFailure(expected:LibraryRecord,source:SourceDocument)throws{try store.markShelfRefreshFailure(expected:expected,source:source)}
     public func feedArticles()throws->[FeedArticle]{try store.feedArticles()}
@@ -1549,7 +1594,7 @@ public actor SourceRepository {
     public func renameShelfGroup(_ old:String,to new:String?)throws{try store.renameShelfGroup(old,to:new)}
     public func deleteShelf(ids:Set<String>)throws{try store.deleteShelf(ids:ids)}
     public func moveShelf(ids:Set<String>,group:String)throws{try store.moveShelf(ids:ids,group:group)}
-    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change)}
+    public func changeShelfGroups(ids:Set<String>,groups:[String],change:ShelfGroupChange,expectedGroups:[String:[String]]?=nil)throws{try store.changeShelfGroups(ids:ids,groups:groups,change:change,expectedGroups:expectedGroups)}
     public func editShelf(bookID:String,title:String,author:String,groups:[String])throws{try store.editShelf(bookID:bookID,title:title,author:author,groups:groups)}
     public func setShelfCover(bookID:String,url:String?)throws{try store.setShelfCover(bookID:bookID,url:url)}
     public func libraryBook(id:String)throws->LibraryRecord? {try store.book(id:id)}
@@ -1759,6 +1804,7 @@ extension SQLiteSourceStore{
         try withDatabase{db in
             try migrate(db)
             return try transaction(db){
+                try seedReadingHistory(db)
                 let rows=try backupRows(db)
                 try BackupFormat.validate(rows)
                 return try BackupFormat.encode(rows)
@@ -1797,6 +1843,13 @@ extension SQLiteSourceStore{
                 try execute(db,"DELETE FROM rss_saved_favorites")
                 try execute(db,"DELETE FROM subscription_rollback")
                 try execute(db,"DELETE FROM script_variables")
+                // Version 1 did not carry reading totals. Restoring a legacy
+                // archive must not erase activity already recorded on device.
+                if BackupFormat.includesActivity(data){
+                    try execute(db,"DELETE FROM reader_history")
+                    try execute(db,"DELETE FROM reader_activity")
+                    try execute(db,"INSERT OR REPLACE INTO metadata(key,value) VALUES('reader_history_v1','done')")
+                }
                 let grouped=Dictionary(grouping:incoming,by:\.table)
                 for table in BackupTable.allCases{
                     try statement(db,table.insert){stmt in
@@ -1819,6 +1872,14 @@ extension SQLiteSourceStore{
                             guard rc==SQLITE_OK,sqlite3_step(stmt)==SQLITE_DONE,sqlite3_reset(stmt)==SQLITE_OK,sqlite3_clear_bindings(stmt)==SQLITE_OK else{throw failure(db)}
                         }
                     }
+                }
+                if !BackupFormat.includesActivity(data){
+                    // previewBackup may already have marked this device's
+                    // migration complete. Seed the incoming V1 books directly,
+                    // preserving any existing history for the same book IDs.
+                    let decoder=JSONDecoder()
+                    let legacyBooks=try (grouped[.library_books] ?? []).map{try decoder.decode(LibraryRecord.self,from:$0.payload)}
+                    try fillMissingReadingHistory(db,books:legacyBooks)
                 }
                 try statement(db,"PRAGMA foreign_key_check"){stmt in guard sqlite3_step(stmt)==SQLITE_DONE else{throw BackupError.invalid}}
                 try Task.checkCancellation()

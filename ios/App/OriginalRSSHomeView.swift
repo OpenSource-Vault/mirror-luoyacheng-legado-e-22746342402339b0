@@ -14,19 +14,35 @@ import WebLoginCore
     let transport:AnonymousSearchTransport
     let loginRegistry:LoginRegistry
     @Environment(\.readerChrome) private var chrome
-    @State private var keyword=""
-    @State private var sourceGroup:String?
+    let showsNavigationTitle:Bool
+    @StateObject private var browseState:SubscriptionBrowseState
     private var groupNames:[String]{SourceQuery.groups(in:sources.filter{$0.kind == .rss && $0.enabled},kind:.rss)}
     @State private var editing:SourceDocument?
     @State private var deleting:SourceDocument?
     @State private var error:String?
-    @State private var icons:[String:UIImage]=[:]
+    @State private var iconRequestID=UUID()
     @State private var iconTask:Task<Void,Never>?
     @State private var iconSource:SourceDocument?
     private var visible:[SourceDocument]{SourceQuery(kind:.rss,enabled:.enabled,sort:.priority).apply(to:sources).filter{source in
-        (sourceGroup == nil || source.groups.contains(sourceGroup ?? "")) && source.matchesHomeQuery(keyword)
+        (browseState.sourceGroup == nil || source.groups.contains(browseState.sourceGroup ?? "")) && source.matchesHomeQuery(browseState.keyword)
     }}
+    init(sources:Binding<[SourceDocument]>,repository:SourceRepository,transport:AnonymousSearchTransport,
+         loginRegistry:LoginRegistry,browseState:SubscriptionBrowseState?=nil,showsNavigationTitle:Bool=true){
+        _sources=sources;self.repository=repository;self.transport=transport;self.loginRegistry=loginRegistry
+        self.showsNavigationTitle=showsNavigationTitle
+        _browseState=StateObject(wrappedValue:browseState ?? SubscriptionBrowseState())
+    }
     var body:some View{
+        if showsNavigationTitle{
+            sourceList.searchable(text:$browseState.keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
+        }else{
+            sourceList.safeAreaInset(edge:.top,spacing:0){
+                SourceFilterField(text:$browseState.keyword,prompt:"筛选订阅源")
+                    .frame(height:52).padding(.horizontal,8).background{ReaderPageBackground()}
+            }.scrollDismissesKeyboard(.interactively)
+        }
+    }
+    private var sourceList:some View{
         List{
             if visible.isEmpty{ContentUnavailableView("暂无匹配的订阅源",systemImage:"newspaper",description:Text("请在订阅源管理中添加来源，或调整搜索与分组。"))}
             Section{
@@ -35,10 +51,10 @@ import WebLoginCore
                         FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialSourceID:source.id)
                     }label:{
                         HStack(spacing:16){
-                            Group{if let image=icons[iconKey(source)]{Image(uiImage:image).resizable().scaledToFit()}else{Image("image_rss").resizable().scaledToFit()}}.frame(width:36,height:36).clipShape(RoundedRectangle(cornerRadius:8))
+                            Group{if let image=browseState.icons[iconKey(source)]{Image(uiImage:image).resizable().scaledToFit()}else{Image("image_rss").resizable().scaledToFit()}}.frame(width:36,height:36).clipShape(RoundedRectangle(cornerRadius:8))
                             Text(source.name).font(.body).foregroundStyle(.primary).lineLimit(2)
                         }.frame(minHeight:44,alignment:.leading)
-                    }.buttonStyle(.plain).contextMenu{
+                    }.buttonStyle(.plain).accessibilityIdentifier("feeds.source."+source.id).contextMenu{
                         Button("置顶"){change{try await repository.moveSources(ids:[source.id],toTop:true)}}
                         Button("编辑"){editing=source}
                         if let raw=source.fields["sourceIcon"]?.string,!raw.isEmpty{Button("加载源图标"){iconSource=source}.disabled(iconTask != nil)}
@@ -50,21 +66,28 @@ import WebLoginCore
                     }
                 }
             }
-        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("订阅").readerThemedNavigation(root:true)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle(showsNavigationTitle ? "订阅":"").readerThemedNavigation(root:true)
         .toolbar{
-            ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}}
-            ToolbarItem(placement:.topBarTrailing){Menu{Button{sourceGroup=nil}label:{if sourceGroup==nil{Label("全部",systemImage:"checkmark")}else{Text("全部")}};ForEach(groupNames,id:\.self){name in Button{sourceGroup=name}label:{if sourceGroup==name{Label(name,systemImage:"checkmark")}else{Text(name)}}}}label:{ReaderHeaderIcon(name:"rectangle.3.group")}.accessibilityLabel("订阅分组")}
-            ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}}
+            ToolbarItem(placement:.topBarTrailing){NavigationLink{FeedReaderView(sources:$sources,repository:repository,transport:transport,loginRegistry:loginRegistry,initialFilter:"favorite")}label:{ReaderHeaderIcon(name:"star.fill")}.accessibilityLabel("订阅收藏")}
+            ToolbarItem(placement:.topBarTrailing){
+                ReaderAnchoredMenu(title:"订阅分组",symbol:"rectangle.3.group",width:260){
+                    ReaderMenuButton(title:"全部",symbol:"square.grid.2x2",selected:browseState.sourceGroup==nil){browseState.sourceGroup=nil}
+                    ForEach(groupNames,id:\.self){name in
+                        ReaderMenuButton(title:name,symbol:"folder",selected:browseState.sourceGroup==name){browseState.sourceGroup=name}
+                    }
+                }
+            }
+            ToolbarItem(placement:.topBarTrailing){NavigationLink{SourceManagerView(kind:.rss,records:$sources,repository:repository,loginRegistry:loginRegistry,transport:transport)}label:{ReaderHeaderIcon(name:"gearshape")}.accessibilityLabel("订阅源管理")}
         }
-        .searchable(text:$keyword,placement:.navigationBarDrawer(displayMode:.always),prompt:"筛选订阅源")
+
         .sheet(item:$editing){source in SourceFieldEditor(kind:.rss,original:source,repository:repository){sources=$0}}
         .confirmationDialog("删除订阅源？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),titleVisibility:.visible){Button("删除",role:.destructive){if let source=deleting{change{
             try loginRegistry.authorizationStore.revoke(sourceKey:source.id)
             return try await repository.delete(ids:[source.id])
         };deleting=nil}}}message:{Text("删除订阅源及该源已保存的文章、已读记录与收藏："+(deleting?.name ?? ""))}
         .confirmationDialog("访问订阅源以获取图标？",isPresented:Binding(get:{iconSource != nil},set:{if !$0{iconSource=nil}}),titleVisibility:.visible){Button("加载"){if let source=iconSource{loadIcon(source)};iconSource=nil}}message:{Text(iconConsent)}
-        .onChange(of:groupNames){_,names in if let sourceGroup,!names.contains(sourceGroup){self.sourceGroup=nil}}
-        .onDisappear{iconTask?.cancel()}
+        .onChange(of:groupNames){_,names in if let group=browseState.sourceGroup,!names.contains(group){browseState.sourceGroup=nil}}
+        .onDisappear{iconRequestID=UUID();iconTask?.cancel();iconTask=nil}
         .alert("订阅",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
     }
     private func iconKey(_ source:SourceDocument)->String{source.id+"\u{1f}"+(source.fields["sourceIcon"]?.string ?? "")}
@@ -75,16 +98,17 @@ import WebLoginCore
     }
     private func loadIcon(_ source:SourceDocument){
         guard iconTask==nil,let raw=source.fields["sourceIcon"]?.string,!raw.isEmpty else{return}
+        let token=UUID();iconRequestID=token
         iconTask=Task{@MainActor in
-            defer{iconTask=nil}
+            defer{if iconRequestID==token{iconTask=nil}}
             do{
                 guard try await repository.load().contains(source) else{throw SearchFailure.permission}
                 let image=try await ReaderSourceImage.load(raw,source:source,transport:transport,allowCrossOrigin:true)
                 try Task.checkCancellation()
-                guard try await repository.load().contains(source),sources.contains(source) else{return}
-                if icons.count>=32{icons.removeAll()};icons[iconKey(source)]=image
+                guard try await repository.load().contains(source),sources.contains(source),iconRequestID==token else{return}
+                if browseState.icons.count>=32{browseState.icons.removeAll()};browseState.icons[iconKey(source)]=image
             }
-            catch is CancellationError{}catch{self.error="订阅图标加载失败，已保留默认图标"}
+            catch is CancellationError{}catch{if iconRequestID==token{self.error="订阅图标加载失败，已保留默认图标"}}
         }
     }
     private func change(_ action:@escaping @MainActor ()async throws->[SourceDocument]){Task{@MainActor in do{sources=try await action()}catch{self.error=error.localizedDescription}}}

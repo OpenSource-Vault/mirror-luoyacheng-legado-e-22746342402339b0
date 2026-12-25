@@ -17,49 +17,53 @@ import NetworkCore
     @State private var work:Task<Void,Never>?
     @State private var exporting=false
     @State private var file=SourceJSONFile()
-    @State private var delete=false
     @State private var error:String?
     private var rules:[OriginalTXTTOCRule]{OriginalTXTTOCRule.load(data)}
     var body:some View{
         List(rules){rule in
             VStack(alignment:.leading,spacing:6){
                 HStack(spacing:8){
-                    Button{if selection.contains(rule.id){selection.remove(rule.id)}else{selection.insert(rule.id)}}label:{Image(systemName:selection.contains(rule.id) ? "checkmark.square.fill":"square")}.buttonStyle(.borderless)
-                    Text(rule.name).lineLimit(1);Spacer(minLength:0)
-                    Toggle("",isOn:Binding(get:{rule.enable},set:{value in var next=rule;next.enable=value;save(next)})).labelsHidden().fixedSize()
-                    Button{editor=rule}label:{Image(systemName:"pencil")}.buttonStyle(.borderless)
-                    Menu{
-                        Button("置顶",systemImage:"arrow.up.to.line"){move([rule.id],top:true)}
-                        Button("置底",systemImage:"arrow.down.to.line"){move([rule.id],top:false)}
-                        Button("删除",systemImage:"trash",role:.destructive){selection=[rule.id];delete=true}
-                    }label:{Image(systemName:"ellipsis")}
+                    Button{if selection.contains(rule.id){selection.remove(rule.id)}else{selection.insert(rule.id)}}label:{
+                        ReaderChoiceRow(title:rule.name,symbol:"list.number",selected:selection.contains(rule.id))
+                    }.buttonStyle(.plain)
+                    Toggle("启用 \(rule.name)",isOn:Binding(get:{rule.enable},set:{value in var next=rule;next.enable=value;save(next)})).labelsHidden().fixedSize()
+                    ReaderAnchoredMenu(title:"规则操作",symbol:"ellipsis",width:260){
+                        ReaderMenuButton(title:"编辑规则",symbol:"square.and.pencil"){editor=rule}
+                        ReaderMenuButton(title:"置顶",symbol:"arrow.up.to.line"){move([rule.id],top:true)}
+                        ReaderMenuButton(title:"置底",symbol:"arrow.down.to.line"){move([rule.id],top:false)}
+                        ReaderMenuButton(title:"导出规则",symbol:"square.and.arrow.up"){export([rule])}
+                    }
+                    ReaderDeleteButton(message:"删除“\(rule.name)”？"){persist(rules.filter{$0.id != rule.id})}
                 }
                 if let example=rule.example,!example.isEmpty{Text(example).font(.caption).foregroundStyle(.secondary)}
             }.padding(.vertical,8)
         }.listStyle(.insetGrouped).navigationTitle("TXT 目录规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalTXTTOCRule(serialNumber:rules.count)}label:{Image(systemName:"plus")}}
-            ToolbarItem(placement:.topBarTrailing){Menu{
-                Button("本地导入",systemImage:"tray.and.arrow.down"){importing=true}
-                Button("网络导入",systemImage:"globe"){address="";network=true}
-                Button("二维码导入",systemImage:"qrcode"){qr=true}
-                Button("导入默认规则",systemImage:"arrow.down.doc"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
-                Button("帮助",systemImage:"questionmark.circle"){help=true}
-            }label:{Image(systemName:"ellipsis")}}
+            ToolbarItem(placement:.topBarTrailing){
+                ReaderAnchoredMenu(title:"规则管理",symbol:"ellipsis"){
+                    if !selection.isEmpty{
+                        Text("已选择 \(selection.count) 项").font(.caption).foregroundStyle(.secondary)
+                        batchActions
+                        Divider()
+                    }
+                    ReaderMenuButton(title:"本地导入",symbol:"tray.and.arrow.down"){importing=true}
+                    ReaderMenuButton(title:"网络导入",symbol:"globe"){address="";network=true}
+                    ReaderMenuButton(title:"二维码导入",symbol:"qrcode"){qr=true}
+                    ReaderMenuButton(title:"导入默认规则",symbol:"arrow.down.doc"){persist(OriginalTXTTOCRule.merged(rules,OriginalTXTTOCRule.defaults))}
+                    ReaderMenuButton(title:"帮助",symbol:"questionmark.circle"){help=true}
+                }
+            }
         }
         .safeAreaInset(edge:.bottom){
             HStack{
                 Button(selection.count==rules.count ? "取消全选":"全选"){selection=selection.count==rules.count ? []:Set(rules.map(\.id))}
                 Text("\(selection.count)/\(rules.count)").foregroundStyle(.secondary)
                 Spacer()
-                Button("删除",systemImage:"trash",role:.destructive){delete=true}.disabled(selection.isEmpty)
-                Menu{
-                    Button("启用选中",systemImage:"checkmark.circle"){setEnabled(true)}
-                    Button("禁用选中",systemImage:"minus.circle"){setEnabled(false)}
-                    Button("选中置顶",systemImage:"arrow.up.to.line"){move(selection,top:true)}
-                    Button("选中置底",systemImage:"arrow.down.to.line"){move(selection,top:false)}
-                    Button("导出选中",systemImage:"square.and.arrow.up"){export(rules.filter{selection.contains($0.id)})}
-                }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
+                ReaderDeleteButton(message:"删除所选 \(selection.count) 条目录规则？",showTitle:true){[ids=selection] in
+                    persist(rules.filter{!ids.contains($0.id)})
+                }.disabled(selection.isEmpty)
+                ReaderAnchoredMenu(title:"批量操作",symbol:"ellipsis"){batchActions}.disabled(selection.isEmpty)
             }.readerBatchBar()
         }
         .sheet(item:$editor){rule in OriginalTXTTOCEditor(rule:rule){save($0)}}
@@ -78,8 +82,16 @@ import NetworkCore
         .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.readerBatchBar()}}
         .onDisappear{work?.cancel()}
         .fileExporter(isPresented:$exporting,document:file,contentType:.json,defaultFilename:"txtTocRule.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-        .confirmationDialog("删除选中规则？",isPresented:$delete,titleVisibility:.visible){Button("删除",systemImage:"trash",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
         .alert("TXT 目录规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
+    }
+    private var batchActions:some View{
+        Group{
+            ReaderMenuButton(title:"启用选中",symbol:"checkmark.circle"){setEnabled(true)}
+            ReaderMenuButton(title:"禁用选中",symbol:"minus.circle"){setEnabled(false)}
+            ReaderMenuButton(title:"选中置顶",symbol:"arrow.up.to.line"){move(selection,top:true)}
+            ReaderMenuButton(title:"选中置底",symbol:"arrow.down.to.line"){move(selection,top:false)}
+            ReaderMenuButton(title:"导出选中",symbol:"square.and.arrow.up"){export(rules.filter{selection.contains($0.id)})}
+        }
     }
     private func importText(_ raw:String){
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -87,7 +99,7 @@ import NetworkCore
             do{persist(OriginalTXTTOCRule.merged(rules,try OriginalTXTTOCRule.decode(Data(value.utf8))))}catch{self.error=error.localizedDescription}
             return
         }
-        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效规则或 HTTPS 地址";return}
+        guard work==nil,let url=URL(string:value),HTTPSOrigin(url) != nil else{error="请输入有效规则或 HTTPS 地址";return}
         work=Task{@MainActor in
             defer{work=nil}
             do{
@@ -97,7 +109,7 @@ import NetworkCore
             }catch is CancellationError{}catch{self.error=error.localizedDescription}
         }
     }
-    private func persist(_ rules:[OriginalTXTTOCRule]){do{data=try JSONEncoder().encode(rules)}catch{self.error=error.localizedDescription}}
+    private func persist(_ rules:[OriginalTXTTOCRule]){do{data=try JSONEncoder().encode(rules);selection.formIntersection(Set(rules.map(\.id)))}catch{self.error=error.localizedDescription}}
     private func save(_ rule:OriginalTXTTOCRule){persist(OriginalTXTTOCRule.merged(rules,[rule]))}
     private func setEnabled(_ value:Bool){persist(rules.map{var r=$0;if selection.contains(r.id){r.enable=value};return r})}
     private func move(_ ids:Set<Int64>,top:Bool){

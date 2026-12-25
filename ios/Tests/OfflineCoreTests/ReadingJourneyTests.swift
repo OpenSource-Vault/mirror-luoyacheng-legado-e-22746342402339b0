@@ -48,6 +48,29 @@ final class ReadingJourneyTests: XCTestCase {
         XCTAssertNil(ParagraphAnchor.capture(before,offset:Int.max))
     }
 
+    func testSwitchUsesOnlyVerifiedUniqueParagraphInMatchedChapter()throws{
+        let line="海风吹动帆布，船只正驶向码头。"
+        let oldText="出发\n"+line
+        let offset=(oldText as NSString).range(of:"船只").location
+        let position=ReadingPosition(chapterURL:"old-c",chapterIndex:0,chapterTitle:"第一章 出发",offset:offset,
+                                     paragraphAnchor:ParagraphAnchor.capture(oldText,offset:offset))
+        let old=try LibraryRecord(fields:["bookUrl":.string("old"),"origin":.string("a"),"name":.string("远航"),"author":.string("海")]).updatingReading(position:position)
+        let book=LibraryRecord(fields:["bookUrl":.string("new"),"origin":.string("b"),"name":.string("远航"),"author":.string("海")])
+        let original=ChapterRecord(fields:["bookUrl":.string("old"),"index":.integer(0),"url":.string("old-c"),"title":.string("第一章 出发")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string("new"),"index":.integer(0),"url":.string("new-c"),"title":.string("第1章 出发")])
+        let candidate=try SourceSwitch.replacement(previous:old,detail:BookDetail(book:book,chapters:[chapter]),selectedIndex:0)
+        func restored(_ body:String)throws->LibraryRecord{
+            try SourceSwitch.restoringPosition(in:candidate,previous:old,oldChapters:[original],newChapters:[chapter],verifiedText:body)
+        }
+        let updated="新的开场白\n\n"+line
+        let match=try restored(updated)
+        XCTAssertEqual(match.characterOffset,(updated as NSString).range(of:"船只").location)
+        XCTAssertNotNil(match.readingPosition?.contentDigest)
+        XCTAssertEqual(try restored(updated+"\n"+line).characterOffset,0)
+        XCTAssertEqual(try restored("不同的一章").characterOffset,0)
+        XCTAssertEqual(old.readingPosition,position)
+    }
+
     func testImportThroughOfflineReopen() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -113,6 +113,15 @@ private struct LyricFixture:BookPageTransport{
 }
 
 final class HTTPSpeechPresetTests:XCTestCase{
+    func testExportRequiresEverySelectedEngineAndOmitsOtherAddresses()throws{
+        let a=HTTPSpeechPreset(name:"a",endpoint:"https://a.test/tts",method:.json)
+        let b=HTTPSpeechPreset(name:"b",endpoint:"https://b.test/tts",method:.form)
+        let data=try HTTPSpeechPresets.encode([a,b])
+        let selected=try HTTPSpeechPresets.export(data,ids:[b.id])
+        XCTAssertEqual(try HTTPSpeechPresets.decode(selected),[b])
+        XCTAssertThrowsError(try HTTPSpeechPresets.export(data,ids:[]))
+        XCTAssertThrowsError(try HTTPSpeechPresets.export(data,ids:[a.id,UUID()]))
+    }
     func testPresetRoundtripAndValidation()throws{
         let value=HTTPSpeechPreset(name:"fixture",endpoint:"https://example.test/tts",method:.json,speed:50)
         XCTAssertEqual(try HTTPSpeechPresets.decode(HTTPSpeechPresets.encode([value])),[value])

@@ -172,7 +172,7 @@ import UniformTypeIdentifiers
     private func importText(_ raw:String){
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if value.hasPrefix("{") || value.hasPrefix("["){do{try prepare(value)}catch{self.error=error.localizedDescription};return}
-        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效 JSON 或 HTTPS 地址";return}
+        guard work==nil,let url=URL(string:value),HTTPSOrigin(url) != nil else{error="请输入有效 JSON 或 HTTPS 地址";return}
         work=Task{@MainActor in
             defer{work=nil}
             do{

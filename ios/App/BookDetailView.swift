@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
     @State private var activePermission:SearchPermission?
     @State private var switchIndex:Int?=nil
     @State private var switchConfirm=false
+    @State private var confirmSavingForSwitch=false
     @State private var switchWarning=""
     @State private var switchAllowed=false
     @State private var needsAuthorConfirmation=false
@@ -38,6 +39,10 @@ import UniformTypeIdentifiers
     @State private var approveCover=false
     private var rawCover:String?{let raw=detail?.book.fields["coverUrl"]?.string;return raw?.isEmpty==false ? raw:hit.coverURL?.absoluteString}
     @State private var saved=false
+    @State private var shelfBook:LibraryRecord?
+    @State private var availableSources:[SourceDocument]=[]
+    @State private var showGroups=false
+    @State private var showSourceSearch=false
     @State private var openReading=false
     @State private var showTOC=false
     @State private var selectedChapterURL:String?
@@ -64,10 +69,11 @@ import UniformTypeIdentifiers
                     if !hit.kind.isEmpty{Text(hit.kind).font(.caption).foregroundStyle(.secondary)}
                 }.frame(maxWidth:.infinity).padding(.vertical,12)
                 LabeledContent("作者",value:detail?.book.author ?? hit.author)
-                LabeledContent("来源",value:hit.sourceName)
+                Button{if saved{prepareSourceSwitch()}else{confirmSavingForSwitch=true}}label:{HStack{LabeledContent("来源",value:hit.sourceName);Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain).disabled(detail==nil || work != nil || switchFrom != nil)
                 LabeledContent("最新",value:detail?.book.fields["latestChapterTitle"]?.string ?? hit.lastChapter)
                 if let detail{
-                    Button{showTOC=true}label:{HStack{Label("目录（\(detail.chapters.count)）",systemImage:"folder");Spacer();Text("查看目录").foregroundStyle(Color.accentColor)}}
+                    Button{showGroups=true}label:{HStack{LabeledContent("分组",value:(shelfBook ?? detail.book).shelfGroups.isEmpty ? "未分组":(shelfBook ?? detail.book).shelfGroups.joined(separator:"、"));Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain).disabled(switchFrom != nil)
+                    Button{showTOC=true}label:{HStack{LabeledContent("目录",value:"\(detail.chapters.count) 章");Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain)
                 }
             }
             Section("简介"){Text(detail?.book.fields["intro"]?.string ?? hit.intro).font(.subheadline)}
@@ -78,8 +84,9 @@ import UniformTypeIdentifiers
                     if switchFrom != nil {
                         Picker("换源后章节",selection:$switchIndex){Text("请选择章节").tag(Optional<Int>.none);ForEach(detail.chapters.filter{SourceSwitch.isReadable($0)},id:\.url){Text($0.title).tag(Optional($0.index))}}
                         Button(saved ? "已换源":"确认换源"){switchConfirm=true}.disabled(saved || work != nil || switchIndex==nil || !switchAllowed)
+                        if saved{Button("阅读此版本",systemImage:"book"){openReading=true}}
                         if !switchWarning.isEmpty{Text(switchWarning).font(.caption).foregroundStyle(.secondary)}
-                        Text("新版本从所选章节开头阅读。原书、进度、书签和下载仍保留在书架。").font(.caption)
+                        Text("正文或原段落匹配时续读，否则从所选章开头阅读。原书、进度、书签和下载仍保留。").font(.caption)
                     }
                 }
                 if !status.isEmpty {Text(status).font(.caption).foregroundStyle(.secondary)}
@@ -89,6 +96,8 @@ import UniformTypeIdentifiers
             Menu{detailMenuItems}label:{ReaderHeaderIcon(name:"ellipsis")}.accessibilityLabel("更多")
         }}
         .navigationDestination(isPresented:$showDetailLog){DiagnosticsView().readerThemedNavigation()}
+        .navigationDestination(isPresented:$showGroups){if let detail{BookGroupingView(book:shelfBook ?? detail.book,chapters:detail.chapters,source:source,repository:repository){book in shelfBook=book;saved=true}}}
+        .navigationDestination(isPresented:$showSourceSearch){if let detail{BookSearchView(records:availableSources,repository:repository,transport:transport,switchFrom:shelfBook ?? detail.book)}}
         .safeAreaInset(edge:.bottom){
             if switchFrom==nil{
                 HStack(spacing:12){
@@ -101,10 +110,17 @@ import UniformTypeIdentifiers
                 }.controlSize(.large).readerGlassGroup().padding(.horizontal,16).padding(.bottom,4)
             }
         }
-        .sheet(isPresented:$showTOC,onDismiss:openSelectedChapter){directorySheet}
-        .fullScreenCover(isPresented:$openReading,onDismiss:{selectedChapterURL=nil}){if let detail{NavigationStack{OriginalShelfReader(book:detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission,presentedAsCover:true,selectedChapterURL:selectedChapterURL)}}}
+        .navigationDestination(isPresented:$showTOC){directorySheet.onDisappear{if !showTOC{openSelectedChapter()}}}
+        .onChange(of:showTOC){_,visible in if !visible{openSelectedChapter()}}
+        .fullScreenCover(isPresented:$openReading,onDismiss:{
+            selectedChapterURL=nil
+            if let id=detail?.book.id{Task{@MainActor in
+                if let fresh=try? await repository.libraryBook(id:id),fresh.origin==source.url{shelfBook=fresh}
+            }}
+        }){if let detail{NavigationStack{OriginalShelfReader(book:shelfBook ?? detail.book,repository:repository,records:[source],transport:transport,cache:detailCache,initialPermission:activePermission,presentedAsCover:true,selectedChapterURL:selectedChapterURL)}}}
         .task{
             guard !initialLoad else{return};initialLoad=true
+            availableSources=(try? await repository.load()) ?? [source]
             if let permission=initialPermission{
                 guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{
                     status="书源访问已失效，请返回搜索或重试。";onInitialFailure?();return
@@ -116,6 +132,10 @@ import UniformTypeIdentifiers
             loadCover()
             load(allowScript:true,allowPOST:allowPOST,reuse:true)
         }
+        .alert("先将原书加入书架？",isPresented:$confirmSavingForSwitch){
+            Button("取消",role:.cancel){}
+            Button("加入并查找其他来源"){prepareSourceSwitch()}
+        }message:{Text("换源会保留原书和新版本，方便随时返回。")}
         .confirmationDialog("确认切换到新书源？",isPresented:$switchConfirm,titleVisibility:.visible){Button(needsAuthorConfirmation ? "我已核对是同一本书" : "确认换源"){if let detail,let index=switchIndex{performSwitch(detail,index:index)}}}message:{Text(needsAuthorConfirmation ? "作者信息不全，请核对书名、简介和目录后再确认。原书会保留。" : "新版本加入书架，原书及下载保留。")}
         .onDisappear{work?.cancel();coverWork?.cancel()}
     }
@@ -147,11 +167,15 @@ import UniformTypeIdentifiers
                 }else{granted=try permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST)}
                 activePermission=granted
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:granted)
-                let loaded=try await plan.load(using:transport)
+                var detailTransport:any BookPageTransport=transport
+                #if DEBUG && targetEnvironment(simulator)
+                if let fixture=ReaderSimulatorLibrary.searchFixture{detailTransport=fixture}
+                #endif
+                let loaded=try await plan.load(using:detailTransport)
                 try Task.checkCancellation()
                 var alreadySaved=false
                 var suggested:Int?
-                if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{alreadySaved=true}
+                if switchFrom==nil,let existing=try await repository.libraryBook(id:loaded.book.id),existing.origin==source.url{alreadySaved=true;shelfBook=existing}
                 if let old=switchFrom {
                     let oldChapters=try await repository.libraryChapters(bookID:old.id)
                     needsAuthorConfirmation=SourceSwitch.requiresAuthorConfirmation(title:old.title,author:old.author,otherTitle:loaded.book.title,otherAuthor:loaded.book.author)
@@ -162,7 +186,7 @@ import UniformTypeIdentifiers
                 guard try await repository.load().contains(source),granted.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try Task.checkCancellation()
                 detail=loaded;switchIndex=suggested;saved=alreadySaved;loadCover()
-                status="详情及目录已加载"
+                status=""
                 let action=pendingAction;pendingAction=0
                 if switchFrom==nil,action != 0{
                     if saved{if action==2{openReading=true}}
@@ -202,19 +226,23 @@ import UniformTypeIdentifiers
                 guard let permission=activePermission,permission.isReusable(for:source,issuer:transport.authorizationStore),try await repository.load().contains(source),let chapter=detail.chapters.first(where:{$0.index==index}) else{throw SearchFailure.permission}
                 let oldChapters=try await repository.libraryChapters(bookID:old.id)
                 guard SourceSwitch.catalogCoverage(old:oldChapters,new:detail.chapters) else{throw SearchFailure.invalidResponse}
-                let replacement=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index,confirmUnknownAuthor:needsAuthorConfirmation)
+                let candidate=try SourceSwitch.replacement(previous:old,detail:detail,selectedIndex:index,confirmUnknownAuthor:needsAuthorConfirmation)
                 status="正在验证目标章节正文"
                 let plan=try ChapterContentPlan(source:source,book:detail.book,chapter:chapter,permission:permission,knownChapters:detail.chapters)
-                _=try await ChapterLoader(transport:transport,cache:detailCache).load(plan,refresh:true)
+                let verified=try await ChapterLoader(transport:transport,cache:detailCache).load(plan,refresh:true)
+                let replacement=try SourceSwitch.restoringPosition(in:candidate,previous:old,oldChapters:oldChapters,
+                    newChapters:detail.chapters,verifiedText:verified.text)
                 try Task.checkCancellation()
                 guard permission.isReusable(for:source,issuer:transport.authorizationStore) else{throw SearchFailure.permission}
                 try await repository.switchBook(expected:old,replacement:replacement,chapters:detail.chapters,expectedSource:source,keepOriginal:true)
-                saved=true;status="换源成功";onSwitched?(replacement,detail.chapters,source,permission)
+                shelfBook=replacement;saved=true;switchWarning=""
+                status=replacement.readingPosition?.contentDigest==nil ? "换源成功，从所选章开头阅读":"换源成功，已定位到原文"
+                onSwitched?(replacement,detail.chapters,source,permission)
             }catch is CancellationError{status="换源已取消，原书保留"}catch{status="换源失败：目标正文、目录、授权或书架记录校验未通过；原书保留。"}
         }
     }
     @ViewBuilder private var directorySheet: some View {
-        if let detail{NavigationStack{
+        if let detail{ScrollViewReader{proxy in
             List{
                 let filtered=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
                 if filtered.isEmpty{ContentUnavailableView("没有匹配章节",systemImage:"magnifyingglass")}
@@ -237,7 +265,32 @@ import UniformTypeIdentifiers
                 ToolbarItem(placement:.topBarTrailing){Button{tocReverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("反转目录顺序")}
                 ToolbarItem(placement:.confirmationAction){Button("关闭"){showTOC=false}}
             }
+            .safeAreaInset(edge:.bottom){
+                let visible=detail.chapters.filter{tocQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(tocQuery)}
+                let ordered=tocReverse ? Array(visible.reversed()):visible
+                let current=directoryTarget(in:detail)
+                HStack{
+                    Button{if let first=ordered.first{withAnimation{proxy.scrollTo(first.url,anchor:.top)}}}label:{Label("到顶部",systemImage:"arrow.up.to.line")}
+                    Spacer()
+                    Button{
+                        if let current{
+                            tocQuery=""
+                            DispatchQueue.main.async{withAnimation{proxy.scrollTo(current,anchor:.center)}}
+                        }
+                    }label:{Label("当前章",systemImage:"scope")}.disabled(current==nil)
+                    Spacer()
+                    Button{if let last=ordered.last{withAnimation{proxy.scrollTo(last.url,anchor:.bottom)}}}label:{Label("到底部",systemImage:"arrow.down.to.line")}
+                }.font(.subheadline).padding(14).readerGlass(radius:22).padding(.horizontal,12)
+            }
         }.onAppear{tocQuery=""}}
+    }
+    private func directoryTarget(in detail:BookDetail)->String?{
+        if let switchIndex{return detail.chapters.first{$0.index==switchIndex}?.url}
+        let book=shelfBook ?? detail.book
+        if let url=book.readingPosition?.chapterURL{
+            return detail.chapters.contains{$0.url==url} ? url:nil
+        }
+        return detail.chapters.first{$0.index==book.chapterIndex}?.url
     }
     private func openSelectedChapter() {
         guard let url = queuedChapterURL, let detail else { return }
@@ -256,6 +309,21 @@ import UniformTypeIdentifiers
             }
         }
     }
+    private func prepareSourceSwitch(){
+        guard let detail,work==nil else{return}
+        work=Task{@MainActor in
+            defer{work=nil}
+            do{
+                if let existing=try await repository.libraryBook(id:detail.book.id){
+                    guard existing.origin==source.url else{throw ReadingStateError.conflict}
+                    shelfBook=existing
+                }
+                else{try await repository.addBook(detail.book,chapters:detail.chapters,expectedSource:source);shelfBook=detail.book}
+                saved=true;availableSources=try await repository.load()
+                try Task.checkCancellation();showSourceSearch=true
+            }catch{status="暂时无法打开换源，请重试。"}
+        }
+    }
 }
 
 @MainActor struct LocalShelfView:View {
@@ -264,6 +332,7 @@ import UniformTypeIdentifiers
     let transport:AnonymousSearchTransport
     let cache:ChapterCache
     let importSourceFile: () -> Void
+    let openHistoryBook: (LibraryRecord) -> Void
     @Environment(\.readerChrome) private var chrome
     @State private var books:[LibraryRecord]=[]
     @State private var shelfMenuDestination:String?
@@ -569,16 +638,15 @@ import UniformTypeIdentifiers
         }.readerBatchBar()
     }
     private var shelfGroupMenu:some View{
-        Menu{
-            Button{systemGroup=nil;group=nil}label:{if systemGroup==nil && group==nil{Label(groupTitle("全部",key:groupKey(nil)),systemImage:"checkmark")}else{Text(groupTitle("全部",key:groupKey(nil)))}}
+        ReaderAnchoredMenu(title:"书架分组",symbol:"rectangle.3.group"){
+            ReaderMenuButton(title:groupTitle("全部",key:groupKey(nil)),symbol:"books.vertical",selected:systemGroup==nil && group==nil){systemGroup=nil;group=nil}
             ForEach(ShelfSystemGroup.allCases.filter{systemGroupVisible($0) && books.contains(where:$0.matches)},id:\.self){item in
-                Button{group=nil;systemGroup=item}label:{if systemGroup==item{Label(groupTitle(item.rawValue,key:item.key),systemImage:"checkmark")}else{Text(groupTitle(item.rawValue,key:item.key))}}
+                ReaderMenuButton(title:groupTitle(item.rawValue,key:item.key),symbol:"folder",selected:systemGroup==item){group=nil;systemGroup=item}
             }
             ForEach(groupNames.filter{!hiddenGroups.contains(groupKey($0))},id:\.self){name in
-                Button{systemGroup=nil;group=name}label:{if systemGroup==nil && group==name{Label(name,systemImage:"checkmark")}else{Text(name)}}
+                ReaderMenuButton(title:name,symbol:"folder",selected:systemGroup==nil && group==name){systemGroup=nil;group=name}
             }
-            Button("分组管理",systemImage:"folder"){groupSheet=true}
-        }label:{Image(systemName:"rectangle.3.group")}.accessibilityLabel("书架分组")
+        }
     }
     private enum ShelfSystemGroup:String,CaseIterable{
         case local="本地",audio="音频",networkNone="网络未分组",localNone="本地未分组",video="视频",failed="更新失败"
@@ -772,7 +840,7 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:{AnyView(destination($0))})}
+    private var historyList:some View{OriginalLibraryRecordsView(repository:repository,bookmarks:false,openBook:openHistoryBook)}
     private var jobList:some View{ReaderCacheExportView(repository:repository,records:records,transport:transport,cache:cache,initialGroup:group)}
     private var shelfMenu:some View{
         Menu{
@@ -940,6 +1008,7 @@ import UniformTypeIdentifiers
     @State private var refreshStatus=""
     @State private var availableSources:[SourceDocument]=[]
     @State private var editing=false
+    @State private var grouping=false
     @State private var changingCover=false
     @State private var coverAddress=""
     @State private var deleting=false
@@ -965,7 +1034,7 @@ import UniformTypeIdentifiers
                     }
                 }
                 LabeledContent("最新",value:current.fields["latestChapterTitle"]?.string ?? chapters.last?.title ?? "暂无")
-                Button{editing=true}label:{LabeledContent("分组",value:current.shelfGroups.isEmpty ? "未分组":current.shelfGroups.joined(separator:"、"))}.buttonStyle(.plain)
+                Button{grouping=true}label:{HStack{LabeledContent("分组",value:current.shelfGroups.isEmpty ? "未分组":current.shelfGroups.joined(separator:"、"));Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)}}.buttonStyle(.plain)
                 NavigationLink{directoryView}label:{LabeledContent("目录",value:"\(chapters.count) 章")}
                 if let count=current.fields["wordCount"]?.string,!count.isEmpty{LabeledContent("字数",value:count)}
             }
@@ -995,6 +1064,7 @@ import UniformTypeIdentifiers
             }.padding(12).readerGlass(radius:24).padding(.horizontal,8)
         }
         .sheet(isPresented:$editing,onDismiss:{Task{await reload()}}){ShelfEditView(book:current,repository:repository)}
+        .navigationDestination(isPresented:$grouping){BookGroupingView(book:current,chapters:chapters,source:activeSource,repository:repository){latestBook=$0}}
         .alert("更换网络封面",isPresented:$changingCover){
             TextField("图片 HTTPS 地址",text:$coverAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("保存"){saveCover(coverAddress.trimmingCharacters(in:.whitespacesAndNewlines))}
@@ -1008,11 +1078,25 @@ import UniformTypeIdentifiers
     }
     private var directoryView:some View{
         let completed = current.completedChapterURLs
-        return List{
-            ForEach(reverse ? Array(filteredChapters.reversed()):filteredChapters,id:\.url){chapter in chapterRow(chapter,read:completed.contains(chapter.url))}
-        }.listStyle(.plain).tint(.primary).navigationTitle("目录").readerThemedNavigation()
-            .searchable(text:$directoryQuery,prompt:"搜索章节")
-            .toolbar{ToolbarItem(placement:.topBarTrailing){Button{reverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel("倒序")}}
+        let ordered=reverse ? Array(filteredChapters.reversed()):filteredChapters
+        return ScrollViewReader{proxy in
+            List{
+                ForEach(ordered,id:\.url){chapter in chapterRow(chapter,read:completed.contains(chapter.url))}
+            }.listStyle(.plain).tint(.primary).navigationTitle("目录").readerThemedNavigation()
+                .searchable(text:$directoryQuery,prompt:"搜索章节")
+                .toolbar{ToolbarItem(placement:.topBarTrailing){Button{reverse.toggle()}label:{Image(systemName:"arrow.up.arrow.down")}.accessibilityLabel(reverse ? "恢复正序":"倒序")}}
+                .safeAreaInset(edge:.bottom){
+                    HStack{
+                        Button{if let row=ordered.first{withAnimation{proxy.scrollTo(row.url,anchor:.top)}}}label:{Label("到顶部",systemImage:"arrow.up.to.line")}
+                        Spacer()
+                        if let selected=current.readingPosition?.chapterURL,ordered.contains(where:{$0.url==selected}){
+                            Button("当前章节"){withAnimation{proxy.scrollTo(selected,anchor:.center)}}
+                            Spacer()
+                        }
+                        Button{if let row=ordered.last{withAnimation{proxy.scrollTo(row.url,anchor:.bottom)}}}label:{Label("到底部",systemImage:"arrow.down.to.line")}
+                    }.font(.subheadline).padding(14).readerGlass(radius:22).padding(.horizontal,12)
+                }
+        }
     }
     private var filteredChapters:[ChapterRecord]{chapters.filter{directoryQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(directoryQuery)}}
     private func saveCover(_ address:String?){
@@ -1072,7 +1156,7 @@ import UniformTypeIdentifiers
                 try Task.checkCancellation()
                 try await repository.refreshAuthorizedBook(expected:baseline,refreshed:result.book,chapters:result.chapters,source:source,lease:lease,issuer:transport.authorizationStore)
                 await reload()
-                refreshStatus="目录已更新 · \(result.chapters.count) 章"
+                refreshStatus=""
             }catch is CancellationError{refreshStatus="已取消更新"}catch is ReadingStateError{refreshStatus="目录或下载有变化，已保留原数据。请先核对下载任务，或重新打开本书。"}catch{if !Task.isCancelled{try? await repository.markShelfRefreshFailure(expected:baseline,source:source)};refreshStatus="目录更新失败，旧数据未被替换"}
         }
     }
@@ -1120,7 +1204,7 @@ import UniformTypeIdentifiers
 }
 
 // Direct shelf entry, retaining the original chapter and progress records.
-@MainActor private struct OriginalShelfReader:View{
+@MainActor struct OriginalShelfReader:View{
     let book:LibraryRecord
     let repository:SourceRepository
     let records:[SourceDocument]

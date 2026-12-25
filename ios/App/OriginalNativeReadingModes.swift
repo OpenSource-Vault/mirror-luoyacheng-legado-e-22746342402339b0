@@ -14,17 +14,20 @@ import SigmaCore
     let onBoundary:(Int)->Void
     let onMenu:()->Void
     let onSelect:()->Void
+    @Binding var selection:NSRange
+    var selecting:Bool
+    var allowsSelection:Bool
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->ContinuousTextView{
         let view=ContinuousTextView(usingTextLayoutManager:false)
-        view.isEditable=false;view.isSelectable=false;view.isScrollEnabled=true
+        view.isEditable=false;view.isSelectable=allowsSelection;view.isScrollEnabled=true
         view.backgroundColor = .clear;view.textContainerInset = .zero;view.textContainer.lineFragmentPadding=0
         view.showsVerticalScrollIndicator=false;view.alwaysBounceVertical=true
         view.contentInsetAdjustmentBehavior = .never;view.delegate=context.coordinator
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))
-        tap.cancelsTouchesInView=false;view.addGestureRecognizer(tap)
+        tap.cancelsTouchesInView=false;tap.delegate=context.coordinator;view.addGestureRecognizer(tap)
         let long=UILongPressGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.longPress(_:)))
-        long.cancelsTouchesInView=false;view.addGestureRecognizer(long);tap.require(toFail:long)
+        long.cancelsTouchesInView=false;long.delegate=context.coordinator;view.addGestureRecognizer(long);tap.require(toFail:long)
         view.onLayout={[weak coordinator=context.coordinator,weak view] in if let view{coordinator?.restore(view)}}
         view.accessibilityIdentifier="reader.scroll"
         #if DEBUG && targetEnvironment(simulator)
@@ -44,6 +47,8 @@ import SigmaCore
     static func dismantleUIView(_ view:ContinuousTextView,coordinator:Coordinator){
         view.onLayout=nil
         view.delegate=nil
+        view.resignFirstResponder()
+        coordinator.active=false
         coordinator.stopTracking()
         NotificationCenter.default.removeObserver(coordinator)
     }
@@ -51,6 +56,14 @@ import SigmaCore
     func updateUIView(_ view:ContinuousTextView,context:Context){
         let coordinator=context.coordinator
         coordinator.parent=self
+        if view.isSelectable != allowsSelection{view.isSelectable=allowsSelection}
+        if coordinator.wasSelecting && !selecting{
+            coordinator.updatingSelection=true
+            view.selectedRange=NSRange(location:min(max(0,anchor),view.textStorage.length),length:0)
+            view.resignFirstResponder()
+            coordinator.updatingSelection=false
+        }
+        coordinator.wasSelecting=selecting
         let changed=coordinator.revision != revision
         let target=Position(anchor:anchor,shift:lineOffset)
         guard changed || coordinator.last != target else{return}
@@ -58,7 +71,15 @@ import SigmaCore
         coordinator.revision=revision
         coordinator.last=target
         coordinator.pending=target
-        if changed { view.attributedText=text }
+        if changed {
+            coordinator.updatingSelection=true
+            let range=view.selectedRange
+            view.attributedText=text
+            if selecting,let valid=ReaderTextSelection.chapterRange(range,page:NSRange(location:0,length:text.length),text:text.string as NSString){
+                view.selectedRange=valid
+            }
+            coordinator.updatingSelection=false
+        }
         view.setNeedsLayout()
     }
 
@@ -99,18 +120,22 @@ import SigmaCore
         }
     }
 
-    @MainActor final class Coordinator:NSObject,UITextViewDelegate{
+    @MainActor final class Coordinator:NSObject,UITextViewDelegate,UIGestureRecognizerDelegate{
         var parent:OriginalContinuousReader
         weak var view:UITextView?
         var revision:UUID?
         var pending:Position?
         var last:Position?
+        var active=true
+        var updatingSelection=false
+        var wasSelecting=false
         private var size:CGSize = .zero
         private var containerWidth:CGFloat=0
         private var restoredHeight:CGFloat?
         private var restoring=false
         private var tracking=false
         private var checkpoint:Task<Void,Never>?
+        private var dragWord:NSRange?
         private var startedAtTop=false
         private var startedAtBottom=false
         init(_ parent:OriginalContinuousReader){self.parent=parent}
@@ -191,6 +216,7 @@ import SigmaCore
             guard tracking else{return}
             let movement=scrollView.panGestureRecognizer.translation(in:scrollView).y
             report()
+            if parent.selecting{if !decelerate{stopTracking()};return}
             if startedAtTop && movement>50 && scrollView.contentOffset.y<=2{stopTracking();parent.onBoundary(-1);return}
             if startedAtBottom && movement < -50 && scrollView.contentOffset.y>=maximum(scrollView)-2{stopTracking();parent.onBoundary(1);return}
             if !decelerate{stopTracking()}
@@ -198,12 +224,39 @@ import SigmaCore
         func scrollViewDidEndDecelerating(_ scrollView:UIScrollView){report();stopTracking()}
         func scrollViewDidScrollToTop(_ scrollView:UIScrollView){restoredHeight=nil;tracking=true;report();stopTracking()}
         @objc func tap(_ recognizer:UITapGestureRecognizer){
-            guard recognizer.state == .ended else{return}
+            guard recognizer.state == .ended,!parent.selecting else{return}
             report();parent.onMenu()
         }
         @objc func longPress(_ recognizer:UILongPressGestureRecognizer){
-            guard recognizer.state == .began else{return}
-            report();parent.onSelect()
+            guard parent.allowsSelection,let textView=recognizer.view as? UITextView else{return}
+            let point=recognizer.location(in:textView)
+            switch recognizer.state {
+            case .began:
+                report();stopTracking();parent.onSelect()
+                textView.readerSelectWord(near:point)
+                dragWord=textView.selectedRange
+            case .changed,.ended:
+                if let dragWord { textView.readerExtendSelection(from:dragWord,to:point) }
+                if recognizer.state == .ended { dragWord=nil }
+            default:dragWord=nil
+            }
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool{
+            gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer
+        }
+        func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool{
+            // Once selected, subsequent touches belong to native TextKit handles.
+            !parent.selecting
+        }
+        func textViewDidChangeSelection(_ textView:UITextView){
+            guard !updatingSelection,parent.allowsSelection else{return}
+            let range=textView.selectedRange
+            guard parent.selecting || range.length>0 else{return}
+            Task{@MainActor [weak self,weak textView] in
+                guard let self,self.active,let textView,textView.selectedRange==range else{return}
+                if !self.parent.selecting,range.length>0{self.parent.onSelect()}
+                self.parent.selection=range
+            }
         }
     }
 }
@@ -219,7 +272,7 @@ import SigmaCore
     let opacity:Double
     let onPage:(Int)->Void
     let onTap:(CGPoint)->Void
-    let onSelect:()->Void
+    let onSelect:(CGPoint)->Void
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIViewController(context:Context)->UIPageViewController{
         let controller=UIPageViewController(transitionStyle:.pageCurl,navigationOrientation:.horizontal)
@@ -287,6 +340,6 @@ import SigmaCore
             return !transitioning && ((fraction>=1.0/3 && fraction<=2.0/3) || (fraction<1.0/3 && parent.page==0) || (fraction>2.0/3 && parent.page==parent.spans.count-1))
         }
         @objc func tap(_ recognizer:UITapGestureRecognizer){if recognizer.state == .ended,let view=recognizer.view,!transitioning{parent.onTap(recognizer.location(in:view))}}
-        @objc func longPress(_ recognizer:UILongPressGestureRecognizer){if recognizer.state == .began,!transitioning{parent.onSelect()}}
+        @objc func longPress(_ recognizer:UILongPressGestureRecognizer){if recognizer.state == .began,!transitioning,let view=recognizer.view{parent.onSelect(recognizer.location(in:view))}}
     }
 }

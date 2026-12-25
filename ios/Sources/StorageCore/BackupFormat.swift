@@ -6,11 +6,12 @@ import SigmaCore
 import SourceCore
 
 enum BackupTable:String,CaseIterable,Codable,Sendable{
-    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub,local_original_txt,rss_saved_favorites
+    case sources,library_books,library_chapters,local_chapter_text,local_book_assets,offline_jobs,offline_chapters,rss_articles,local_original_epub,local_original_txt,rss_saved_favorites,reader_history,reader_activity
     var query:String{
         switch self{
         case .sources:return "SELECT id,'',position,payload FROM sources ORDER BY position,id"
         case .library_books:return "SELECT id,'',0,payload FROM library_books ORDER BY id"
+        case .reader_history,.reader_activity:return "SELECT id,'',0,payload FROM \(rawValue) ORDER BY id"
         case .library_chapters:return "SELECT book_id,url,ordinal,payload FROM library_chapters ORDER BY book_id,ordinal,url"
         case .local_chapter_text,.offline_chapters:return "SELECT book_id,url,0,payload FROM \(rawValue) ORDER BY book_id,url"
         case .local_book_assets:return "SELECT book_id,asset_id,0,payload FROM local_book_assets ORDER BY book_id,asset_id"
@@ -23,6 +24,7 @@ enum BackupTable:String,CaseIterable,Codable,Sendable{
         switch self{
         case .sources:return "INSERT INTO sources(id,position,payload) VALUES(?,?,?)"
         case .library_books:return "INSERT INTO library_books(id,payload) VALUES(?,?)"
+        case .reader_history,.reader_activity:return "INSERT INTO \(rawValue)(id,payload) VALUES(?,?)"
         case .library_chapters:return "INSERT INTO library_chapters(book_id,url,ordinal,payload) VALUES(?,?,?,?)"
         case .local_chapter_text,.offline_chapters:return "INSERT INTO \(rawValue)(book_id,url,payload) VALUES(?,?,?)"
         case .local_book_assets:return "INSERT INTO local_book_assets(book_id,asset_id,payload) VALUES(?,?,?)"
@@ -63,7 +65,9 @@ public enum BackupFormat{
     public static let maxBytes=96*1024*1024
     static let maxPayload=64*1024*1024
     static let maxRows=100000
-    private static let magic=Data("READER-BACKUP-1\n".utf8)
+    private static let magic=Data("READER-BACKUP-2\n".utf8)
+    private static let legacyMagic=Data("READER-BACKUP-1\n".utf8)
+    static func includesActivity(_ data:Data)->Bool{data.starts(with:magic)}
     public static func digest(_ data:Data)->String{SHA256.hash(data:data).map{String(format:"%02x",$0)}.joined()}
     static func encode(_ rows:[BackupRow])throws->Data{
         guard rows.count<=maxRows,rows.reduce(0,{$0+$1.payload.count})<=maxPayload else{throw BackupError.limit}
@@ -73,10 +77,11 @@ public enum BackupFormat{
         return magic+Data(SHA256.hash(data:payload))+payload
     }
     static func decode(_ data:Data)throws->[BackupRow]{
-        guard data.count<=maxBytes,data.count>magic.count+32,data.starts(with:magic) else{throw BackupError.invalid}
+        guard data.count<=maxBytes,data.count>magic.count+32,data.starts(with:magic) || data.starts(with:legacyMagic) else{throw BackupError.invalid}
         let digest=data.dropFirst(magic.count).prefix(32),payload=Data(data.dropFirst(magic.count+32))
         guard Data(digest)==Data(SHA256.hash(data:payload)) else{throw BackupError.invalid}
         let rows=try JSONDecoder().decode([BackupRow].self,from:payload)
+        if data.starts(with:legacyMagic),rows.contains(where:{$0.table == .reader_history || $0.table == .reader_activity}){throw BackupError.invalid}
         try validate(rows)
         return rows
     }
@@ -88,6 +93,17 @@ public enum BackupFormat{
         var counts:[BackupTable:Int]=[:],articles=0
         for row in rows{counts[row.table,default:0]+=1;if row.table == .rss_articles || row.table == .rss_saved_favorites{articles+=try JSONDecoder().decode([FeedArticle].self,from:row.payload).count}}
         return BackupSummary(sources:counts[.sources,default:0],books:counts[.library_books,default:0],chapters:counts[.library_chapters,default:0],savedBodies:counts[.local_chapter_text,default:0]+counts[.offline_chapters,default:0],images:counts[.local_book_assets,default:0],articles:articles,bytes:bytes)
+    }
+    private static func validActivityDay(_ value:String)->Bool{
+        guard value.range(of:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",options:.regularExpression) != nil else{return false}
+        let parts=value.split(separator:"-")
+        guard parts.count==3,let year=Int(parts[0]),let month=Int(parts[1]),let day=Int(parts[2]),
+              (1...9999).contains(year),(1...12).contains(month),(1...31).contains(day) else{return false}
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=TimeZone(secondsFromGMT:0)!
+        guard let date=calendar.date(from:DateComponents(year:year,month:month,day:day)) else{return false}
+        let components=calendar.dateComponents([.year,.month,.day],from:date)
+        return components.year==year && components.month==month && components.day==day
     }
     static func validate(_ rows:[BackupRow])throws{
         guard rows.count<=maxRows,rows.reduce(0,{$0+$1.payload.count})<=maxPayload else{throw BackupError.limit}
@@ -114,6 +130,15 @@ public enum BackupFormat{
                     let book=try decoder.decode(LibraryRecord.self,from:row.payload)
                     guard book.id==row.key,book.validAnnotations,book.validShelfGroups,book.readingBookmarks.count<=500,book.readingBookmarks.allSatisfy({$0.position.valid && $0.note.utf8.count<=2048}) else{throw BackupError.invalid}
                     books[row.key]=book
+                case .reader_history:
+                    let entry=try decoder.decode(ReaderHistoryEntry.self,from:row.payload)
+                    guard entry.id==row.key,(0...1_000_000_000).contains(entry.seconds),entry.lastRead.timeIntervalSince1970.isFinite,
+                          entry.title.utf8.count<=8192,entry.author.utf8.count<=8192,entry.chapter.utf8.count<=8192 else{throw BackupError.invalid}
+                case .reader_activity:
+                    let entry=try decoder.decode(ReaderActivityEntry.self,from:row.payload)
+                    guard entry.id==row.key,key(entry.bookID),(1...1_000_000_000).contains(entry.seconds),entry.lastRead.timeIntervalSince1970.isFinite,
+                          entry.title.utf8.count<=8192,entry.author.utf8.count<=8192,
+                          validActivityDay(entry.day) else{throw BackupError.invalid}
                 case .library_chapters:
                     let chapter=try decoder.decode(ChapterRecord.self,from:row.payload)
                     guard books[row.key] != nil,chapter.bookURL==row.key,chapter.url==row.subkey,chapter.index==row.ordinal,indices[row.key,default:[]].insert(row.ordinal).inserted else{throw BackupError.invalid}

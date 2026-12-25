@@ -4,6 +4,21 @@ import SourceCore
 import SigmaCore
 
 final class SourceManagementTests:XCTestCase {
+    func testSearchScopeSurvivesLateImportsAndRemoval() throws {
+        let one=try SourceDocument.parseSingle(#"{"bookSourceUrl":"https://first.test","bookSourceGroup":"甲,乙"}"#,kind:.book)
+        let two=try SourceDocument.parseSingle(#"{"bookSourceUrl":"https://second.test","bookSourceGroup":"乙"}"#,kind:.book)
+        let all=BookSearchScope.all
+        let subset=BookSearchScope.groups(["甲"])
+        let only=BookSearchScope.sources([one.id])
+        let initial:[SourceDocument]=[]
+        XCTAssertTrue(initial.filter(all.includes).isEmpty)
+        XCTAssertEqual([one,two].filter(all.includes),[one,two])
+        XCTAssertEqual([one,two].filter(subset.includes),[one])
+        XCTAssertEqual([one,two].filter(BookSearchScope.groups(["乙"]).includes),[one,two])
+        XCTAssertTrue([two].filter(only.includes).isEmpty)
+        XCTAssertEqual([two,one].filter(only.includes),[one])
+    }
+
     func testMultipleRuleSubscriptions()throws{
         let a=RuleSubscriptionRecord(name:"甲",url:"https://example.test/rules",type:0)
         let b=RuleSubscriptionRecord(name:"乙",url:a.url,type:1)

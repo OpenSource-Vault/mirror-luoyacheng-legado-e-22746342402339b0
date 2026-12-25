@@ -4,6 +4,26 @@ import SigmaCore
 import StorageCore
 
 final class ReadingStateTests:XCTestCase{
+    func testExtendedPageEffectsPersistWithoutReplacingReadingPosition()throws{
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let file=folder.appendingPathComponent("effects.sqlite")
+        let store=SQLiteSourceStore(file:file)
+        let original=LibraryRecord(fields:["bookUrl":.string("effect-book"),"name":.string("波纹测试")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(original.id),"url":.string("chapter"),"index":.integer(0),"title":.string("第一章")])
+        try store.addBookWithChapters(original,chapters:[chapter])
+        let position=ReadingPosition(chapterURL:chapter.url,chapterIndex:0,chapterTitle:chapter.title,offset:61)
+        var current=try store.updateReading(expected:original,position:position,bookmark:nil)
+        for effect in ["circularRipple","linearRipple","shatter","fade"]{
+            current=try store.setReaderPageAnimation(expected:current,value:effect)
+            let reopened=SQLiteSourceStore(file:file)
+            let saved=try XCTUnwrap(reopened.book(id:original.id))
+            XCTAssertEqual(saved.readerPageAnimation,effect)
+            XCTAssertEqual(saved.readingPosition,position)
+        }
+        XCTAssertThrowsError(try current.updatingReaderPageAnimation("unknown-effect"))
+    }
+
     func testScrollProgressAndBookmarkSurviveBackupThenClearOnlyProgressShift() throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

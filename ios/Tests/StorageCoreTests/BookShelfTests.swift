@@ -4,6 +4,18 @@ import SigmaCore
 import StorageCore
 
 final class BookShelfTests:XCTestCase {
+    func testStaleGroupEditorCannotOverwriteAnotherSelection() throws {
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:folder)}
+        let store=SQLiteSourceStore(file:folder.appendingPathComponent("reader.sqlite"))
+        let book=LibraryRecord(fields:["bookUrl":.string("book"),"name":.string("远航")])
+        let chapter=ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string("c"),"index":.integer(0)])
+        let initial=try ShelfQuery.updatingGroups(book,groups:["在读"],change:.replace)
+        try store.addBookWithChapters(initial,chapters:[chapter])
+        try store.changeShelfGroups(ids:[book.id],groups:["读完"],change:.replace,expectedGroups:[book.id:["在读"]])
+        XCTAssertThrowsError(try store.changeShelfGroups(ids:[book.id],groups:[],change:.replace,expectedGroups:[book.id:["在读"]]))
+        XCTAssertEqual(try store.book(id:book.id)?.shelfGroups,["读完"])
+    }
     func testFullBookDownloadSelectionOverThousand()throws{
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:folder)}

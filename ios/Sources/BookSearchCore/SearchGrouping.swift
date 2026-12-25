@@ -184,7 +184,9 @@ public enum SourceSwitch {
             guard entries.count<=32,try JSONEncoder().encode(JSONValue.array(entries)).count<=2*1024*1024 else{throw SearchFailure.limit}
             fields["readerArchivedAnnotations"] = .array(entries)
         }
-        fields.removeValue(forKey:"readerAnnotations")
+        for key in ["readerAnnotations","readerBookmarks","readerContentDigest","readerParagraphAnchor","readerScrollLineOffset","readerScrollReturns","readerCompletedChapters"]{
+            fields.removeValue(forKey:key)
+        }
         fields["readerChapterURL"] = .string(chapter.url)
         fields["durChapterIndex"] = .integer(Int64(chapter.index))
         fields["durChapterTitle"] = .string(chapter.title)

@@ -16,7 +16,6 @@ import NetworkCore
     @State private var address=""
     @State private var exporting=false
     @State private var exportFile=SourceJSONFile()
-    @State private var deleting=false
     @State private var help=false
     @State private var error:String?
     @State private var work:Task<Void,Never>?
@@ -24,37 +23,42 @@ import NetworkCore
     var body:some View{
         List{
             ForEach(rules){rule in
-                HStack(spacing:6){
+                HStack(spacing:8){
                     Button{if selection.contains(rule.id){selection.remove(rule.id)}else{selection.insert(rule.id)}}label:{
-                        HStack{Image(systemName:selection.contains(rule.id) ? "checkmark.square.fill":"square");Text(rule.name).lineLimit(1);Spacer(minLength:0)}
-                    }.buttonStyle(.borderless)
-                    Toggle("",isOn:Binding(get:{rule.enabled},set:{value in var next=rule;next.enabled=value;save(next)})).labelsHidden().fixedSize()
-                    Button{editor=rule}label:{Image(systemName:"square.and.pencil").frame(width:36,height:36)}.buttonStyle(.borderless)
-                    Button{selection=[rule.id];deleting=true}label:{Image(systemName:"trash").frame(width:36,height:36)}.buttonStyle(.borderless)
+                        ReaderChoiceRow(title:rule.name,symbol:"character.book.closed",selected:selection.contains(rule.id))
+                    }.buttonStyle(.plain)
+                    Toggle("启用 \(rule.name)",isOn:Binding(get:{rule.enabled},set:{value in var next=rule;next.enabled=value;save(next)})).labelsHidden().fixedSize()
+                    Button{editor=rule}label:{Image(systemName:"square.and.pencil").frame(minWidth:32,minHeight:44)}.buttonStyle(.borderless).accessibilityLabel("编辑 \(rule.name)")
+                    ReaderDeleteButton(message:"删除“\(rule.name)”？"){persist(rules.filter{$0.id != rule.id})}
                 }.padding(.vertical,4)
             }.onMove{from,to in var next=rules;next.move(fromOffsets:from,toOffset:to);persist(next.enumerated().map{index,item in var rule=item;rule.sortNumber=index;return rule})}
         }.listStyle(.insetGrouped).navigationTitle("字典规则").readerThemedNavigation()
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){Button{editor=OriginalDictionaryRule(sortNumber:rules.count)}label:{Image(systemName:"plus")}}
-            ToolbarItem(placement:.topBarTrailing){Menu{
-                Button("本地导入",systemImage:"tray.and.arrow.down"){importing=true}
-                Button("网络导入",systemImage:"globe"){address="";online=true}
-                Button("二维码导入",systemImage:"qrcode"){qr=true}
-                Button("导入默认规则",systemImage:"arrow.down.doc"){persist(OriginalDictionaryRule.merged(rules,OriginalDictionaryRule.defaults))}
-                Button("帮助",systemImage:"questionmark.circle"){help=true}
-            }label:{Image(systemName:"ellipsis")}}
+            ToolbarItem(placement:.topBarTrailing){
+                ReaderAnchoredMenu(title:"字典管理",symbol:"ellipsis"){
+                    if !selection.isEmpty{
+                        Text("已选择 \(selection.count) 项").font(.caption).foregroundStyle(.secondary)
+                        batchActions
+                        Divider()
+                    }
+                    ReaderMenuButton(title:"本地导入",symbol:"tray.and.arrow.down"){importing=true}
+                    ReaderMenuButton(title:"网络导入",symbol:"globe"){address="";online=true}
+                    ReaderMenuButton(title:"二维码导入",symbol:"qrcode"){qr=true}
+                    ReaderMenuButton(title:"导入默认规则",symbol:"arrow.down.doc"){persist(OriginalDictionaryRule.merged(rules,OriginalDictionaryRule.defaults))}
+                    ReaderMenuButton(title:"帮助",symbol:"questionmark.circle"){help=true}
+                }
+            }
         }
         .safeAreaInset(edge:.bottom){
             HStack{
                 Button(selection.count==rules.count && !rules.isEmpty ? "取消全选":"全选"){selection=selection.count==rules.count ? []:Set(rules.map(\.id))}
                 Text("\(selection.count)/\(rules.count)").foregroundStyle(.secondary)
                 Spacer()
-                Button("删除",systemImage:"trash",role:.destructive){deleting=true}.disabled(selection.isEmpty)
-                Menu{
-                    Button("启用选中",systemImage:"checkmark.circle"){setEnabled(true)}
-                    Button("禁用选中",systemImage:"minus.circle"){setEnabled(false)}
-                    Button("导出选中",systemImage:"square.and.arrow.up"){export()}
-                }label:{Image(systemName:"ellipsis")}.disabled(selection.isEmpty)
+                ReaderDeleteButton(message:"删除所选 \(selection.count) 条字典规则？",showTitle:true){[ids=selection] in
+                    persist(rules.filter{!ids.contains($0.id)})
+                }.disabled(selection.isEmpty)
+                ReaderAnchoredMenu(title:"批量操作",symbol:"ellipsis"){batchActions}.disabled(selection.isEmpty)
             }.readerBatchBar()
         }
         .sheet(item:$editor){rule in OriginalDictionaryEditor(rule:rule){new in
@@ -73,11 +77,17 @@ import NetworkCore
         .alert("网络导入",isPresented:$online){TextField("规则 JSON 或 HTTPS 地址",text:$address);Button("确定"){importText(address)};Button("取消",role:.cancel){}}
         .sheet(isPresented:$qr){LiveSourceScanner{value in qr=false;importText(value)}}
         .fileExporter(isPresented:$exporting,document:exportFile,contentType:.json,defaultFilename:"dictRules.json"){result in if case .failure(let error)=result{self.error=error.localizedDescription}}
-        .confirmationDialog("删除选中字典？",isPresented:$deleting,titleVisibility:.visible){Button("删除",systemImage:"trash",role:.destructive){persist(rules.filter{!selection.contains($0.id)});selection=[]}}
         .alert("字典规则",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("确定"){error=nil}}message:{Text(error ?? "")}
         .alert("帮助",isPresented:$help){Button("确定"){} }message:{Text("URL 规则使用 {{key}} 代入查询词；显示规则提取结果。当前自定义 JavaScript 和完整 Java 规则仍待移植。")}
         .overlay{if work != nil{VStack{ProgressView("正在导入");Button("取消"){work?.cancel()}}.padding().background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))}}
         .onDisappear{work?.cancel()}
+    }
+    private var batchActions:some View{
+        Group{
+            ReaderMenuButton(title:"启用选中",symbol:"checkmark.circle"){setEnabled(true)}
+            ReaderMenuButton(title:"禁用选中",symbol:"minus.circle"){setEnabled(false)}
+            ReaderMenuButton(title:"导出选中",symbol:"square.and.arrow.up"){export()}
+        }
     }
     private func persist(_ rules:[OriginalDictionaryRule]){do{data=try JSONEncoder().encode(rules);selection.formIntersection(Set(rules.map(\.id)))}catch{self.error=error.localizedDescription}}
     private func save(_ rule:OriginalDictionaryRule){persist(OriginalDictionaryRule.merged(rules,[rule]))}
@@ -87,7 +97,7 @@ import NetworkCore
     private func importText(_ raw:String){
         let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if value.hasPrefix("{") || value.hasPrefix("["){do{try importData(Data(value.utf8))}catch{self.error=error.localizedDescription};return}
-        guard work==nil,let url=URL(string:value),let origin=HTTPSOrigin(url) else{error="请输入有效规则或 HTTPS 地址";return}
+        guard work==nil,let url=URL(string:value),HTTPSOrigin(url) != nil else{error="请输入有效规则或 HTTPS 地址";return}
         work=Task{@MainActor in
             defer{work=nil}
             do{

@@ -40,6 +40,10 @@ public enum OriginalStyleExchange{
         public var showFooterLine:Bool?
         public var headerMode:Int?
         public var footerMode:Int?
+        // Android knows only codes 0...11. Export page count as a compatible
+        // fallback and preserve iOS-only fields separately for a round trip.
+        public var iosChapterProgressSlots:[Int]?
+        public var iosPageEffect:OriginalPageAnimation?
         public var tipHeaderLeft:Int?
         public var tipHeaderMiddle:Int?
         public var tipHeaderRight:Int?
@@ -51,7 +55,7 @@ public enum OriginalStyleExchange{
         public init(name:String){self.name=name}
         private static let animations:[OriginalPageAnimation]=[.cover,.slide,.simulation,.scroll,.none]
         private static let tips:[Int:OriginalTipContent]=[0:.none,1:.chapter,2:.time,3:.battery,4:.pageNumber,5:.progress,6:.page,7:.book,8:.timeBattery,9:.timeBatteryPercentage,10:.batteryPercentage,11:.progressInteger]
-        private static func code(_ value:OriginalTipContent)->Int{switch value{case .none:return 0;case .chapter:return 1;case .time:return 2;case .battery:return 3;case .pageNumber:return 4;case .progress:return 5;case .page:return 6;case .book:return 7;case .timeBattery:return 8;case .timeBatteryPercentage:return 9;case .batteryPercentage:return 10;case .progressInteger:return 11}}
+        private static func code(_ value:OriginalTipContent)->Int{switch value{case .none:return 0;case .chapter:return 1;case .time:return 2;case .battery:return 3;case .pageNumber:return 4;case .progress:return 5;case .page,.chapterProgress:return 6;case .book:return 7;case .timeBattery:return 8;case .timeBatteryPercentage:return 9;case .batteryPercentage:return 10;case .progressInteger:return 11}}
         private static func color(_ value:String?)throws->String?{
             guard let value else{return nil};let raw=value.hasPrefix("#") ? String(value.dropFirst()):value
             let rgb=raw.count==8 ? String(raw.suffix(6)):raw
@@ -81,6 +85,9 @@ public enum OriginalStyleExchange{
             value.textBold=prefs.font == .bold ? 1:0;value.textSize=prefs.fontSize;value.letterSpacing=layout.letterSpacing
             value.lineSpacingExtra=prefs.lineSpacing;value.paragraphSpacing=prefs.paragraphSpacing;value.paragraphIndent=String(repeating:"　",count:Int(layout.indent));value.underline=layout.underline
             value.pageAnim=animations.firstIndex(of:layout.animation)
+            if value.pageAnim==nil{value.iosPageEffect=layout.animation;value.pageAnim=1}
+            let slots=(layout.header+layout.footer).enumerated().compactMap{$0.element == .chapterProgress ? $0.offset:nil}
+            if !slots.isEmpty{value.iosChapterProgressSlots=slots}
             value.paddingTop=layout.top;value.paddingBottom=layout.bottom;value.paddingLeft=layout.left;value.paddingRight=layout.right
             value.headerPaddingTop=layout.headerTop;value.headerPaddingBottom=layout.headerBottom;value.headerPaddingLeft=layout.headerLeft;value.headerPaddingRight=layout.headerRight
             value.footerPaddingTop=layout.footerTop;value.footerPaddingBottom=layout.footerBottom;value.footerPaddingLeft=layout.footerLeft;value.footerPaddingRight=layout.footerRight
@@ -108,6 +115,7 @@ public enum OriginalStyleExchange{
                 l.letterSpacing=letterSpacing ?? l.letterSpacing;l.underline=underline ?? l.underline
                 if let paragraphIndent{l.indent=Double(min(4,paragraphIndent.count))}
                 if let pageAnim,Self.animations.indices.contains(pageAnim){l.animation=Self.animations[pageAnim]}
+                if pageAnim==1,let iosPageEffect,!Self.animations.contains(iosPageEffect){l.animation=iosPageEffect}
                 l.top=paddingTop ?? l.top;l.bottom=paddingBottom ?? l.bottom;l.left=paddingLeft ?? l.left;l.right=paddingRight ?? l.right
                 l.headerTop=headerPaddingTop ?? l.headerTop;l.headerBottom=headerPaddingBottom ?? l.headerBottom;l.headerLeft=headerPaddingLeft ?? l.headerLeft;l.headerRight=headerPaddingRight ?? l.headerRight
                 l.footerTop=footerPaddingTop ?? l.footerTop;l.footerBottom=footerPaddingBottom ?? l.footerBottom;l.footerLeft=footerPaddingLeft ?? l.footerLeft;l.footerRight=footerPaddingRight ?? l.footerRight
@@ -115,6 +123,12 @@ public enum OriginalStyleExchange{
                 if let headerMode{l.headerVisible=headerMode != 2};if let footerMode{l.footerVisible=footerMode==0}
                 let h=[tipHeaderLeft,tipHeaderMiddle,tipHeaderRight],ft=[tipFooterLeft,tipFooterMiddle,tipFooterRight]
                 for i in 0..<3{if let code=h[i],let tip=Self.tips[code]{l.header[i]=tip};if let code=ft[i],let tip=Self.tips[code]{l.footer[i]=tip}}
+                if let slots=iosChapterProgressSlots{
+                    guard slots.count<=6,slots.allSatisfy({(0..<6).contains($0)}) else{throw Failure.invalid}
+                    for index in slots where (h+ft)[index]==6{
+                        if index<3{l.header[index] = .chapterProgress}else{l.footer[index-3] = .chapterProgress}
+                    }
+                }
                 l.tipColor=Self.numberColor(tipColor) ?? l.tipColor;l.dividerColor=Self.numberColor(tipDividerColor) ?? l.dividerColor
                 v.layout=l
             }

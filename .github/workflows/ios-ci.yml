@@ -25,12 +25,13 @@ jobs:
     if: >-
       github.ref == 'refs/heads/legado-E-iOS' ||
       github.ref == 'refs/heads/legado-E-iOS-e1-validation' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/ios-legado-completion' &&
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') &&
        inputs.stage == 'E' && inputs.build_device == true)
     # Keep the usual Apple Silicon host. A manual second attempt on the task
     # branch can use Intel during capacity shortages. Both target iPhoneOS ARM64.
-    runs-on: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: ${{ github.ref == 'refs/heads/codex/ios-legado-completion' && 105 || 45 }}
+    runs-on: ${{ (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && github.run_attempt == '2' && 'macos-15-intel' || 'macos-15' }}
+    timeout-minutes: ${{ (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && 125 || 45 }}
     outputs:
       stage: ${{ steps.options.outputs.stage }}
     defaults:
@@ -55,7 +56,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/legado-E-iOS-e1-validation && "$STAGE" != E ]]; then
             echo 'Validation branch is restricted to stage E.' >&2; exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion ]] &&
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion || "$GITHUB_REF" == refs/heads/codex/ios-reader-experience-20261225 ]] &&
              [[ "$EVENT" != workflow_dispatch || "$STAGE" != E || "$DEVICE" != true ]]; then
             echo 'Task branch requires a manual Stage E validation with ARM64.' >&2; exit 1
           fi
@@ -105,7 +106,7 @@ jobs:
         if: steps.options.outputs.stage != 'T'
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion && "$(uname -m)" == x86_64 ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/codex/ios-legado-completion || "$GITHUB_REF" == refs/heads/codex/ios-reader-experience-20261225 ]] && [[ "$(uname -m)" == x86_64 ]]; then
             # No current Intel macOS Homebrew bottles. Use upstream universal
             # XcodeGen and conda-forge librsvg, isolated from the app build.
             root="$RUNNER_TEMP/project-tools"
@@ -169,20 +170,20 @@ jobs:
           retention-days: 30
       - name: Build simulator navigation tests
         id: ui
-        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        if: (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E'
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project Reader.xcodeproj -scheme ReaderNavigation -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/reader-simulator" ARCHS="$(uname -m)" 2>&1 | tee ui-build.log
       - name: Launch on iPhone simulator
-        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
-        timeout-minutes: 32
+        if: (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E'
+        timeout-minutes: 44
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPhone
       - name: Launch on iPad simulator
-        if: "!cancelled() && steps.ui.outcome == 'success' && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'"
-        timeout-minutes: 32
+        if: "!cancelled() && steps.ui.outcome == 'success' && (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E'"
+        timeout-minutes: 44
         run: bash scripts/simulator-smoke.sh "$RUNNER_TEMP/reader-simulator/Build/Products/Debug-iphonesimulator/Reader.app" iPad
       - name: Retain simulator evidence
-        if: always() && github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E'
+        if: always() && (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E'
         uses: actions/upload-artifact@v4
         with:
           name: reader-simulator-${{ github.sha }}
@@ -190,7 +191,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Package and verify unsigned development IPA
-        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        if: (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
         env:
           BUILD_SHA: ${{ github.sha }}
         run: |
@@ -210,7 +211,7 @@ jobs:
           cp builder/BUILD-INFO.txt development-ipa/
           (cd development-ipa && shasum -a 256 *.ipa > SHA256SUMS.txt)
       - name: Upload verified development IPA
-        if: github.ref == 'refs/heads/codex/ios-legado-completion' && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
+        if: (github.ref == 'refs/heads/codex/ios-legado-completion' || github.ref == 'refs/heads/codex/ios-reader-experience-20261225') && steps.options.outputs.stage == 'E' && steps.options.outputs.device == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: reader-development-ipa-${{ github.sha }}

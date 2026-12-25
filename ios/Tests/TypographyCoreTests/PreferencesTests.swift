@@ -3,6 +3,36 @@ import Foundation
 import CoreGraphics
 import TypographyCore
 final class PreferencesTests:XCTestCase{
+    func testNightModeRestoresPaperAcrossRelaunchWithoutUndoingTypography()throws{
+        var value=ReadingPreferences.whiteIndented
+        value.theme = .custom
+        value.originalStyleName="松林"
+        value.backgroundAsset=try XCTUnwrap(OriginalReaderStyle.backgrounds.first).asset
+        value.backgroundAlpha=0.55
+        let day=value
+        value.setNightMode(true)
+        value.setNightMode(true)
+        XCTAssertEqual(value.theme,.dark)
+        XCTAssertNil(value.backgroundAsset)
+        value.fontSize=25
+        value.layout.letterSpacing=1.2
+        var restored=ReadingPreferences.decode(try JSONEncoder().encode(value))
+        restored.setNightMode(false)
+        XCTAssertEqual(restored.originalStyleName,day.originalStyleName)
+        XCTAssertEqual(restored.theme,.custom)
+        XCTAssertEqual(restored.backgroundAsset,day.backgroundAsset)
+        XCTAssertEqual(restored.backgroundOpacity,0.55)
+        XCTAssertEqual(restored.fontSize,25)
+        XCTAssertEqual(restored.layout.letterSpacing,1.2)
+        var legacy=ReadingPreferences()
+        legacy.theme = .dark
+        legacy.setNightMode(false)
+        XCTAssertEqual(legacy.theme,.paper)
+        legacy.selectPaper(.green)
+        legacy.selectPaper(.dark)
+        legacy.setNightMode(false)
+        XCTAssertEqual(legacy.theme,.green)
+    }
     func testDefaultChineseNovelLayout()throws{
         let value=ReadingPreferences.decode(Data())
         XCTAssertEqual(value.layout.indent,2)
@@ -39,7 +69,30 @@ final class PreferencesTests:XCTestCase{
     func testSimulationPreferenceRoundtrip()throws{
         var value=ReadingPreferences();value.layout.animation = .simulation
         XCTAssertEqual(ReadingPreferences.decode(try JSONEncoder().encode(value)).layout.animation,.simulation)
-        XCTAssertEqual(OriginalPageAnimation.allCases.count,5)
+        XCTAssertEqual(Set(OriginalPageAnimation.allCases.map(\.rawValue)),Set(["simulation","cover","slide","scroll","none","circularRipple","linearRipple","shatter","fade"]))
+    }
+    func testExtendedAnimationRoundtripKeepsLayoutAndControls()throws{
+        for mode in [OriginalPageAnimation.circularRipple,.linearRipple,.shatter,.fade]{
+            var value=ReadingPreferences.whiteIndented
+            value.layout.animation=mode;value.layout.left=23;value.controls.animationSeconds=0.35
+            let data=try JSONEncoder().encode(value)
+            let decoded=ReadingPreferences.decode(data)
+            XCTAssertEqual(decoded.layout.animation,mode)
+            XCTAssertEqual(decoded.layout.left,23)
+            XCTAssertEqual(decoded.controls.animationSeconds,0.35,accuracy:0.001)
+            value.layout.footer=[.chapterProgress,.progress,.page]
+            let style=try OriginalStyleExchange.Style.capture(value,name:"effect")
+            XCTAssertEqual(style.pageAnim,1)
+            XCTAssertEqual(style.tipFooterLeft,6)
+            let encoded=try OriginalStyleExchange.encode([style])
+            let restored=try XCTUnwrap(OriginalStyleExchange.decode(encoded).first).applying(to:ReadingPreferences(),shareLayout:false)
+            XCTAssertEqual(restored.layout.animation,mode)
+            XCTAssertEqual(restored.layout.footer,value.layout.footer)
+        }
+        for raw in ["simulation","cover","slide","scroll","none"]{
+            let data=Data(("\""+raw+"\"").utf8)
+            XCTAssertEqual(try JSONDecoder().decode(OriginalPageAnimation.self,from:data).rawValue,raw)
+        }
     }
     func testOriginalStyleExchangeRoundTrip()throws{
         let raw=Data(##"[{"name":"样式","bgStr":"#ffc0edc6","bgStrNight":"#000000","textColor":"#0b0b0b","textColorNight":"#ADADAD","textSize":24,"paragraphIndent":"　　","paddingLeft":22,"pageAnim":2,"tipHeaderLeft":7}]"##.utf8)
@@ -58,7 +111,13 @@ final class PreferencesTests:XCTestCase{
         XCTAssertEqual(try OriginalAppThemeExchange.decode(bytes),values)
         XCTAssertTrue(String(decoding:bytes,as:UTF8.self).contains("themeName"))
         XCTAssertThrowsError(try OriginalAppThemeExchange.validate(.init(name:"bad",night:false,primary:"INVALID",accent:"000000",background:"000000",bottom:"000000")))
-        XCTAssertEqual(OriginalTipContent.allCases.count,12)
+        XCTAssertEqual(OriginalTipContent.allCases.count,13)
+        let androidTips:[OriginalTipContent]=[.none,.chapter,.time,.battery,.pageNumber,.progress,.page,.book,.timeBattery,.timeBatteryPercentage,.batteryPercentage,.progressInteger]
+        XCTAssertEqual(androidTips.count,12)
+        for (code,tip) in androidTips.enumerated(){
+            var prefs=ReadingPreferences();prefs.layout.header=[tip,.none,.none]
+            XCTAssertEqual(try OriginalStyleExchange.Style.capture(prefs,name:"legacy").tipHeaderLeft,code)
+        }
         for tip in OriginalTipContent.allCases{
             var prefs=ReadingPreferences();prefs.layout.header=[tip,.none,.none]
             let item=try OriginalStyleExchange.Style.capture(prefs,name:"tip")

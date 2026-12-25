@@ -152,7 +152,11 @@ public struct SearchCoordinator:Sendable {
                             hits=try await MainSourceEngine.search(source:source,keyword:keyword,page:page,permission:permission.grantingScript(allowScript),transport:transport as? any BookPageTransport)
                         }else{
                             let plan=try await SearchPlan.prepare(source:source,keyword:keyword,page:page,permission:permission,allowScript:allowScript,transport:transport as? any BookPageTransport)
-                            hits=try await plan.parseOnline(await transport.fetch(plan),transport:transport as? any BookPageTransport)
+                            let response=try await transport.fetch(plan)
+                            // A buffered response can arrive after Stop. Do not
+                            // start parsing or executing its source rules again.
+                            try Task.checkCancellation()
+                            hits=try await plan.parseOnline(response,transport:transport as? any BookPageTransport)
                         }
                         try Task.checkCancellation()
                         return SearchOutcome(sourceID:source.id,sourceName:source.name,hits:hits,error:nil)
