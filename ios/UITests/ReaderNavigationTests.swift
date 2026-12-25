@@ -790,6 +790,43 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:10),.completed)
     }
 
+    @MainActor func testLinearRippleInBothDirections(){verifyEffect("linearRipple")}
+    @MainActor func testShatterInBothDirections(){verifyEffect("shatter")}
+    @MainActor func testFadeInBothDirections(){verifyEffect("fade")}
+
+    @MainActor private func verifyEffect(_ effect:String) {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_EFFECT"]=effect
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        app.launch();require("海边的信",in:app).tap()
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        func waitForPage(_ key:String,_ value:String) {
+            let check=XCTNSPredicateExpectation(predicate:NSPredicate(format:"%K == %@",key,value),object:page)
+            XCTAssertEqual(XCTWaiter.wait(for:[check],timeout:15),.completed,app.debugDescription)
+        }
+        XCTAssertTrue(page.waitForExistence(timeout:15))
+        let prologue=page.label
+        XCTAssertTrue(prologue.contains("港口序章"))
+        page.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+        let chapter=app.descendants(matching:.any).matching(NSPredicate(format:"identifier == %@ AND label BEGINSWITH %@","reader.page","午后第 1 封信")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout:15),app.debugDescription)
+        let first=chapter.label
+        page.swipeLeft()
+        waitForPage("value",effect+".forward")
+        XCTAssertFalse(page.label.isEmpty)
+        XCTAssertNotEqual(page.label,first)
+        capture(effect+"-forward")
+        page.swipeRight()
+        waitForPage("value",effect+".backward")
+        XCTAssertEqual(page.label,first)
+        capture(effect+"-backward")
+        page.coordinate(withNormalizedOffset:CGVector(dx:0.15,dy:0.5)).tap()
+        waitForPage("label",prologue)
+    }
+
     @MainActor func testCircularRippleAndRapidTurnsRestoreCommittedPage() {
         continueAfterFailure=false
         let app=application()

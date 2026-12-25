@@ -76,6 +76,9 @@ extension OriginalPageAnimation {
     private var progress:CGFloat=1
     private var started:CFTimeInterval=0
     private var link:CADisplayLink?
+    #if DEBUG && targetEnvironment(simulator)
+    private var drewTransition=false
+    #endif
     private lazy var clock=FrameClock(owner:self)
 
     override init(frame:CGRect){
@@ -100,6 +103,10 @@ extension OriginalPageAnimation {
         self.duration=max(0.1,min(0.65,duration));paper=background;self.asset=asset;paperOpacity=opacity
         accessibilityLabel=(text.string as NSString).substring(with:span.range)
         guard changed else{return}
+        #if DEBUG && targetEnvironment(simulator)
+        drewTransition=false
+        accessibilityValue=nil
+        #endif
         stopAnimation()
         let old=current
         self.page=page;self.revision=revision
@@ -121,7 +128,15 @@ extension OriginalPageAnimation {
     func stopAnimation(){link?.invalidate();link=nil;previous=nil;progress=1;setNeedsDisplay()}
     fileprivate func advance(_ timer:CADisplayLink){
         progress=max(0,min(1,CGFloat((timer.timestamp-started)/duration)))
-        if progress>=1{stopAnimation()}else{setNeedsDisplay()}
+        if progress>=1{
+            #if DEBUG && targetEnvironment(simulator)
+            // Confirm at least one blended frame actually reached draw(_:).
+            if drewTransition,ProcessInfo.processInfo.environment["READER_UI_TEST_EFFECT"] != nil {
+                accessibilityValue=effect.rawValue+(forward ? ".forward":".backward")
+            }
+            #endif
+            stopAnimation()
+        }else{setNeedsDisplay()}
     }
     private func renderPage()->UIImage?{
         guard bounds.width>0,bounds.height>0,let text,let span else{return nil}
@@ -164,6 +179,9 @@ extension OriginalPageAnimation {
             context.setLineWidth(4);context.strokePath();context.restoreGState()
         default:current.draw(in:bounds)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if p>0 && p<1 {drewTransition=true}
+        #endif
     }
     private func circularWave(_ p:CGFloat)->CGPath{
         let center=CGPoint(x:bounds.midX,y:bounds.midY)

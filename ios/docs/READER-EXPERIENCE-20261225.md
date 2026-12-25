@@ -437,6 +437,8 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 
 - 快慢双源夹具让首轮慢响应在第二次查询启动后才返回。检查停止保留快源、重搜、进入两章详情再返回，沿用访问授权和请求额度。搜索协调器在解析已取消的响应前退出。夹具不访问公网。
 
+- 三种翻页分别设置单书动画，跨入第二章后左右滑动，检查过渡中间帧实际绘制、结束方向、准确页文及逆向返回序章。保留圆形水波纹快速点击和重启恢复测试。
+
 ## 13. 接手与交付
 
 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `ce180fa80e4577dafa40feeaae5da94a9f06dd36` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。

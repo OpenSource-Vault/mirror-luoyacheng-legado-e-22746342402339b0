@@ -8,6 +8,7 @@ import BookSearchCore
 import NetworkCore
 import RSSCore
 import AudioCore
+import TypographyCore
 
 /// Isolated, generated test data. The batch fixture never performs network I/O.
 /// A relaunch with the same suite UUID must read the existing position.
@@ -37,11 +38,19 @@ enum ReaderSimulatorLibrary {
             var book = LibraryRecord(fields:["bookUrl":.string(origin+"/book"),"origin":.string(origin),
                                              "name":.string("海边的信"),"author":.string("测试书库")])
             let scroll=ProcessInfo.processInfo.environment["READER_UI_TEST_SCROLL"]
+            let effect=ProcessInfo.processInfo.environment["READER_UI_TEST_EFFECT"]
+            if let effect {
+                book=try book.updatingReaderPageAnimation(effect)
+                var preferences=ReadingPreferences.whiteIndented
+                preferences.controls.animationSeconds=0.5
+                UserDefaults(suiteName:"ReaderUITests."+id.uuidString)?.register(defaults:[
+                    "reader.preferences.v1":try JSONEncoder().encode(preferences)])
+            }
             if scroll == "1" || scroll == "reflow" {
                 book = try book.updatingReaderPageAnimation("scroll")
             }
             if try store.book(id:book.id) == nil {
-                let titles=scroll == "reflow" ? ["清晨的码头","午后的海岸"] : ["清晨的码头"]
+                let titles=scroll == "reflow" || effect != nil ? ["清晨的码头","午后的海岸"] : ["清晨的码头"]
                 let chapters=titles.enumerated().map { index,title in
                     ChapterRecord(fields:["bookUrl":.string(book.id),"url":.string(origin+"/\(index+1)"),
                                           "index":.integer(Int64(index)),"title":.string(title)])
@@ -56,7 +65,8 @@ enum ReaderSimulatorLibrary {
                         if chapter.index==1 { return "午后第 \(n) 封信。白帆靠岸，堤岸上停着一排单车。有人沿着松林小路，慢慢走回了家。" }
                         return "第 \(n) 封信。潮水退去的时候，石阶上留着一排小小的贝壳。渡船还没到，远处的灯塔在薄雾里亮了一下。"
                     }.joined(separator:selecting ? "\n":"\n\n")
-                    try store.saveOffline(OfflineChapter(title:chapter.title,text:body),chapter:chapter,job:job)
+                    let text=effect != nil && chapter.index==0 ? "港口序章，天边亮起第一道光。":body
+                    try store.saveOffline(OfflineChapter(title:chapter.title,text:text),chapter:chapter,job:job)
                 }
                 try store.cancelOfflineJob(job)
             }
