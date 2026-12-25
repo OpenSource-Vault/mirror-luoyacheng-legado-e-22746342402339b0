@@ -242,9 +242,24 @@ import LocalBookCore
     @ViewBuilder private func selectionLayer(_ rendered:NSAttributedString)->some View {
         if let span=selectionSpan,NSMaxRange(span)<=rendered.length {
             // Use UIKit attributes, never CTParagraphStyle, in UITextView.
-            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:span),
+            OriginalInlineSelection(text:selectionText(rendered,span:span),
                                     selection:$selectionRange,initialPoint:selectionPoint,dragPoint:selectionDrag)
         }
+    }
+    private func selectionText(_ rendered:NSAttributedString,span:NSRange)->NSAttributedString{
+        let chapter=scrollText ?? continuousText(rendered)
+        let fragment=chapter.attributedSubstring(from:span)
+        // A page break within a paragraph is not a new first line. Keep the
+        // same UTF-16 offsets and indentation as the Core Text page above it.
+        guard span.location>0,span.length>0,
+              (chapter.string as NSString).paragraphRange(for:NSRange(location:span.location,length:1)).location<span.location,
+              let style=fragment.attribute(.paragraphStyle,at:0,effectiveRange:nil) as? NSParagraphStyle,
+              let continued=style.mutableCopy() as? NSMutableParagraphStyle else{return fragment}
+        continued.firstLineHeadIndent=continued.headIndent
+        let result=NSMutableAttributedString(attributedString:fragment)
+        let first=(result.string as NSString).paragraphRange(for:NSRange(location:0,length:1))
+        result.addAttribute(.paragraphStyle,value:continued,range:first)
+        return result
     }
     private func extendSelection(_ point:CGPoint){
         if inlineSelection { selectionDrag=point }

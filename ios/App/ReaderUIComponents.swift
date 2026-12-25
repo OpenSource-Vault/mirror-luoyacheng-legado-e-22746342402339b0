@@ -740,6 +740,7 @@ private struct ReaderThemedNavigation:ViewModifier{
     func body(content:Content)->some View{
         content.navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
+            .toolbarColorScheme(chrome.darkHeader ? .dark:.light,for:.navigationBar)
             .toolbar(root ? .automatic:.hidden,for:.tabBar)
             .readerCanvas()
     }

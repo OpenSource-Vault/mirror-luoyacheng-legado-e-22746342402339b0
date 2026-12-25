@@ -28,6 +28,11 @@ import StorageCore
                     }.padding(.horizontal)
                     if let warning=navigation.warning{Text(warning).font(.caption).foregroundStyle(.secondary)}
                     OriginalEPUBWebView(preview:preview,url:url,navigation:navigation)
+                        .overlay {
+                            if navigation.loading && navigation.warning == nil {
+                                ProgressView("正在排版").allowsHitTesting(false)
+                            }
+                        }
                 }else if !error.isEmpty{ContentUnavailableView(error,systemImage:"book.closed")}
                 else{ProgressView("读取原 EPUB")}
             }.navigationTitle("原版排版预览").readerThemedNavigation().toolbar(.hidden,for:.tabBar).toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){dismiss()}.accessibilityIdentifier("epub.done")}}
@@ -43,6 +48,7 @@ import StorageCore
 @MainActor private final class EPUBPreviewNavigation:ObservableObject {
     @Published var index=0
     @Published var canGoBack=false
+    @Published var loading=true
     @Published var warning:String?
     weak var web:WKWebView?
 }
@@ -114,6 +120,16 @@ private struct OriginalEPUBWebView:UIViewRepresentable{
             urlSchemeTask.didReceive(response);urlSchemeTask.didReceive(resource.data);urlSchemeTask.didFinish()
         }
         func webView(_ webView:WKWebView,stop urlSchemeTask:any WKURLSchemeTask){}
+        func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){
+            self.navigation.loading=true
+        }
+        func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){
+            self.navigation.loading=false
+        }
+        func webViewWebContentProcessDidTerminate(_ webView:WKWebView){
+            navigation.loading=false
+            navigation.warning="排版进程已停止，请重新打开原书"
+        }
         func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
             guard ready,action.targetFrame?.isMainFrame==true,!action.shouldPerformDownload,
                   let destination=action.request.url,preview.pageIndex(for:destination) != nil,
@@ -126,9 +142,11 @@ private struct OriginalEPUBWebView:UIViewRepresentable{
             decisionHandler(.allow)
         }
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){
+            self.navigation.loading=webView.isLoading
             if (error as NSError).code != NSURLErrorCancelled {self.navigation.warning="无法显示本节排版，请尝试其他章节"}
         }
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){
+            self.navigation.loading=webView.isLoading
             if (error as NSError).code != NSURLErrorCancelled {self.navigation.warning="无法读取本节资源，请尝试其他章节"}
         }
     }

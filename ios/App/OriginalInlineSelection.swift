@@ -38,12 +38,21 @@ import SigmaCore
     func makeCoordinator()->Coordinator{Coordinator(selection:$selection)}
     func makeUIView(context:Context)->SelectionTextView{
         let view=SelectionTextView(usingTextLayoutManager:false)
-        view.isEditable=false;view.isSelectable=true;view.isScrollEnabled=false
+        view.isEditable=false;view.isSelectable=true
+        // Preserve the page's coordinate space. A non-scrolling UITextView
+        // can request the width of the longest paragraph from a SwiftUI overlay.
+        // Allow vertical overflow if TextKit needs an extra line at the bottom.
+        view.contentInsetAdjustmentBehavior = .never
+        view.bounces=false;view.textContainer.widthTracksTextView=true
         view.backgroundColor = .clear;view.textContainerInset = .zero;view.textContainer.lineFragmentPadding=0
         view.attributedText=text;view.delegate=context.coordinator
         view.accessibilityIdentifier="reader.selection"
         view.initialPoint=initialPoint
         return view
+    }
+    func sizeThatFits(_ proposal:ProposedViewSize,uiView:SelectionTextView,context:Context)->CGSize?{
+        guard let width=proposal.width,let height=proposal.height,width.isFinite,height.isFinite else{return nil}
+        return CGSize(width:width,height:height)
     }
     func updateUIView(_ view:SelectionTextView,context:Context){
         context.coordinator.selection=$selection

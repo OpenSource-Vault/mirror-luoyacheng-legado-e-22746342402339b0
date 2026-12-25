@@ -443,6 +443,8 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 
 - 阅读背景使用纸张色卡，日夜切换可跨重启恢复先前样式和背景图。整页预览与原设置共用正文排版和信息栏，数值行可展开滑块。应用主题的白天、夜间编辑页增加预览。新界面回归保留所有既有测试，给两台模拟器增加运行时间。
 
+[613c4e9 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51737255864) 首次通过，Swift 506 通过、4 跳过，界面两端各 25 项通过。下载校验设备包、IPA、140 张截图。复核发现 iPhone 分页拖选只显示部分行，双端原版首图在链接已可查询时仍为空白。旧图按正文矩形抽查得到 5、0、0 条可见文字带。复制摘要通过只能证明写入文字正确。后续约束选择视图宽度，处理段落续行缩进、原版加载提示和标题栏明暗切换，加入视图宽度、实际绘制与返回后截图检查。画面检测只用于固定浅色样文，需结合原图人工复核。
+
 ## 13. 接手与交付
 
 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `ce180fa80e4577dafa40feeaae5da94a9f06dd36` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。

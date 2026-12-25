@@ -13,6 +13,38 @@ final class ReaderNavigationTests: XCTestCase {
         add(attachment)
     }
 
+    // Only used with the light, generated samples. Accessibility can expose a
+    // link before WebKit paints it, or all text while the overlay clips lines.
+    @MainActor private func visibleTextBands(_ element:XCUIElement)->Int {
+        guard let image=element.screenshot().image.cgImage,image.width>0 else{return 0}
+        let width=480,height=max(1,image.height*width/image.width)
+        guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,
+                                    bytesPerRow:width,space:CGColorSpaceCreateDeviceGray(),
+                                    bitmapInfo:CGImageAlphaInfo.none.rawValue),
+              let pixels=context.data?.assumingMemoryBound(to:UInt8.self) else{return 0}
+        defer { withExtendedLifetime(context) {} }
+        context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
+        var bands=0,lastRow = -10
+        for y in 0..<height {
+            var ink=0
+            for x in 10..<(width-10) where pixels[y*width+x]<145 {ink+=1}
+            if ink<10 {continue}
+            if y-lastRow>4 {bands+=1}
+            lastRow=y
+        }
+        return bands
+    }
+
+    @MainActor private func requirePaint(_ element:XCUIElement,minimumBands:Int){
+        let limit=Date().addingTimeInterval(12)
+        var bands=visibleTextBands(element)
+        while bands<minimumBands && Date()<limit {
+            Thread.sleep(forTimeInterval:0.25)
+            bands=visibleTextBands(element)
+        }
+        XCTAssertGreaterThanOrEqual(bands,minimumBands,"Missing visible rows in generated sample")
+    }
+
     @MainActor private func application() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
@@ -156,6 +188,7 @@ final class ReaderNavigationTests: XCTestCase {
         capture("theme-mode-dark")
         app.terminate();open()
         XCTAssertTrue(mode.isSelected)
+        capture("theme-mode-reopened")
         app.buttons.matching(identifier:"theme.mode.system").firstMatch.tap()
     }
 
@@ -830,6 +863,7 @@ final class ReaderNavigationTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:10),.completed)
         }
         let before=scroll ? page.identifier:page.label
+        let viewport=page.frame
         let start=page.coordinate(withNormalizedOffset:CGVector(dx:0.28,dy:0.15))
         let end=page.coordinate(withNormalizedOffset:CGVector(dx:0.71,dy:0.72))
         start.press(forDuration:0.8,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.35)
@@ -850,6 +884,13 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertTrue(expected.contains("\n") && expected.contains("📚"))
         let checksum=SHA256.hash(data:Data(expected.utf8)).map{String(format:"%02x",$0)}.joined()
         XCTAssertEqual(parts[3],checksum,"Pasteboard differs from the original selected UTF-8 bytes")
+        if !scroll {
+            let surface=app.textViews.matching(identifier:"reader.selection").firstMatch
+            XCTAssertTrue(surface.waitForExistence(timeout:10))
+            XCTAssertEqual(surface.frame.minX,viewport.minX,accuracy:1)
+            XCTAssertEqual(surface.frame.width,viewport.width,accuracy:1)
+            requirePaint(surface,minimumBands:7)
+        }
         capture(scroll ? "scroll-drag-copy":"paged-drag-copy")
         app.buttons.matching(identifier:"reader.selection.done").firstMatch.tap()
         XCTAssertTrue(page.waitForExistence(timeout:10))
@@ -873,15 +914,20 @@ final class ReaderNavigationTests: XCTestCase {
         require("原版排版",in:app).tap()
         let link=app.webViews.links.matching(NSPredicate(format:"label CONTAINS %@","潮位注释")).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout:30),app.debugDescription)
+        let web=app.webViews.firstMatch
+        requirePaint(web,minimumBands:5)
         capture("epub-table-and-ruby")
         link.tap()
         require("潮位以港口基准面",in:app)
         require("2 / 2",in:app)
+        requirePaint(web,minimumBands:2)
         capture("epub-footnote")
         let back=app.buttons.matching(identifier:"epub.back").firstMatch
         XCTAssertTrue(back.isEnabled);back.tap()
         XCTAssertTrue(link.waitForExistence(timeout:20))
         require("1 / 2",in:app)
+        requirePaint(web,minimumBands:5)
+        capture("epub-return")
         app.buttons.matching(identifier:"epub.done").firstMatch.tap()
         XCTAssertTrue(page.waitForExistence(timeout:15))
         XCTAssertEqual(page.label,before)
