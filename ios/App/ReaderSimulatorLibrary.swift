@@ -9,6 +9,7 @@ import NetworkCore
 import RSSCore
 import AudioCore
 import TypographyCore
+import LocalBookCore
 
 /// Isolated, generated test data. The batch fixture never performs network I/O.
 /// A relaunch with the same suite UUID must read the existing position.
@@ -24,6 +25,14 @@ enum ReaderSimulatorLibrary {
             }
             if let fixture=searchFixture {
                 _=try store.merge(fixture.sources)
+                return SourceRepository(store:store)
+            }
+            if ProcessInfo.processInfo.environment["READER_UI_TEST_EPUB"]=="1" {
+                let value=try EPUBImporter.prepare(data:EPUBSimulatorSample.build(),fallbackTitle:"潮汐手记")
+                if try store.book(id:value.book.id)==nil {
+                    try store.addBookWithChapters(value.book,chapters:value.chapters,localBodies:value.bodies,
+                                                  localAssets:value.assets,originalEPUB:value.original)
+                }
                 return SourceRepository(store:store)
             }
             if ProcessInfo.processInfo.environment["READER_UI_TEST_DISCOVERY"] == "1" {

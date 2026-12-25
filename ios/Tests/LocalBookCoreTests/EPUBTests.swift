@@ -78,6 +78,45 @@ final class EPUBTests:XCTestCase{
         XCTAssertTrue(first.localImageAssets.isEmpty)
         XCTAssertEqual(last.localImageAssets.count,1)
     }
+    func testStructuredTextPreservesRowsNotesLabelsAndRuby()throws{
+        var f=files()
+        f["OPS/Text/a.xhtml"]=Data("""
+        <html><body><p>海<ruby>风<rp>(</rp><rt>fēng</rt><rp>)</rp></ruby><a epub:type="noteref" href="#n1">一</a></p>
+        <table><caption>潮汐</caption><tr><th>季节</th><th>时刻</th></tr><tr><td><p>春</p></td><td>清晨</td></tr></table>
+        <ol start="3"><li>东</li><li value="8">西<ul><li>北</li></ul></li></ol>
+        <figure><img src="../Images/cover.png" alt="海岸线"><figcaption>图示</figcaption></figure>
+        <aside role="doc-footnote" id="n1"><p>脚注正文</p></aside><script>BAD</script></body></html>
+        """.utf8)
+        let bytes=try archive(f)
+        let result=try EPUBImporter.prepare(data:bytes,fallbackTitle:"file")
+        let chapter=try XCTUnwrap(result.chapters.first)
+        let body=try XCTUnwrap(result.bodies[chapter.url])
+        XCTAssertEqual(body.components(separatedBy:"\n").filter{!$0.isEmpty},[
+            "海风（fēng）〔一〕","潮汐","季节 ｜ 时刻","春 ｜ 清晨","3. 东","8. 西","• 北",
+            "〔插图：海岸线〕","图示","〔注〕","脚注正文"])
+        XCTAssertEqual(chapter.localImageAssets.count,1)
+        XCTAssertEqual(result.original,bytes)
+    }
+
+    func testOnlySpineDocumentsMayBeFootnoteTargets()throws{
+        var f=files()
+        let opf=String(decoding:f["OPS/book.opf"]!,as:UTF8.self)
+            .replacingOccurrences(of:"</manifest>",with:"<item id='notes' href='Text/notes.xhtml' media-type='application/xhtml+xml'/></manifest>")
+            .replacingOccurrences(of:"</spine>",with:"<itemref idref='notes'/></spine>")
+        f["OPS/book.opf"]=Data(opf.utf8)
+        f["OPS/Text/notes.xhtml"]=Data("<html><body><p id='note'>注释</p></body></html>".utf8)
+        let preview=try EPUBOriginalPreview(data:archive(f))
+        let page=try XCTUnwrap(preview.url(for:0))
+        let html=String(decoding:try XCTUnwrap(preview.resource(page)).data,as:UTF8.self)
+        XCTAssertTrue(html.hasPrefix("<meta http-equiv=\"Content-Security-Policy\""))
+        XCTAssertTrue(html.contains("overflow-x:auto"))
+        XCTAssertEqual(preview.pageIndex(for:URL(string:"#local",relativeTo:page)!.absoluteURL),0)
+        XCTAssertEqual(preview.pageIndex(for:URL(string:"notes.xhtml#note",relativeTo:page)!.absoluteURL),1)
+        for path in ["../nav.xhtml","../Images/cover.png","notes.xhtml?redirect=1","reader-epub://other/OPS/Text/a.xhtml",
+                     "file:///OPS/Text/a.xhtml","https://book/OPS/Text/a.xhtml","reader-epub://user@book/OPS/Text/a.xhtml"] {
+            XCTAssertNil(preview.pageIndex(for:try XCTUnwrap(URL(string:path,relativeTo:page)?.absoluteURL)),path)
+        }
+    }
     func testOriginalLayoutResourceIsolation()throws{
         var f=files()
         f["OPS/book.opf"]=Data(String(decoding:f["OPS/book.opf"]!,as:UTF8.self).replacingOccurrences(of:"</manifest>",with:"<item id='css' href='Text/style.css' media-type='text/css'/></manifest>").utf8)

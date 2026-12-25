@@ -43,6 +43,7 @@ import LocalBookCore
     @State private var lookupWord=""
     @State private var lookupSheet=false
     @State private var selectedNote=""
+    @State private var epubPreview=false
     @State private var noteSelection=false
     @State private var selectedExcerpt:NSRange?
     @State private var selectedCleanup=false
@@ -90,7 +91,7 @@ import LocalBookCore
     private var shouldTrackHistory:Bool{
         guard historyEnabled,scenePhase == .active,content != nil,rendered != nil,
               pages.indices.contains(page),work==nil else{return false}
-        guard !readerMenuVisible,!interfaceSheet,!directory,!settings,!cacheSheet,!textToolsSheet,
+        guard !readerMenuVisible,!interfaceSheet,!directory,!settings,!cacheSheet,!textToolsSheet,!epubPreview,
               !speechSheet,!lookupSheet,!annotationSheet,!archiveSheet,!switchSheet,!editingContent,
               !brightnessSheet,!sourceAdvancedSheet,!bookmarkSheet,!cleanupSheet,!reviewSheet,
               !imageSheet,!autoPanel,!rechapterSheet,!inlineSelection,!noteSelection,!selectedCleanup,
@@ -383,6 +384,11 @@ import LocalBookCore
                                 }.disabled(!menuEnabled(item))
                             }
                         }
+                        if book.isLocalEPUB{
+                            ReaderMenuButton(title:"原版排版",symbol:"book.pages"){
+                                autoReading=false;readerMenuVisible=false;epubPreview=true
+                            }
+                        }
                         ReaderMenuButton(title:"编辑正文",symbol:"square.and.pencil"){autoReading=false;editingContent=true}
                             .disabled(content==nil || currentBook==nil || work != nil)
                         if book.isLocalText{
@@ -417,6 +423,7 @@ import LocalBookCore
         .alert("摘录笔记",isPresented:$noteSelection){TextField("笔记",text:$selectedNote);Button("保存"){saveInlineAnnotation()};Button("取消",role:.cancel){selectedExcerpt=nil}}
         .alert("添加替换规则",isPresented:$selectedCleanup){TextField("替换为（留空删除）",text:$selectionReplacement);Button("保存"){addSelectedCleanup()};Button("取消",role:.cancel){}}
         .sheet(isPresented:$settings){OriginalReaderBehaviorView(preferences:$preferences)}
+        .sheet(isPresented:$epubPreview){EPUBOriginalPreviewView(bookID:book.id,repository:repository)}
 
     }
     private func settingsSheets<V:View>(_ view:V)->some View{

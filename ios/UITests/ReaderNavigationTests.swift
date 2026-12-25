@@ -768,6 +768,37 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertEqual(scroll ? page.identifier:page.label,before)
     }
 
+    @MainActor func testEPUBFootnoteBackKeepsReflowPosition(){
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_EPUB"]="1"
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        app.launch();require("潮汐手记",in:app).tap()
+        let page=app.descendants(matching:.any).matching(identifier:"reader.page").firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        let before=page.label
+        XCTAssertTrue(before.contains("日期 ｜ 潮位"))
+        page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        require("更多",in:app).tap()
+        require("原版排版",in:app).tap()
+        let link=app.webViews.links.matching(NSPredicate(format:"label CONTAINS %@","潮位注释")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout:30),app.debugDescription)
+        capture("epub-table-and-ruby")
+        link.tap()
+        require("潮位以港口基准面",in:app)
+        require("2 / 2",in:app)
+        capture("epub-footnote")
+        let back=app.buttons.matching(identifier:"epub.back").firstMatch
+        XCTAssertTrue(back.isEnabled);back.tap()
+        XCTAssertTrue(link.waitForExistence(timeout:20))
+        require("1 / 2",in:app)
+        app.buttons.matching(identifier:"epub.done").firstMatch.tap()
+        XCTAssertTrue(page.waitForExistence(timeout:15))
+        XCTAssertEqual(page.label,before)
+    }
+
     @MainActor func testPagedCopyKeepsBookAndPage() {
         continueAfterFailure=false
         let app=application()
