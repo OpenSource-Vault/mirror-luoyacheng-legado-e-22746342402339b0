@@ -46,10 +46,12 @@ enum ReaderSimulatorLibrary {
                 let job = OfflineJob(bookID:book.id,origin:origin,urls:chapters.map(\.url))
                 try store.setOfflineJob(job)
                 for chapter in chapters {
+                    let selecting=ProcessInfo.processInfo.environment["READER_UI_TEST_SELECTION"] == "1"
                     let body = (1...120).map { n in
+                        if selecting { return "第\(n)段，山风吹过竹林，灯塔旁的帆船已归港。📚在这里等你，沿着石阶慢慢走。" }
                         if chapter.index==1 { return "午后第 \(n) 封信。白帆靠岸，堤岸上停着一排单车。有人沿着松林小路，慢慢走回了家。" }
                         return "第 \(n) 封信。潮水退去的时候，石阶上留着一排小小的贝壳。渡船还没到，远处的灯塔在薄雾里亮了一下。"
-                    }.joined(separator:"\n\n")
+                    }.joined(separator:selecting ? "\n":"\n\n")
                     try store.saveOffline(OfflineChapter(title:chapter.title,text:body),chapter:chapter,job:job)
                 }
                 try store.cancelOfflineJob(job)

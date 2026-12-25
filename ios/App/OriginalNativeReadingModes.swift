@@ -135,6 +135,7 @@ import SigmaCore
         private var restoring=false
         private var tracking=false
         private var checkpoint:Task<Void,Never>?
+        private var dragWord:NSRange?
         private var startedAtTop=false
         private var startedAtBottom=false
         init(_ parent:OriginalContinuousReader){self.parent=parent}
@@ -228,19 +229,24 @@ import SigmaCore
         }
         @objc func longPress(_ recognizer:UILongPressGestureRecognizer){
             guard parent.allowsSelection,let textView=recognizer.view as? UITextView else{return}
-            if recognizer.state == .began{
-                report();parent.onSelect()
-            }
-            // Let the native handles finish first. An indent may leave no native word.
-            if recognizer.state == .ended,textView.selectedRange.length==0{
-                textView.readerSelectWord(near:recognizer.location(in:textView))
+            let point=recognizer.location(in:textView)
+            switch recognizer.state {
+            case .began:
+                report();stopTracking();parent.onSelect()
+                textView.readerSelectWord(near:point)
+                dragWord=textView.selectedRange
+            case .changed,.ended:
+                if let dragWord { textView.readerExtendSelection(from:dragWord,to:point) }
+                if recognizer.state == .ended { dragWord=nil }
+            default:dragWord=nil
             }
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool{
             gestureRecognizer is UILongPressGestureRecognizer || otherGestureRecognizer is UILongPressGestureRecognizer
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool{
-            !(gestureRecognizer is UITapGestureRecognizer && parent.selecting)
+            // Once selected, subsequent touches belong to native TextKit handles.
+            !parent.selecting
         }
         func textViewDidChangeSelection(_ textView:UITextView){
             guard !updatingSelection,parent.allowsSelection else{return}

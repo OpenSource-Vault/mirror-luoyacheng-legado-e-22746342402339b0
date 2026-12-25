@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import XCTest
 import UIKit
+import CryptoKit
 
 /// Drive the same controls as a reader. URL scheme calls can return success
 /// while a system confirmation dialog still obscures the entire interface.
@@ -673,6 +674,59 @@ final class ReaderNavigationTests: XCTestCase {
         require("清晨的码头",in:app)
         require("完成",in:app).tap()
         XCTAssertEqual(text.identifier,before)
+    }
+
+    @MainActor func testPagedLongDragCopiesExactSecondPageText() throws {
+        try verifyLongDrag(scroll:false)
+    }
+
+    @MainActor func testContinuousLongDragCopiesExactText() throws {
+        try verifyLongDrag(scroll:true)
+    }
+
+    @MainActor private func verifyLongDrag(scroll:Bool) throws {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_SELECTION"]="1"
+        if scroll {app.launchEnvironment["READER_UI_TEST_SCROLL"]="reflow"}
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        app.launch();require("海边的信",in:app).tap()
+        let id=scroll ? "reader.reflow.1.":"reader.page"
+        let page=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@",id)).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout:20))
+        if !scroll {
+            let first=page.label
+            page.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5)).tap()
+            let moved=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",first),object:page)
+            XCTAssertEqual(XCTWaiter.wait(for:[moved],timeout:10),.completed)
+        }
+        let before=scroll ? page.identifier:page.label
+        let start=page.coordinate(withNormalizedOffset:CGVector(dx:0.28,dy:0.15))
+        let end=page.coordinate(withNormalizedOffset:CGVector(dx:0.71,dy:0.72))
+        start.press(forDuration:0.8,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0.35)
+        let copy=app.buttons.matching(identifier:"reader.selection.copy").firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:10),app.debugDescription)
+        XCTAssertTrue(copy.isEnabled)
+        copy.tap()
+        let parts=try XCTUnwrap(copy.value as? String).components(separatedBy:".")
+        XCTAssertEqual(parts.count,4)
+        let base=try XCTUnwrap(Int(parts[0]))
+        let local=try XCTUnwrap(Int(parts[1]))
+        let length=try XCTUnwrap(Int(parts[2]))
+        if scroll {XCTAssertEqual(base,0)} else {XCTAssertGreaterThan(base,0)}
+        XCTAssertGreaterThan(length,60,"A word alone cannot pass this drag test")
+        let chapter=(1...120).map { "第\($0)段，山风吹过竹林，灯塔旁的帆船已归港。📚在这里等你，沿着石阶慢慢走。" }.joined(separator:"\n")
+        let range=try XCTUnwrap(Range(NSRange(location:base+local,length:length),in:chapter))
+        let expected=String(chapter[range])
+        XCTAssertTrue(expected.contains("\n") && expected.contains("📚"))
+        let checksum=SHA256.hash(data:Data(expected.utf8)).map{String(format:"%02x",$0)}.joined()
+        XCTAssertEqual(parts[3],checksum,"Pasteboard differs from the original selected UTF-8 bytes")
+        capture(scroll ? "scroll-drag-copy":"paged-drag-copy")
+        app.buttons.matching(identifier:"reader.selection.done").firstMatch.tap()
+        XCTAssertTrue(page.waitForExistence(timeout:10))
+        XCTAssertEqual(scroll ? page.identifier:page.label,before)
     }
 
     @MainActor func testPagedCopyKeepsBookAndPage() {

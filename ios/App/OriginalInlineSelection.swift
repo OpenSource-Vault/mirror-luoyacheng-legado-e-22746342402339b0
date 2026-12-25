@@ -19,12 +19,22 @@ import SigmaCore
         becomeFirstResponder()
         selectedRange = range
     }
+
+    func readerExtendSelection(from word: NSRange, to point: CGPoint) {
+        guard let position = closestPosition(to: point) else { return }
+        let index = offset(from: beginningOfDocument, to: position)
+        if let range = ReaderTextSelection.extending(word, to: index, in: textStorage.string as NSString),
+           selectedRange != range {
+            selectedRange = range
+        }
+    }
 }
 
 @MainActor struct OriginalInlineSelection:UIViewRepresentable{
     let text:NSAttributedString
     @Binding var selection:NSRange
     var initialPoint:CGPoint?=nil
+    var dragPoint:CGPoint?=nil
     func makeCoordinator()->Coordinator{Coordinator(selection:$selection)}
     func makeUIView(context:Context)->SelectionTextView{
         let view=SelectionTextView(usingTextLayoutManager:false)
@@ -37,6 +47,7 @@ import SigmaCore
     }
     func updateUIView(_ view:SelectionTextView,context:Context){
         context.coordinator.selection=$selection
+        view.dragPoint=dragPoint
         if !view.attributedText.isEqual(to:text){
             let range=view.selectedRange
             view.attributedText=text
@@ -52,11 +63,20 @@ import SigmaCore
     }
     final class SelectionTextView:UITextView{
         var initialPoint:CGPoint?
+        private var initialWord:NSRange?
+        var dragPoint:CGPoint? {
+            didSet {
+                guard dragPoint != oldValue,let dragPoint,let initialWord else{return}
+                readerExtendSelection(from:initialWord,to:dragPoint)
+            }
+        }
         override func layoutSubviews(){
             super.layoutSubviews()
             guard bounds.width>0,bounds.height>0,let point=initialPoint else{return}
             initialPoint=nil
             readerSelectWord(near: point)
+            initialWord=selectedRange
+            if let dragPoint { readerExtendSelection(from:selectedRange,to:dragPoint) }
         }
     }
     @MainActor final class Coordinator:NSObject,UITextViewDelegate{

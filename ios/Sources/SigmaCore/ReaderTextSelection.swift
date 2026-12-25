@@ -16,6 +16,15 @@ public enum ReaderTextSelection {
         return composed
     }
 
+    /// The word initially touched stays selected even when the finger
+    /// reverses direction. UITextInput supplies insertion offsets in UTF-16.
+    public static func extending(_ word: NSRange, to offset: Int, in text: NSString) -> NSRange? {
+        guard valid(word, in: text.length), (0...text.length).contains(offset) else { return nil }
+        let start = min(offset, word.location)
+        let end = max(offset, NSMaxRange(word))
+        return text.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: end - start))
+    }
+
     /// A tokenizer can decline punctuation, indent space or the insertion point after the last glyph.
     /// Stay close to the finger even for very long chapters.
     public static func nearestCharacter(to offset: Int, in text: NSString) -> NSRange? {

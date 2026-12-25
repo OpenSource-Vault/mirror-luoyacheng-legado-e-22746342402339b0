@@ -35,22 +35,31 @@ extension OriginalPageAnimation {
     let asset:String?
     let backgroundOpacity:Double
     let onSelect:(CGPoint)->Void
+    var onDrag:((CGPoint)->Void)?=nil
+    var selecting=false
     @Environment(\.scenePhase) private var scenePhase
 
     func makeUIView(context:Context)->ReaderEffectPageView { ReaderEffectPageView() }
     func updateUIView(_ view:ReaderEffectPageView,context:Context){
-        view.onSelect=onSelect
+        view.onSelect=onSelect;view.onDrag=onDrag
+        view.selecting=selecting
         view.update(text:text,span:span,page:page,revision:revision,effect:effect,forward:forward,
                     duration:duration,reduceMotion:reduceMotion || scenePhase != .active,background:background,
                     asset:asset,opacity:backgroundOpacity)
     }
     static func dismantleUIView(_ view:ReaderEffectPageView,coordinator:()){
-        view.stopAnimation();view.onSelect=nil
+        view.stopAnimation();view.onSelect=nil;view.onDrag=nil
     }
 }
 
 @MainActor final class ReaderEffectPageView:UIView {
     var onSelect:((CGPoint)->Void)?
+    var onDrag:((CGPoint)->Void)?
+    var selecting=false {
+        didSet{
+            if selecting != oldValue {isAccessibilityElement = !selecting;setNeedsDisplay()}
+        }
+    }
     private var text:NSAttributedString?
     private var span:PageSpan?
     private var revision:UUID?
@@ -79,8 +88,8 @@ extension OriginalPageAnimation {
     }
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     @objc private func selectText(_ recognizer:UILongPressGestureRecognizer){
-        guard recognizer.state == .began else{return}
-        stopAnimation();onSelect?(recognizer.location(in:self))
+        if recognizer.state == .began {stopAnimation();onSelect?(recognizer.location(in:self))}
+        if recognizer.state == .changed || recognizer.state == .ended {onDrag?(recognizer.location(in:self))}
     }
     func update(text:NSAttributedString,span:PageSpan,page:Int,revision:UUID,effect:OriginalPageAnimation,
                 forward:Bool,duration:Double,reduceMotion:Bool,background:UIColor,asset:String?,opacity:Double){
@@ -132,7 +141,7 @@ extension OriginalPageAnimation {
         }
     }
     override func draw(_ rect:CGRect){
-        guard let context=UIGraphicsGetCurrentContext(),let current else{return}
+        guard !selecting,let context=UIGraphicsGetCurrentContext(),let current else{return}
         guard let previous,progress<1 else{current.draw(in:bounds);return}
         let p=progress*progress*(3-2*progress)
         switch effect {

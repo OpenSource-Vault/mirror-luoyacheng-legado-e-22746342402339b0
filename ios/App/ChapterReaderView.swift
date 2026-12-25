@@ -35,7 +35,11 @@ import LocalBookCore
     @State private var selectionRange=NSRange(location:0,length:0)
     @State private var selectionPoint:CGPoint?
     @State private var selectionSpan:NSRange?
+    @State private var selectionDrag:CGPoint?
     @State private var copiedSelection=false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var clipboardCheck=""
+    #endif
     @State private var lookupWord=""
     @State private var lookupSheet=false
     @State private var selectedNote=""
@@ -211,11 +215,8 @@ import LocalBookCore
         if layout.animation == .scroll{
             OriginalContinuousReader(text:scrollText ?? continuousText(rendered),anchor:anchor,lineOffset:scrollLineOffset,revision:contentRevision,onPosition:recordScrollPosition,onBoundary:{delta in changeChapter(delta,lastPage:delta<0,scrollBoundary:true)},onMenu:{readerMenuVisible.toggle();autoReading=false},onSelect:{beginSelection()},selection:$selectionRange,selecting:inlineSelection,allowsSelection:layout.selectText)
                 .id(chapter?.url)
-        }else if inlineSelection,let span=selectionSpan,NSMaxRange(span)<=rendered.length{
-            // UITextView requires UIKit paragraph/font attributes. The Core
-            // Text pagination buffer contains CTParagraphStyle values and must
-            // not be handed directly to TextKit's selection/layout machinery.
-            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:span),selection:$selectionRange,initialPoint:selectionPoint)
+        }else if layout.animation == .simulation,inlineSelection{
+            selectionLayer(rendered)
         }else if layout.animation == .simulation{
             OriginalCurlReader(text:rendered,spans:pages,page:page,revision:contentRevision,background:UIColor(cgColor:palette.background),asset:preferences.backgroundAsset,opacity:preferences.backgroundOpacity,onPage:recordCurlPage,onTap:{point in performTap(preferences.controls.action(x:Double(point.x),y:Double(point.y),width:Double(viewport.width),height:Double(viewport.height)))},onSelect:{beginSelection(at:$0)})
                 .id(chapter?.url)
@@ -232,7 +233,20 @@ import LocalBookCore
                     if value.translation.width < -CGFloat(layout.touchSlop){turn(direction)}
                     else if value.translation.width > CGFloat(layout.touchSlop){turn(-direction)}
                 })
+                // Retain the original touch receiver while the finger is down.
+                // Only its drawing is suppressed. Further touches go to TextKit.
+                .overlay{if inlineSelection{selectionLayer(rendered)}}
         }
+    }
+    @ViewBuilder private func selectionLayer(_ rendered:NSAttributedString)->some View {
+        if let span=selectionSpan,NSMaxRange(span)<=rendered.length {
+            // Use UIKit attributes, never CTParagraphStyle, in UITextView.
+            OriginalInlineSelection(text:(scrollText ?? continuousText(rendered)).attributedSubstring(from:span),
+                                    selection:$selectionRange,initialPoint:selectionPoint,dragPoint:selectionDrag)
+        }
+    }
+    private func extendSelection(_ point:CGPoint){
+        if inlineSelection { selectionDrag=point }
     }
     @ViewBuilder private func pagedSurface(rendered:NSAttributedString)->some View{
         if layout.animation.usesPageEffect{
@@ -240,9 +254,9 @@ import LocalBookCore
                                   effect:layout.animation,forward:turningForward,duration:preferences.controls.animationSeconds,
                                   reduceMotion:reduceMotion,background:UIColor(cgColor:palette.background),
                                   asset:preferences.backgroundAsset,backgroundOpacity:preferences.backgroundOpacity,
-                                  onSelect:{beginSelection(at:$0)})
+                                  onSelect:{beginSelection(at:$0)},onDrag:extendSelection,selecting:inlineSelection)
         }else{
-            PageSurface(text:rendered,span:pages[page],onSelect:{beginSelection(at:$0)})
+            PageSurface(text:rendered,span:pages[page],onSelect:{beginSelection(at:$0)},onDrag:extendSelection,selecting:inlineSelection)
                 .id(page).transition(pageTransition)
         }
     }
@@ -306,12 +320,12 @@ import LocalBookCore
         if !inlineSelection{
             guard let rendered,pages.indices.contains(page) else{return}
             selectionSpan = layout.animation == .scroll ? NSRange(location:0,length:rendered.length):pages[page].range
-            selectionRange=NSRange(location:0,length:0);selectionPoint=point
+            selectionRange=NSRange(location:0,length:0);selectionPoint=point;selectionDrag=nil
         }
         inlineSelection=true
     }
     private func endSelection(){
-        inlineSelection=false;selectionRange=NSRange(location:0,length:0);selectionPoint=nil;selectionSpan=nil;copiedSelection=false
+        inlineSelection=false;selectionRange=NSRange(location:0,length:0);selectionPoint=nil;selectionDrag=nil;selectionSpan=nil;copiedSelection=false
     }
     private func openReaderSettings(_ route:ReaderLayoutRoute?=nil){
         autoReading=false;endSelection();readerMenuVisible=false;settingsRoute=route;interfaceSheet=true
@@ -926,10 +940,29 @@ import LocalBookCore
         return ReaderTextSelection.chapterRange(selectionRange,page:span,text:rendered.string as NSString)
     }
     private var selectedText:String{guard let inlineRange,let rendered else{return ""};return (rendered.string as NSString).substring(with:inlineRange)}
+    private func copySelection(){
+        let text=selectedText
+        guard !text.isEmpty else{return}
+        UIPasteboard.general.string=text
+        copiedSelection=true
+        #if DEBUG && targetEnvironment(simulator)
+        // Only read back this app's own write in the generated selection fixture.
+        // Never put the book or clipboard text in the accessibility hierarchy.
+        let env=ProcessInfo.processInfo.environment
+        if env["READER_UI_TEST_SELECTION"]=="1",UUID(uuidString:env["READER_UI_TEST_LIBRARY"] ?? "") != nil,
+           let copied=UIPasteboard.general.string,let span=selectionSpan {
+            let checksum=SHA256.hash(data:Data(copied.utf8)).map{String(format:"%02x",$0)}.joined()
+            clipboardCheck="\(span.location).\(selectionRange.location).\(selectionRange.length).\(checksum)"
+        }
+        #endif
+    }
     private var selectionMenu:some View{
         HStack(spacing:20){
-            Button{UIPasteboard.general.string=selectedText;copiedSelection=true}label:{Label(copiedSelection ? "已复制":"复制",systemImage:copiedSelection ? "checkmark":"doc.on.doc")}
+            Button{copySelection()}label:{Label(copiedSelection ? "已复制":"复制",systemImage:copiedSelection ? "checkmark":"doc.on.doc")}
                 .disabled(selectedText.isEmpty).accessibilityIdentifier("reader.selection.copy")
+                #if DEBUG && targetEnvironment(simulator)
+                .accessibilityValue(copiedSelection ? clipboardCheck:"")
+                #endif
             Button{selectionReplacement="";selectedCleanup=true}label:{Label("净化",systemImage:"text.badge.checkmark")}
                 .disabled(selectedText.isEmpty || selectedText.utf8.count>1024)
             Button{endSelection()}label:{Label("完成",systemImage:"xmark")}.accessibilityIdentifier("reader.selection.done")
@@ -1084,15 +1117,20 @@ struct PageSurface:UIViewRepresentable{
     let text:NSAttributedString
     let span:PageSpan
     var onSelect:((CGPoint)->Void)?=nil
+    var onDrag:((CGPoint)->Void)?=nil
+    var selecting=false
     func makeUIView(context:Context)->CoreTextPageView{CoreTextPageView()}
     func updateUIView(_ view:CoreTextPageView,context:Context){
-        view.text=text;view.span=span;view.onSelect=onSelect;view.setNeedsDisplay()
+        view.text=text;view.span=span;view.onSelect=onSelect;view.onDrag=onDrag
+        view.isAccessibilityElement = !selecting;view.selecting=selecting;view.setNeedsDisplay()
     }
 }
 final class CoreTextPageView:UIView{
     var text:NSAttributedString?
     var span:PageSpan?
     var onSelect:((CGPoint)->Void)?{didSet{selectionGesture?.isEnabled=onSelect != nil}}
+    var selecting=false
+    var onDrag:((CGPoint)->Void)?
     private var selectionGesture:UILongPressGestureRecognizer?
     override init(frame:CGRect){
         super.init(frame:frame)
@@ -1107,13 +1145,14 @@ final class CoreTextPageView:UIView{
     required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
     @objc private func selectText(_ recognizer:UILongPressGestureRecognizer){
         if recognizer.state == .began{onSelect?(recognizer.location(in:self))}
+        if recognizer.state == .changed || recognizer.state == .ended {onDrag?(recognizer.location(in:self))}
     }
     override var accessibilityLabel:String? {
         get{guard let text,let span else{return nil};return (text.string as NSString).substring(with:span.range)}
         set{}
     }
     override func draw(_ rect:CGRect){
-        guard let context=UIGraphicsGetCurrentContext(),let text,let span else{return}
+        guard !selecting,let context=UIGraphicsGetCurrentContext(),let text,let span else{return}
         context.saveGState();defer{context.restoreGState()}
         context.textMatrix = .identity
         context.translateBy(x:0,y:bounds.height);context.scaleBy(x:1,y:-1)

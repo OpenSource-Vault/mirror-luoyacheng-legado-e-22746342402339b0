@@ -17,6 +17,22 @@ final class ReaderTextSelectionTests: XCTestCase {
         XCTAssertEqual(ReaderTextSelection.chapterRange(across, page: chapter, text: body), across)
     }
 
+    func testDragBothWaysRetainsTouchedWordAndComposedEndpoints() throws {
+        let prefix = String(repeating: "山川与河流", count: 80)
+        let body = (prefix + "👩🏽‍🚀\n原词\ne\u{301}尾") as NSString
+        let word = body.range(of: "原词")
+        func selected(_ offset: Int) throws -> String {
+            body.substring(with: try XCTUnwrap(ReaderTextSelection.extending(word, to: offset, in: body)))
+        }
+        XCTAssertEqual(try selected(0), prefix + "👩🏽‍🚀\n原词")
+        XCTAssertEqual(try selected(prefix.utf16.count + 1), "👩🏽‍🚀\n原词")
+        XCTAssertEqual(try selected(word.location + 1), "原词")
+        XCTAssertEqual(try selected(NSMaxRange(word) + 2), "原词\ne\u{301}")
+        XCTAssertEqual(try selected(body.length), "原词\ne\u{301}尾")
+        XCTAssertNil(ReaderTextSelection.extending(word, to: NSNotFound, in: body))
+        XCTAssertNil(ReaderTextSelection.extending(NSRange(location: 2, length: Int.max), to: 0, in: body))
+    }
+
     func testStaleTextKitRangesCannotIndexNewPage() {
         let body: NSString = "正文"
         let page = NSRange(location: 0, length: 2)
