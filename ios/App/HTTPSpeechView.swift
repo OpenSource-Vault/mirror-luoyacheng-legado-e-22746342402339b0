@@ -61,7 +61,7 @@ import NetworkCore
                     if !status.isEmpty{Text(status).foregroundStyle(.secondary)}
                     if !marked.isEmpty{
                         Section("已选择 "+String(marked.count)+" 个引擎"){
-                            ReaderDeleteButton(message:"删除所选 \(marked.count) 个引擎？",showTitle:true){[ids=marked] in remove(ids)}
+                            ReaderDeleteButton(message:"删除所选 \(marked.count) 个引擎？",showTitle:true,fillsRow:true){[ids=marked] in remove(ids)}
                                 .accessibilityIdentifier("speech.deleteSelection")
                         }
                     }

@@ -47,7 +47,11 @@ import UniformTypeIdentifiers
                 if visible.isEmpty{ContentUnavailableView("暂无阅读记录",systemImage:"clock")}
                 ForEach(visible){entry in
                     if let openBook,let book=books.first(where:{$0.id==entry.id}){
-                        Button{openBook(book)}label:{historyRow(entry)}.buttonStyle(.plain)
+                        Button{openBook(book)}label:{
+                            historyRow(entry)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                             .accessibilityIdentifier("reader.history.resume")
                     }else{historyRow(entry)}
 

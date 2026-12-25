@@ -83,7 +83,7 @@ import UniformTypeIdentifiers
                 cacheRow("封面缓存",symbol:"book.closed",bytes:coverBytes,kind:.covers)
             }
             Section{
-                ReaderDeleteButton(title:"清除全部缓存",message:"清除可重新生成的正文、漫画与封面缓存？本地导入和离线下载会保留。",showTitle:true){Task{await clear(.all)}}
+                ReaderDeleteButton(title:"清除全部缓存",message:"清除可重新生成的正文、漫画与封面缓存？本地导入和离线下载会保留。",showTitle:true,fillsRow:true){Task{await clear(.all)}}
                     .disabled(busy || textBytes+imageBytes+coverBytes==0)
             }footer:{Text("这里只清理缓存，不删除导入原文件、离线章节、书签或阅读进度。")}
             if !message.isEmpty{Text(message).font(.subheadline).foregroundStyle(.secondary)}

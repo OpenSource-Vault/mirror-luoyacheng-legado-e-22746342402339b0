@@ -247,12 +247,13 @@ struct ReaderAnchoredMenu<MenuContent:View>:View{
     let title:String
     let symbol:String
     let showTitle:Bool
+    let fillsRow:Bool
     let width:CGFloat
     let content:()->MenuContent
     @State private var presented=false
     @State private var pendingAction:(()->Void)?
-    init(title:String="更多",symbol:String="ellipsis",showTitle:Bool=false,width:CGFloat=300,@ViewBuilder content:@escaping ()->MenuContent){
-        self.title=title;self.symbol=symbol;self.showTitle=showTitle;self.width=width;self.content=content
+    init(title:String="更多",symbol:String="ellipsis",showTitle:Bool=false,fillsRow:Bool=false,width:CGFloat=300,@ViewBuilder content:@escaping ()->MenuContent){
+        self.title=title;self.symbol=symbol;self.showTitle=showTitle;self.fillsRow=fillsRow;self.width=width;self.content=content
     }
     var body:some View{
         Button{presented.toggle()}label:{
@@ -262,6 +263,7 @@ struct ReaderAnchoredMenu<MenuContent:View>:View{
             }.padding(.horizontal,showTitle ? 5:0)
                 .frame(minWidth:showTitle ? 76:32,minHeight:44)
                 .fixedSize(horizontal:showTitle,vertical:false)
+                .frame(maxWidth:fillsRow ? .infinity:nil,alignment:.leading)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(LocalizedStringKey(title))
             .popover(isPresented:$presented,attachmentAnchor:.rect(.bounds),arrowEdge:.top){
@@ -293,9 +295,10 @@ struct ReaderDeleteButton:View{
     var title:String="删除"
     let message:String
     var showTitle=false
+    var fillsRow=false
     let action:()->Void
     var body:some View{
-        ReaderAnchoredMenu(title:title,symbol:"trash",showTitle:showTitle,width:280){
+        ReaderAnchoredMenu(title:title,symbol:"trash",showTitle:showTitle,fillsRow:fillsRow,width:280){
             Text(message).font(.subheadline).foregroundStyle(.secondary).padding(.bottom,8)
             ReaderMenuButton(title:title,symbol:"trash",destructive:true,action:action)
             ReaderMenuButton(title:"取消",symbol:"xmark"){}
