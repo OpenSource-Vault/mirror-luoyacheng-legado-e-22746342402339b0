@@ -9,7 +9,7 @@
 
 本轮已经修改实际应用代码，覆盖书架、搜索、详情、阅读器、目录、主题设置、发现、订阅、统计、文件管理和相关工具。底部一级导航调整为 **书架 / 发现 / 统计 / 搜索 / 设置**；发现与订阅共用一个入口，在左上标题菜单切换，右侧保留当前模式的操作。
 
-[构建提交 ce180fa](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/ce180fa80e4577dafa40feeaae5da94a9f06dd36) 已在 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 完成 Xcode 编译、Swift 测试、双端模拟器回归与未签名 IPA 校验。详细证据见第 8、10、13 节。真实网络、签名升级和真机使用仍待验收。
+[构建提交 dd752b4](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/dd752b4cb55a9035c8b921f77ba09aaaf33e75da) 已在 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680) 完成 Xcode 编译、Swift 测试、双端模拟器回归与未签名 IPA 校验。详细证据见第 8、10、13 节。真实网络、签名升级和真机使用仍待验收。
 
 用户的完整目标是把 Android「阅读」的小说获取与管理功能，与优秀本地阅读器的阅读和排版体验结合。本轮先处理影响操作的故障和不一致界面，并加入有实际数据支持的统计和新翻页方式。**本轮不代表已经完整实现 Android 阅读全部功能，也不代表所有书源均已兼容。**
 
@@ -34,7 +34,7 @@
 
 ## 2. 全部 20 张截图的对应与取舍
 
-以下沿用接手前记录的 20 张图对应关系。本次工作区未找到这些原图，未逐张复核视觉差异。按最新文字要求实现，实测截图来自本仓库的模拟器运行。“画面线索”表示可见的表现，不表示已在当前代码中复现了运行时故障。
+已逐张复核本轮会话提供的 IMG_6542 至 IMG_6561。第 8 节单独记录本项目实际运行的证据，未做与参考图的逐像素比较。按最新文字要求实现，实测截图来自本仓库的模拟器运行。“画面线索”表示可见的表现，不表示已在当前代码中复现了运行时故障。
 
 | 编号与文件 | 画面内容 | 类型与本轮采用方式 |
 | --- | --- | --- |
@@ -104,7 +104,7 @@
 | S02 | 搜索排序在前，精准搜索等有统一图标 | 顺序调整为结果排序、精准搜索、书源管理、多选分组、书籍类型 | `BookSearchView.swift`；待验按钮、图标和勾选 |
 | S03 | 全部书源、分组和类型二级选择 | 通过独立二级设置呈现排序、范围、类型和源管理 | `BookSearchView.swift`；待验选中后结果范围正确 |
 | S04 | 已完成多少个书源单独显示在顶部 | `safeAreaInset` 进度区，含停止、失败与重试状态 | `BookSearchView.swift`；待验结果滚动与键盘不会覆盖进度 |
-| S05 | 搜索结束、取消或返回行为异常 | 请求 UUID 约束回调归属；取消清任务且保留已有结果；旧请求不能结束新请求 | `BookSearchView.swift`；需慢源、快速连续搜索和取消测试 |
+| S05 | 搜索结束、取消或返回行为异常 | 请求 UUID 约束回调归属；取消清任务且保留已有结果；旧请求不能结束新请求 | `BookSearchView.swift`；快慢双源取消重搜与详情返回见 V04 |
 | D01 | 详情按作者、来源、最新、分组、目录、简介组织 | 元数据样式统一；使用一致的无图标行和主文字颜色 | `BookDetailView.swift`；待验在线与本地书籍 |
 | D02 | 来源可换、分组可设置、目录可查看 | 来源进入实际换源流程；新增分组页面，支持选择和新建；目录进入页面 | `BookDetailView.swift`、`BookGroupingView.swift`；需真实换源链路验证 |
 | D03 | 移除详情与目录已加载等常驻提示 | 删除成功后重复说明，保留实际错误状态 | `BookDetailView.swift`；待验无信息缺失或失败静默 |
@@ -162,7 +162,7 @@
 
 ### 接续 PR #3
 
-- 阶段 0 核对远端 f852d3f、候选实现 a345254 和上一份包 b952898。未收到可读取的原图或崩溃日志，沿用第 2 节映射。旧包的验证不计入本轮。
+- 阶段 0 核对远端 f852d3f、候选实现 a345254 和上一份包 b952898。首次接手沿用第 2 节映射。之后已收到并复核 20 张参考图，未取得用户设备崩溃日志。旧包的验证不计入本轮。
 - 阶段 1 修正分页选区与章节偏移的边界检查、空白长按回退和异步回调失效条件。子页移除整套设置关闭按钮，回归要求逐级返回。搜索范围从即时 ID 快照改成全部、分组或指定来源，输入新词立即取消旧请求。订阅切源清理旧授权提示和错误，缓存读取失败不再被刷新成功覆盖。更多菜单在弹层消失后触发一次操作。
 
 
@@ -280,14 +280,14 @@
 | 参考行为 | iOS 现状和问题 | 主要代码 | 验收用例与结果 |
 | --- | --- | --- | --- |
 | 1 书源文件、链接、分组、启停、检测与更新 | 部分支持。导入保留未知字段，登录、复杂脚本检测仍依赖具体来源 | App/SourceManagerView、SourceCheckView、SourceCore/SourceManagement | OriginalSourceImportTests、ManagedSourcesTests，复查禁用源与订阅并发回滚 |
-| 2 多源逐步返回、精准、范围、排序、取消 | 部分支持。新查询失效旧请求，按实际书源集合求范围。逐源权限仍独立 | App/BookSearchView、BookSearchCore/SearchGrouping | SearchTests、SourceManagementTests，慢源与搜索返回位置仍需交互验证 |
+| 2 多源逐步返回、精准、范围、排序、取消 | 部分支持。新查询失效旧请求，按实际书源集合求范围。逐源权限仍独立 | App/BookSearchView、BookSearchCore/SearchGrouping | SearchTests、SourceManagementTests，双端慢源重搜、详情返回见 V04。长列表位置待验 |
 | 3 书籍详情、来源、封面和分组 | 部分支持。分组和入架一次写入，已有书校验分组冲突。跨域封面需授权 | App/BookDetailView、BookGroupingView、ReaderUIComponents | BookShelfTests、ReadingJourneyTests，跨域图床及完整页面交互待验 |
 | 4 目录下一页、多地址、避免循环 | 部分支持。限制章节与页数，超限报错，按稳定 URL 定位 | BookSearchCore/BookDetail、App/ChapterReaderView | SourceChainTests、OfflineBatchTests，一万章样例及翻页链 |
 | 5 正文分页、章节衔接和规则 | 部分支持。CSS、XPath、JSONPath、正则、脚本各有边界。文件书下载链接和更新前脚本不能等同普通章节 | ContentCore/ChapterContent、RuleEngine、BookSearchCore | SourceChainTests 的 JSON、POST、DOM、脚本、分页和显式页列表，StageBTests 的受限 XPath/JSONPath |
 | 6 同书换源、章节位置延续 | 部分支持。作者缺失需确认，重名不盲猜。换源保留原书及下载 | BookSearchCore/SearchGrouping、ContentCore/ParagraphAnchor、StorageCore/SQLiteSourceStore | GroupingSwitchTests、SwitchBookTests、ReadingJourneyTests，检查唯一段落和重复回退 |
 | 7 下载、失败重试和恢复 | 部分支持。范围、整本、分组、当前章与额度等待。iOS 不保证后台持续 | OfflineCore/OfflineBatchRunner、App/BatchDownloadActivity | OfflineBatchTests、ReaderNavigationTests，断网、挂起、重启、冲突 |
 | 8 断网阅读和清缓存 | 已实现并验证（生成样例）。明确下载的正文独立于临时缓存 | StorageCore/SQLiteSourceStore、App/StorageManagementView | ReadingJourneyTests.testImportThroughOfflineReopen、testOfflinePagingAndRestoration |
-| 9 本地 TXT、EPUB | 部分支持。新增 UTF-32 与分节目录，原版资源隔离。复杂脚注、图文混排和表格待验 | LocalBookCore/TXTImporter、EPUBImporter | TXTTests、EPUBTests，编码截断、目录锚点、插图、原书与级联清理 |
+| 9 本地 TXT、EPUB | 部分支持。新增 UTF-32 与分节目录，原版资源隔离。结构化重排与原版脚注往返见 V22。复杂跨列、非线性章节和完整 CSS 仍有限制 | LocalBookCore/TXTImporter、EPUBImporter、EPUBReflow、App/EPUBOriginalPreviewView | TXTTests、EPUBTests，编码截断、目录锚点、插图、原书与级联清理 |
 | 10 书架、分组、历史、书签 | 部分支持。保留旧位置和累计时长，日统计从实际活动开始 | SigmaCore/ReadingState、ReaderActivity、App/ReadingStatisticsView | BookShelfTests、ReadingStateTests、ReaderActivityTests，旧库模拟迁移和历史保留 |
 | 11 净化与替换 | 部分支持。独立正文编辑及作用域规则，简繁转换。未实现自动语言翻译 | ContentCore、App/ReaderLayoutSettingsContent | CleanupPagingReviewTests，启停、作用域和分页合并后替换 |
 | 12 系统语音和第三方朗读 | 平台差异。AVSpeechSynthesizer、HTTPS 引擎和本地管理。Android 系统插件不能直接运行 | App/SpeechReaderView、HTTPSpeechView、AudioCore/HTTPSpeechPlan | AudioTests、ReaderActivityClockTests，音色、打断、实际播放及自动跨章待验 |
@@ -305,7 +305,7 @@ Android 专有 Java、WebView 和脚本网络接口按签名逐项验证。iOS �
 | Reeden | 官方文档有主题/配色/排版/字体、正文/标题/页面/页眉/页脚、作用范围和实时调节 | 适合作为本地阅读排版与设置层级参考，不复制专有界面资产或把其完整功能算作本轮完成 |
 | Readest | 官方 iOS 说明包括本地书籍、阅读定制、选择与笔记、统计及跨设备能力 | 适合参考本地内容模型与阅读体验；不能作为 Legado 书源兼容的证明 |
 
-用户此前称呼为 **iEDEN**，本次口述出现 iEDN/IEDN。当前工作区没有这 20 张原图，按文字和第 2 节映射继续实现。Reeden 仅作独立参考。**这不等于已经确认用户所说 iEDEN 就是 Reeden。** 产品身份暂不做武断归一，也不阻塞当前仓库的缺陷修复。
+用户此前称呼为 **iEDEN**，本次口述出现 iEDN/IEDN。本轮已核对 20 张用户参考图，按文字要求决定入口取舍。Reeden 仅作独立参考。**这不等于已经确认用户所说 iEDEN 就是 Reeden。** 产品身份暂不做武断归一，也不阻塞当前仓库的缺陷修复。
 
 Reeden 官方可核查的翻页类型不等于本轮新增效果清单。圆形水纹、直线水纹和碎片按用户本次要求设计，不应对外表述为某产品现成功能的完整移植。
 
@@ -315,10 +315,10 @@ Reeden 官方可核查的翻页类型不等于本轮新增效果清单。圆形�
 
 | 项目 | 结果 | 证据与限制 |
 | --- | --- | --- |
-| Windows / WSL | 通过 | Swift 6.1.2 可移植子集 45 项，Swift 语法、原生界面源码约束、桥接清单与差异格式检查。Windows 无 Xcode |
-| [Swift 与构建日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827961574) | 501 通过、4 跳过、0 失败 | `testExplicitCorpusBatch`、`testExplicitFiveRealSources`、`testPrivate464SourceFixture` 和 `testExternalCorpusOfflineAudit` 缺外部输入 |
+| Windows / WSL | 通过 | Swift 6.1.2 可移植子集 46 项，Swift 语法、原生界面源码约束、桥接清单与差异格式检查。Windows 无 Xcode |
+| [Swift 与构建日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17848285816) | 506 通过、4 跳过、0 失败 | `testExplicitCorpusBatch`、`testExplicitFiveRealSources`、`testPrivate464SourceFixture` 和 `testExternalCorpusOfflineAudit` 缺外部输入 |
 | Xcode 26.3 / Swift 6.2.4 | 通过 | XcodeGen、模拟器 Debug、设备 ARM64 Release、原生 UI SDK 检查。设备及模拟器 SDK 均为 26.2 |
-| [双端界面测试](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827702726) | 两端各 16 项通过 | 26.2 模拟器 iPhone 17、iPad Air 11 英寸（M2），实测附件 104 张。第 10 节按覆盖范围记录结果 |
+| [双端界面测试](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17848545131) | 两端各 25 项通过 | 26.2 模拟器 iPhone 17、iPad Air 11 英寸（M2），实测附件 144 张。第 10 节按覆盖范围记录结果 |
 | IPA 生成及下载 | 通过 | 下载后重跑包校验，比较构建清单、SHA-256 和同次设备应用全部文件，见第 13 节 |
 | 真机与来源 | 待验 | 未签名、无覆盖安装、无真实书源或 RSS 联网结果。不能由模拟器判定设备图形性能、系统中断或登录效果 |
 
@@ -327,11 +327,11 @@ Reeden 官方可核查的翻页类型不等于本轮新增效果清单。圆形�
 | 测试文件 | 覆盖内容 |
 | --- | --- |
 | `Tests/SourceCoreTests/ReaderProgressControlTests.swift` | 松手单次提交、取消、范围失效、辅助功能调整和单章读数 |
-| `Tests/SourceCoreTests/ReaderTextSelectionTests.swift` | 分页和滚动复合字符、缩进空白与失效选区 |
+| `Tests/SourceCoreTests/ReaderTextSelectionTests.swift` | 分页和滚动复合字符、拖选边界、缩进空白与失效选区 |
 | `Tests/StorageCoreTests/ReaderActivityTests.swift` | 跨午夜不丢秒、不重复；阅读听书独立持久化；书架删除后保留统计；趋势零值与连续天数；旧位置迁移；v1 在空库与已有统计设备上导入；真实日期及格式版本行校验；v2 空备份替换；备份预览后发生新阅读应拒绝过期覆盖 |
 | `Tests/StorageCoreTests/ReadingStateTests.swift` | 单书新翻页方式可保存与读取，旧偏好兼容 |
-| `Tests/TypographyCoreTests/PreferencesTests.swift` | 新枚举值与偏好解析持久化，旧模式不改名 |
-| `UITests/ReaderNavigationTests.swift` | 连续滚动复制、分页复制；设置逐级返回；目录跳转；圆形水纹快速操作及重启后位置；原有导航、旋转、历史续读、滑块与 TTS 删除回归 |
+| `Tests/TypographyCoreTests/PreferencesTests.swift` | 纸张及背景图日夜恢复、新枚举值与偏好解析持久化，旧模式不改名 |
+| `UITests/ReaderNavigationTests.swift` | 两种阅读模式拖选和复制摘要、快慢源取消与重搜、设置逐级返回、目录跳转、圆纹快速操作及重启后位置、直纹/碎片/渐隐双向绘制、EPUB 脚注、六个主题入口及日夜纸张。保留导航、旋转、历史续读、滑块与 TTS 删除回归 |
 | `UITests/DiscoverSubscriptionNavigationTests.swift` | 发现/订阅独立筛选；发现分类反复进入返回；缓存订阅文章打开及回到分类 |
 
 `ReaderSimulatorLibrary.swift` 新增发现/订阅 fixture 仅在 DEBUG 模拟器及专用环境变量 `READER_UI_TEST_DISCOVERY=1` 下启用，并使用独立准备流程。数据为专门生成的源、分类和缓存文章，不借用真实小说或外部网络状态。测试不得关闭源授权，也不得通过放宽生产传输规则让 fixture 成功。
@@ -373,14 +373,14 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 | V01 | iPhone 小屏/大屏、iPad；竖屏与横屏；浅色与深色 | 标题和内容底色统一；原生玻璃不盖住正文；安全区、底栏和键盘不遮关键内容 | 双端五个主页面、搜索返回与阅读旋转通过。浅深色及大字仅有首屏取证，小屏、旧系统和全页面视觉对照待验 |
 | V02 | 正常字号与辅助功能大字号，减少透明度与减弱动态 | 行内容不裁切；选中状态可辨认；菜单可操作；减弱动态时不强制播放新效果 | 首屏大字有截图。设置页大字、减少透明度、减弱动态与 VoiceOver 待验 |
 | V03 | 书架选择分组，新建分组，修改已阅读书籍分组 | 分类菜单仅筛选；管理入口有效；书籍进度、书签、缓存不变 | 分组事务、冲突及按组下载通过。详情页新建分组全流程待验 |
-| V04 | 连续搜索两个关键词，中途停止、返回、重新搜索 | 旧请求不覆盖新结果；顶部进度正确；已获得结果保留；失败源可重试 | 多源中断、取消后停止分发和搜索页返回通过。慢源重搜、详情返回滚动位置待验 |
+| V04 | 连续搜索两个关键词，中途停止、返回、重新搜索 | 旧请求不覆盖新结果；顶部进度正确；已获得结果保留；失败源可重试 | 双端快慢双源停止后保留已完成项，换词重搜时旧慢响应返回。新结果仅两条，进入两章详情再返回核对通过。长列表滚动位置待验 |
 | V05 | 在线详情到分组、目录、换源；选择新源再阅读 | 作者/来源/目录顺序一致；操作确实生效；阅读位置和书籍身份合理保持 | 换源匹配、段落定位、分组冲突、目录回退模块通过。真实换源及完整界面待验 |
 | V06 | 长目录从顶部、中部、底部排序和跳转 | 顶、底、当前章均可达，正逆序一致；书签和目录背景不割裂 | 普通及脚本一万章样例、短目录顶底工具与返回保持位置通过。长列表逆序与定位交互待验 |
-| V07 | 连续滚动中长按选词，扩大选区，复制，收起菜单 | 剪贴板文字正确；阅读器不退出；选区不会被滚动进度报告清除；位置可继续阅读 | 双端滚动长按、连续复制两次、结束选择、首行与视口保持通过。拖动手柄和剪贴板实际内容待验 |
-| V08 | 分页模式重复选择与复制，包括不同字体和多段 | TextKit 选择层稳定；复制不崩溃、不跳回书架、不丢当前页 | 双端分页长按、复制、结束后同页及下一页通过。多段拖选、换字体后重选待验 |
-| V09 | 逐级打开阅读设置、字体、样式库、背景和页眉字段，再返回 | 每次只返回一层；明确关闭才退出设置；原正文位置保留 | 双端字体排版、翻页设置返回根页再关闭通过。主题六项、样式库与页眉字段逐层返回待验 |
-| V10 | 调整字号、行距、段距、字距、左右上下边距及六个页眉页脚字段 | 预览与真实正文一致；数值与单位不重复；不同尺寸不重叠或裁切 | 双端字号增加 1 点、旋转、跨章及重启定位通过。其他参数预览一致性、横屏六处字段与大字裁切待验 |
-| V11 | 圆纹、直纹、碎片、渐隐和旧模式，前后翻、快速连点、拖动、跨章 | 页面与动画对应；无双重跳页、黑帧或残影；最后落点正确，重启恢复同一位置 | 圆纹连续点按、落点重开和四种新偏好读写通过。所有动效的前后翻、跨章与性能待验 |
+| V07 | 连续滚动中长按选词，扩大选区，复制，收起菜单 | 剪贴板文字正确；阅读器不退出；选区不会被滚动进度报告清除；位置可继续阅读 | 双端滚动长按、连续复制两次及长按后直接拖过多行通过。剪贴板回读摘要与独立样文切片相符，结束选择后首行不变。二次拖动系统手柄待验 |
+| V08 | 分页模式重复选择与复制，包括不同字体和多段 | TextKit 选择层稳定；复制不崩溃、不跳回书架、不丢当前页 | 双端第二页跨段拖选、含表情与换行的复制摘要核对、结束后同页及下一页通过。跨页拖选与换字体后重选待验 |
+| V09 | 逐级打开阅读设置、字体、样式库、背景和页眉字段，再返回 | 每次只返回一层；明确关闭才退出设置；原正文位置保留 | 双端字体排版、翻页、背景整页预览返回、日夜纸张重启恢复、主题六项逐层返回与深色重启通过。样式库和页眉字段细项待验 |
+| V10 | 调整字号、行距、段距、字距、左右上下边距及六个页眉页脚字段 | 预览与真实正文一致；数值与单位不重复；不同尺寸不重叠或裁切 | 双端字号增加 1 点、旋转、跨章及重启定位通过。已打开整页预览。逐参数与正文对照、横屏六处字段与大字裁切待验 |
+| V11 | 圆纹、直纹、碎片、渐隐和旧模式，前后翻、快速连点、拖动、跨章 | 页面与动画对应；无双重跳页、黑帧或残影；最后落点正确，重启恢复同一位置 | 圆纹连续点按、落点重开和四种新偏好读写通过。直纹、碎片、渐隐跨章进入及返回、章内双向滑动、中间帧绘制、落页正文均通过。真机流畅度和每种动效旋转中断待验 |
 | V12 | 动画中旋转、打开设置、后台再前台；启用减弱动态 | 旧快照被正确丢弃，无刷新线程残留；位置正确；减弱动态直接切页 | 静态阅读旋转已测。动画中断、后台恢复及减弱动态待验 |
 | V13 | 拖动进度条正常松手、被中断取消，以及 VoiceOver 调节 | 正常动作只提交一次；取消恢复原值，不意外跳页；触摸区域易用 | 双端实际调节滑块、从历史重开核对落点通过。取消、重复松手、重排失效与步进模块通过。真实系统手势打断和 VoiceOver 待验 |
 | V14 | 阅读 20 秒、开菜单等待、回正文、后台、切书 | 只计实际正文前台时间；菜单和后台不增加；离开前已计整秒保存，无固定五秒倍数误差 | 双端书架历史打开和返回、时钟暂停恢复、重复停止和持久化通过。前台短读、菜单和锁屏切换的真实时长待验 |
@@ -391,7 +391,7 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 | V19 | 订阅已有缓存、动态分类、列表摘要、全文规则、失效源、登录要求 | 缓存直接可读；全文有真正动作；失败给出有效原因；权限边界没有放宽 | 双端缓存摘要、全文入口、切分类、收藏及返回通过。Atom 分页和撤权拒绝模块通过。真实刷新、登录与拉取全文待验 |
 | V20 | TXT 目录规则/字典规则多选、更多、单行删除、底部删除 | 操作可点，弹出位置跟随触发按钮，删除对象正确，取消不更改选择之外的数据 | 双端 TXT 和字典全选后打开菜单和帮助、TTS 编辑返回再多选、取消批量删除、只删除指定行通过。TXT 和字典删除、文件分享待验 |
 | V21 | 外部服务授权子页往返，启动失败，再离开设置 | 选择不因子页推入丢失；失败有提示；真正离开按原逻辑停服务 | 待验。尚无跨页服务生命周期和启动失败的运行证据 |
-| V22 | 导入 TXT/EPUB，导出，清缓存、临时项目，回到阅读 | 导出能打开；清理目标准确；原书和离线内容不会被误删 | 生成 TXT、EPUB、重建导出、空正文拒绝、离线清缓存后重开通过。文件管理清理和真实断网待验 |
+| V22 | 导入 TXT/EPUB，导出，清缓存、临时项目，回到阅读 | 导出能打开；清理目标准确；原书和离线内容不会被误删 | 生成 TXT、EPUB、重建导出、拒绝空正文及离线清缓存重开通过。双端两节 EPUB 检查表格行，打开原版注音表格、跨节脚注、返回及退出后页文不变。文件管理清理和真实断网待验 |
 | V23 | 更换七个备用应用图标，重启；查看关于及项目链接 | 系统图标切换正确；显示 rc.13 Build 37；不存在任意照片切换的虚假承诺 | 版本及包资源经构建校验。系统图标切换、关于链接点击待验 |
 | V24 | 旧安装升级到此开发包，已有书架/源/进度/主题/书签 | 数据完整，旧翻页值继续有效；旧订阅首页能打开合并后的正确模式 | 旧格式导入及偏好模块通过。签名覆盖安装、旧首页深链和原有书库完整性待验 |
 
@@ -433,7 +433,7 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 ### 本次增量验证
 
 - 对照本轮提供的 IMG_6542 至 IMG_6561 共 20 张 PNG 复核第 2 节映射。保留文字指定的底栏和二级页面，图中额外业务不引入。参考图与构建截图分开记录。
-- 长按直接拖动时保留分页手势接收视图，两种模式均以 UTF-16 词范围和字素边界扩展选区。模拟器用单独生成的多段样文，从第二页和滚动页拖选，通过剪贴板回读摘要与原文核对，设备包不含回读。Swift 6.1.2 本地定向 46 项通过。Xcode 结果随集中构建更新。
+- 长按直接拖动时保留分页手势接收视图，两种模式均以 UTF-16 词范围和字素边界扩展选区。模拟器用单独生成的多段样文，从第二页和滚动页拖选，通过剪贴板回读摘要与原文核对，设备包不含回读。Swift 6.1.2 本地定向 46 项通过。Xcode 结果见第 8 节。
 
 - 快慢双源夹具让首轮慢响应在第二次查询启动后才返回。检查停止保留快源、重搜、进入两章详情再返回，沿用访问授权和请求额度。搜索协调器在解析已取消的响应前退出。夹具不访问公网。
 
@@ -445,11 +445,13 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 
 [613c4e9 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51737255864) 首次通过，Swift 506 通过、4 跳过，界面两端各 25 项通过。下载校验设备包、IPA、140 张截图。复核发现 iPhone 分页拖选只显示部分行，双端原版首图在链接已可查询时仍为空白。旧图按正文矩形抽查得到 5、0、0 条可见文字带。复制摘要通过只能证明写入文字正确。后续约束选择视图宽度，处理段落续行缩进、原版加载提示和标题栏明暗切换，加入视图宽度、实际绘制与返回后截图检查。画面检测只用于固定浅色样文，需结合原图人工复核。
 
+[最终 Stage E 第 8 次执行](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/attempts/8) 通过。第 1、3 至 7 次未分到 ARM 执行器。[第 2 次 Intel](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/attempts/2) 两端分别超出 44 分钟，iPhone 有 4 项界面查询超时或辅助功能服务不可用。第 8 次使用相同代码与断言。仅取该次上传的四份产物，已复核选区两端、表格与脚注往返、夜间标题和阅读预览。
+
 ## 13. 接手与交付
 
-[Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `ce180fa80e4577dafa40feeaae5da94a9f06dd36` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。
+[Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `dd752b4cb55a9035c8b921f77ba09aaaf33e75da` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。
 
-[下载未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17828026235)，解压外层 ZIP 后核对 `Reader-iOS-dev-ce180fa80e45-unsigned.ipa`，1.0.0 RC.13 / Build 37，9,450,887 字节。SHA-256 为 `2b0a7e3cb9e04b6646844b78cadabd0712337a555ec05b4ec76d74dcb52ffca0`。安装需要合法签名和匹配的设备描述文件。版本相同的不同验证包请依提交号及摘要区分。
+[下载未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462)，解压外层 ZIP 后核对 `Reader-iOS-dev-dd752b4cb55a-unsigned.ipa`，1.0.0 RC.13 / Build 37，9,538,469 字节。SHA-256 为 `ea31bc3cc4c02766c3a458430ade2d530faf84bf4cea36cabd563005d74146e7`。安装需要合法签名和匹配的设备描述文件。版本相同的不同验证包请依提交号及摘要区分。
 
 [交接记录](CODEX-RESUME.md) 包含分支、提交、截图、测试日志、存储边界和后续优先级。继续开发时核对远端 HEAD 及相对构建提交的差异，先查同一代码的有效结果。
 

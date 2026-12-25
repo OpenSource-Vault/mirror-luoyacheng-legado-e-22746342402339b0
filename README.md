@@ -17,7 +17,7 @@
 
 </div>
 
-> **2026-12-25 开发验证** · [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) · [iPhone / iPad 开发版未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17828026235) 对应提交 `ce180fa`。版本为 1.0.0 RC.13 / Build 37。最近发行仍为 RC.12 / Build 36。签名升级、真实书源和真机待验收。详见[开发交接](ios/docs/CODEX-RESUME.md)。
+> **2026-12-25 开发验证** · [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) · [iPhone / iPad 开发版未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462) 对应提交 `dd752b4`。版本为 1.0.0 RC.13 / Build 37。最近发行仍为 RC.12 / Build 36。签名升级、真实书源和真机待验收。详见[开发交接](ios/docs/CODEX-RESUME.md)。
 
 ## 项目介绍
 
@@ -34,14 +34,14 @@
 | 设备 | iPhone / iPad，ARM64 |
 | 最低系统 | iOS / iPadOS 17 |
 | 原生 Liquid Glass | iOS / iPadOS 26 及以上；较旧系统使用系统材质 |
-| 当前开发验证 | [1.0.0 RC.13 / Build 37](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381)，未发行 |
+| 当前开发验证 | [1.0.0 RC.13 / Build 37](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680)，未发行 |
 | RC.12 代码提交 | [8190e74](../../commit/8190e74144ae2a67114f9de1c2c5652884d350cd) |
 | RC.12 构建与发行 | [Actions #47854275453](../../actions/runs/47854275453)，构建与发行作业均成功 |
 | 最近已核实发行 | [RC.12 / Build 36](../../releases/tag/ios-v1.0.0-rc.12) |
 | 安装包 | 未签名 IPA；需合法签名，不能直接安装 |
 | 真机验收 | RC.13 仅完成模拟器回归和设备编译，签名安装、升级与真机表现待验证 |
 
-开发验证包请从 [Stage E 产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17828026235) 下载并解压外层 ZIP，取出 `Reader-iOS-dev-ce180fa80e45-unsigned.ipa`。`BUILD-INFO.txt` 记录完整提交号。开发包需要签名，Actions 产物保留 30 天。
+开发验证包请从 [Stage E 产物](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462) 下载并解压外层 ZIP，取出 `Reader-iOS-dev-dd752b4cb55a-unsigned.ipa`。`BUILD-INFO.txt` 记录完整提交号。开发包需要签名，Actions 产物保留 30 天。
 
 历史发行请前往 [GitHub Releases](../../releases)，选择已经成功发行的最新 iOS 候选版本。已核对 RC.12 附件 `Reader-iOS-1.0.0-rc.12-unsigned.ipa`。
 
@@ -130,7 +130,7 @@ RC.11 已实际完成 CI 和发行，但用户真机截图暴露了一级页面�
 
 本轮在 `codex/ios-reader-experience-20261225` 接续 `codex/ios-legado-completion`。普通推送不请求 iOS 构建。该分支仅允许手动运行 iOS CI 的 E 阶段，须开启 ARM64 编译。双端模拟器检查通过后，在 Actions 的 `reader-development-ipa-<提交>` 产物中提供未签名 IPA、SHA-256 校验清单和提交信息。开发包使用 RC.13 / Build 37，以文件名中的提交号区分，不创建标签或 Release。后续发行前需统一更新版本、脚本及附件校验。
 
-[ce180fa 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。Swift 501 项通过，4 项因缺少外部输入跳过。工程生成、模拟器与 ARM64 设备编译以及 IPA 校验通过。iPhone 17 和 iPad Air 11 英寸（M2）各通过 16 项界面回归，覆盖五个主入口、发现与订阅、分页与滚动选字、设置返回、阅读历史续读、调整进度、分组下载、额度等待及重启恢复。[功能对照和验收记录](ios/docs/READER-EXPERIENCE-20261225.md) 区分生成样例、真实网络和设备验收结果。
+[dd752b4 的 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680) 已通过。Swift 506 项通过，4 项因缺少外部输入跳过。工程生成、模拟器与 ARM64 设备编译以及 IPA 校验通过。iPhone 17 和 iPad Air 11 英寸（M2）各通过 25 项界面回归，覆盖五个主入口、发现与订阅、分页与滚动长段拖选和复制核对、慢源取消重搜、四种翻页、EPUB 脚注往返、主题和纸张恢复、阅读历史续读、调整进度、分组下载、额度等待及重启恢复。[功能对照和验收记录](ios/docs/READER-EXPERIENCE-20261225.md) 区分生成样例、真实网络和设备验收结果。
 
 ## 源码构建
 

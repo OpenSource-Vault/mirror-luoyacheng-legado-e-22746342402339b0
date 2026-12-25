@@ -4,29 +4,41 @@
 
 ## 当前交付
 
-**[下载 iPhone / iPad 未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17828026235)**，1.0.0 RC.13 / Build 37，iOS 与 iPadOS 17+。解压 Actions 的外层 ZIP，取出 `Reader-iOS-dev-ce180fa80e45-unsigned.ipa`、`BUILD-INFO.txt` 和 `SHA256SUMS.txt`。先核对摘要并备份原数据。设备上安装需要合法的签名和匹配的描述文件，覆盖升级还要保持应用身份及签名兼容。未做安装或真机验收。
+**[下载 iPhone / iPad 未签名 IPA](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17847263462)**，1.0.0 RC.13 / Build 37，iOS 与 iPadOS 17+。解压 Actions 的外层 ZIP，取出 `Reader-iOS-dev-dd752b4cb55a-unsigned.ipa`、`BUILD-INFO.txt` 和 `SHA256SUMS.txt`。先核对摘要并备份原数据。设备上安装需要合法的签名和匹配的描述文件，覆盖升级还要保持应用身份及签名兼容。未做安装或真机验收。
 
-- [构建提交](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/ce180fa80e4577dafa40feeaae5da94a9f06dd36) 为 `ce180fa80e4577dafa40feeaae5da94a9f06dd36`。[手动 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 启用 `build_device=true`。此后交接提交仅改 Markdown，验证以构建提交为准。
-- IPA 共 9,450,887 字节，SHA-256 为 `2b0a7e3cb9e04b6646844b78cadabd0712337a555ec05b4ec76d74dcb52ffca0`。
-- Actions 保留 IPA 及构建中间包 30 天、模拟器记录 14 天、日志 7 天。工作区 `outputs/ce180fa80e45/` 另存 IPA、校验清单、日志、原始截图与模拟器记录。
+- [构建提交](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/dd752b4cb55a9035c8b921f77ba09aaaf33e75da) 为 `dd752b4cb55a9035c8b921f77ba09aaaf33e75da`。[手动 Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680) 启用 `build_device=true`。此后交接提交仅改 Markdown，验证以构建提交为准。
+- IPA 共 9,538,469 字节，SHA-256 为 `ea31bc3cc4c02766c3a458430ade2d530faf84bf4cea36cabd563005d74146e7`。
+- Actions 保留 IPA 及构建中间包 30 天、模拟器记录 14 天、日志 7 天。工作区 `outputs/dd752b4cb55a/` 另存 IPA、校验清单、日志、原始截图与模拟器记录。
 
 | 验收项 | 实际结果 |
 | --- | --- |
-| [构建和测试日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827961574) | Xcode 26.3、Swift 6.2.4、设备及模拟器 SDK 26.2。工程生成、模拟器、ARM64 Release、原生界面 SDK 检查通过。Swift 505 项中 501 通过，4 项缺外部输入跳过，0 失败 |
-| [设备应用中间包](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17825588288) | 下载后核对 Actions 摘要、构建清单及 IPA 校验和，重跑 `verify-ipa.py`。IPA 和同次设备应用 25 个文件逐项一致。ARM64 iPhoneOS、最低 17.0、设备族 1 和 2、`org.opensourcevault.legado.reader`，无签名和描述文件 |
-| [模拟器原图和记录](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381/artifacts/17827702726) | iPhone 17 及 iPad Air 11 英寸（M2）均为系统 26.2，各 16 项 XCUITest 通过，共 32 次。保留 104 张原始 PNG，亮暗和大字截图仅覆盖首屏 |
+| [构建和测试日志](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17848285816) | Xcode 26.3、Swift 6.2.4、设备及模拟器 SDK 26.2。工程生成、模拟器、ARM64 Release、原生界面 SDK 检查通过。Swift 510 项中 506 通过，4 项缺外部输入跳过，0 失败 |
+| [设备应用中间包](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17845467114) | 下载后核对 Actions 摘要、构建清单及 IPA 校验和，重跑 `verify-ipa.py`。IPA 和同次设备应用 25 个文件逐项一致。ARM64 iPhoneOS、最低 17.0、设备族 1 和 2、`org.opensourcevault.legado.reader`，无签名和描述文件 |
+| [模拟器原图和记录](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/artifacts/17848545131) | iPhone 17 及 iPad Air 11 英寸（M2）均为系统 26.2，各 25 项 XCUITest 通过，共 50 次。保留 144 张原始 PNG，亮暗覆盖首屏和主题模式，大字号截图只覆盖首屏 |
 
 ## 本轮变化与证据
 
-接手时 [f852d3f](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/f852d3f56d6eb1080bd559942f9c4fe428d929a7) 包含候选代码 `a345254`。上一开发包 [b952898](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941) 来自 PR #2。中间运行含失败和一次已通过的中间构建，见[问题、逐项回归和运行记录](READER-EXPERIENCE-20261225.md)。本次未读取到原始参考图和用户设备崩溃日志，沿用已有图片映射，不能从测试通过推断所有退出原因。
+本轮从 `ac08893` 接续，保留 1.0.0 RC.13 / Build 37，按构建 SHA 识别验证包。此次变更和双端回归证据如下。
+
+- `5a116aa`、`dd752b4` 保留分页长按手势接收视图，约束选择层尺寸并修正续行缩进。两端用长按后直接拖动选中多段，含换行及表情。模拟器在专用样本下回读刚写入的剪贴板，用 UTF-16 范围定位独立生成的原文，核对 UTF-8 的 SHA-256。设备包不包含回读检查。见 `paged-drag-copy`、`scroll-drag-copy`。
+- `585ac42` 输入变更即时取消旧任务。生成的快慢双源在重搜后送回旧响应，验证停止时保留已有项、详情返回仍为两条新结果。见 `search-stopped`、`search-resubmitted-detail`、`search-resubmitted-return`。
+- `033b6db` 在直纹、碎片及渐隐模式跨入下一章，核对章内正反向滑动、实际绘制中间帧、落页正文和返回序章。沿用圆纹快速点按与重启定位用例。
+- `772a92e` 为新导入 EPUB 保留表格分列、注音、列表、图注和注释。双端打开两节 EPUB 原版表格，进入脚注，返回再退出，核对重排正文保持原页。见 `epub-table-and-ruby`、`epub-footnote`、`epub-return`。原版导航限书内线性阅读顺序，不执行书内脚本。既有书库内容不重写。
+- `613c4e9`、`dd752b4` 验证主题六个二级入口、深色模式重启、阅读背景切换、整页预览以及日夜往返恢复纸张。见 `theme-mode-reopened`、`reader-paper-green`、`reader-full-preview`。
+
+[最终 Stage E 第 8 次执行](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/attempts/8) 通过。第 1、3 至 7 次未分到 ARM 执行器。[第 2 次 Intel](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51747824680/attempts/2) 两端分别超出 44 分钟，iPhone 有 4 项界面查询超时或辅助功能服务不可用。第 8 次使用相同代码与断言。仅取该次上传的四份产物，已复核选区两端、表格与脚注往返、夜间标题和阅读预览。
+
+### 保留的早期成果与本次复验
+
+接手时 [f852d3f](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/commit/f852d3f56d6eb1080bd559942f9c4fe428d929a7) 包含候选代码 `a345254`。早期开发包 [b952898](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51642903941) 来自 PR #2。前次通过的开发包为 `ce180fa`。本轮 `613c4e9` 的截图复核发现分页选区裁切和 EPUB 首屏取图过早，已在 `dd752b4` 修正，见[问题、逐项回归和运行记录](READER-EXPERIENCE-20261225.md)。本次已逐张复核 IMG_6542 至 IMG_6561。未取得用户设备崩溃日志，无法确认原始退出的全部触发条件。
 
 - `7c01584`、`73c7e8c` 改进选择范围、搜索取消、订阅恢复、TTS 管理、排版预览与单位。双端实际长按、复制和返回，分页可继续翻页，滚动时保留首行。TXT、字典多选打开管理菜单，TTS 编辑回退、取消批量删除及只删除第二行均已验证。
 - `c5b8b39` 改为同书和唯一章节匹配后再按内容摘要或唯一段落定位。分组与入架由同一事务保存。`01a0523` 调整阅读及听书计时、跨午夜拆分、过渡取消和滑块。`1df1031` 补 UTF-32、EPUB 分节锚点和插图归属。
 - `8474b35` 到 `096c3ff` 修正编译错误、iPad 底栏、筛选、标题宽度、设置和章节按钮点击区域及测试目标。发现反复进入返回、来源切换、订阅缓存阅读、收藏和分类回退均在两端通过。
 - `b369c45`、`ce180fa` 修正阅读历史回调和整行点击，滑块只在有效松手或辅助功能调整时提交。两端从书架历史打开上次页面，拖动滑块，退出再从历史打开，核对新页面与返回列表。见 `history-slider`、`history-return`、`speech-delete-one`。
-- 编译测试使用生成数据和隔离的模拟器书库。`testImportThroughOfflineReopen` 贯通书源、搜索、详情、目录、正文、进度、下载、清缓存与离线重开。普通分页和独立脚本一万章用例分别耗时 19.482 秒、4.746 秒，只补末尾缺章，未发一万次网络请求。双端另测按组从各自当前章下载、全本建批、暂停、继续、取消保留已存正文、额度提示、离页和重启恢复。
+- 编译测试使用生成数据和隔离的模拟器书库。`testImportThroughOfflineReopen` 贯通书源、搜索、详情、目录、正文、进度、下载、清缓存与离线重开。普通分页和独立脚本一万章用例分别耗时 15.245 秒、5.111 秒，只补末尾缺章，未发一万次网络请求。双端另测按组从各自当前章下载、全本建批、暂停、继续、取消保留已存正文、额度提示、离页和重启恢复。
 - 对每端的 `scroll-moved` 与 `scroll-reopened`、`reflow-adjusted` 与 `reflow-portrait`、`reflow-adjusted` 与 `reflow-return`、`reflow-next` 与 `reflow-reopened`，取原图全宽、纵向 22% 至 78% 比较 RGB，八组差异均为零。横竖屏通过首行字符锚点核对，不跨布局比像素。
-- 外部书源与 RSS、签名更新、系统中断、后台及真实飞行模式保留待验收。当前只支持简繁转换，未接入自动语言翻译。四种动效只对圆纹做了连续点击和重启界面回归，其他动效仍需测跨章、旋转与真机性能。
+- 外部书源与 RSS、签名更新、系统中断、后台及真实飞行模式保留待验收。当前只支持简繁转换，未接入自动语言翻译。连续快速点击与重启恢复覆盖圆纹，直纹、碎片和渐隐另测跨章往返与章内双向滑动。旋转中断与真机性能待验。
 
 最新包中阅读历史未使用视图和导入局部变量的编译警告已消除。登录会话及其用例仍有异步接口建议。Intel 备用执行器历史上遇到动态库加载故障及界面超时，当前成功结果来自 macOS ARM 执行器。未为 Intel 问题更改依赖或降低门禁。
 
@@ -107,6 +119,6 @@
 
 ## 下一轮优先级
 
-1. 优先补选区手柄拖动、复制内容核对、慢源取消与重搜、TXT 和字典删除目标、系统取消滑动、VoiceOver 和剩余动效回归。继续覆盖多分组同书的界面操作、滚动到底跨章与回拉、临近章节末尾换字号和长时间等待后的额度恢复。用更多书籍实测任务列表和长篇阅读开销。随后推进文件书、WebDAV 冲突、EPUB 复杂排版和评论映射，再扩展媒体与 P3。
+1. 优先补长按松手后二次拖动系统手柄、搜索长列表返回位置、TXT 和字典删除目标、系统取消滑动、VoiceOver 和动效中途旋转。继续覆盖多分组同书的界面操作、滚动到底跨章与回拉、临近章节末尾换字号和长时间等待后的额度恢复。用更多书籍实测任务列表和长篇阅读开销。随后推进文件书、WebDAV 冲突、EPUB 复杂排版和评论映射，再扩展媒体与 P3。
 2. 在受控机器提供五个有权访问且规则特征不同的来源和上述固定 Android 版本的对照清单。按 `Tests/ContentCoreTests/RealSourceChainTests.swift` 设置 `LEGADO_E4_REAL=1`、`LEGADO_E5_SOURCE_FILE`、`LEGADO_E4_MANIFEST`、`LEGADO_E4_REPORT` 和 `LEGADO_IOS_REVISION`，在 ios/ 运行 `swift test --filter RealSourceChainTests.testExplicitFiveRealSources`。本轮 E4 增加进度、下载和清缓存重开校验，E5 保持原范围。输入和凭证留在仓库外，检查脱敏报告。当前没有这些私有输入，不计任何线上通过。
 3. 用 iPhone、iPad 实测上述阅读链，覆盖切换和返回、亮暗及大字、旋转后段落、工具栏布局、飞行模式、重新启动和换源失败。检查旧系统材质和 iOS 26+ 原生玻璃。需要签名及真实设备。
