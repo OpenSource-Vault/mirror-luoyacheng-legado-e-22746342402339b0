@@ -167,7 +167,11 @@ import UniformTypeIdentifiers
                 }else{granted=try permission(allowScript:allowScript,allowLogin:allowLogin,allowPOST:allowPOST)}
                 activePermission=granted
                 let plan=try BookDetailPlan(source:source,hit:hit,permission:granted)
-                let loaded=try await plan.load(using:transport)
+                var detailTransport:any BookPageTransport=transport
+                #if DEBUG && targetEnvironment(simulator)
+                if let fixture=ReaderSimulatorLibrary.searchFixture{detailTransport=fixture}
+                #endif
+                let loaded=try await plan.load(using:detailTransport)
                 try Task.checkCancellation()
                 var alreadySaved=false
                 var suggested:Int?

@@ -435,6 +435,8 @@ Stage F 与旧 RC.12 发布逻辑不属于本轮默认执行范围。不要为�
 - 对照本轮提供的 IMG_6542 至 IMG_6561 共 20 张 PNG 复核第 2 节映射。保留文字指定的底栏和二级页面，图中额外业务不引入。参考图与构建截图分开记录。
 - 长按直接拖动时保留分页手势接收视图，两种模式均以 UTF-16 词范围和字素边界扩展选区。模拟器用单独生成的多段样文，从第二页和滚动页拖选，通过剪贴板回读摘要与原文核对，设备包不含回读。Swift 6.1.2 本地定向 46 项通过。Xcode 结果随集中构建更新。
 
+- 快慢双源夹具让首轮慢响应在第二次查询启动后才返回。检查停止保留快源、重搜、进入两章详情再返回，沿用访问授权和请求额度。搜索协调器在解析已取消的响应前退出。夹具不访问公网。
+
 ## 13. 接手与交付
 
 [Draft PR #3](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/pull/3) 保持草稿，目标 `codex/ios-legado-completion`。构建提交 `ce180fa80e4577dafa40feeaae5da94a9f06dd36` 的 [Stage E](https://github.com/OpenSource-Vault/mirror-luoyacheng-legado-e-22746342402339b0/actions/runs/51725932381) 已通过。工程保留 `org.opensourcevault.legado.reader` 和 iOS 17 最低版本。未运行发布阶段。

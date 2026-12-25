@@ -126,7 +126,11 @@ import SigmaCore
         }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background{ReaderPageBackground()}.navigationTitle("搜索")
         .readerThemedNavigation(root:rootNavigation)
         .safeAreaInset(edge:.top,spacing:0){if !executedQuery.isEmpty{searchProgress}}
-        .searchable(text:$query,placement:.navigationBarDrawer(displayMode:.always),prompt:"书名、作者")
+        .searchable(text:Binding(get:{query},set:{value in
+            // Invalidate before a submit in the same UI update sees stale work.
+            if work != nil,value.trimmingCharacters(in:.whitespacesAndNewlines) != executedQuery{cancelSearch()}
+            query=value
+        }),placement:.navigationBarDrawer(displayMode:.always),prompt:"书名、作者")
         .onSubmit(of:.search){if canStart{start()}else if work==nil && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{openScope()}}
         .toolbar{
             ToolbarItem(placement:.topBarTrailing){
@@ -174,9 +178,6 @@ import SigmaCore
         .onChange(of:showSourceManager){_,open in
             if !open{NotificationCenter.default.post(name:Notification.Name("ReaderSourcesChanged"),object:nil)}
         }
-        .onChange(of:query){_,value in
-            if work != nil,value.trimmingCharacters(in:.whitespacesAndNewlines) != executedQuery{cancelSearch()}
-        }
         .onChange(of:mediaType){_,_ in cancelSearch();scope = .all;hits=[];outcomes=[];searchPermissions=[:];total=0;status="";executedQuery="";covers.reset()}
         .onChange(of:eligible){old,current in
             let live=Dictionary(uniqueKeysWithValues:current.map{($0.id,$0)})
@@ -212,7 +213,10 @@ import SigmaCore
             HStack{
                 Label("已完成 \(outcomes.count) / \(total) 个书源",systemImage:work != nil ? "arrow.triangle.2.circlepath":stopped ? "stop.circle":failedEligibleIDs.isEmpty ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.monospacedDigit())
                 Spacer()
-                if work != nil{Button("停止"){cancelSearch()}}
+                if work != nil{Button("停止"){cancelSearch()}.accessibilityIdentifier("reader.search.stop")}
+                else if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,query.trimmingCharacters(in:.whitespacesAndNewlines) != executedQuery{
+                    Button("搜索"){start()}.disabled(!canStart)
+                }
                 else{Button("重试"){query=executedQuery;start()}.disabled(chosen.isEmpty)}
                 if outcomes.contains(where:{$0.error != nil}){Button{showLog=true}label:{Image(systemName:"exclamationmark.circle")}.accessibilityLabel("查看失败原因")}
             }
@@ -326,7 +330,11 @@ import SigmaCore
         searchPermissions=permissions
         remember(keyword);scopeSheet=false;stopCoverLoading=false;covers.reset()
         stopped=false;hits=[];outcomes=[];total=sources.count;executedQuery=keyword;status="正在搜索"
-        let coordinator=SearchCoordinator(transport:transport)
+        var searchTransport:any BookSearchTransport=transport
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture=ReaderSimulatorLibrary.searchFixture{searchTransport=fixture}
+        #endif
+        let coordinator=SearchCoordinator(transport:searchTransport)
         let currentRequest=UUID();requestID=currentRequest
         work=Task { @MainActor in
             defer{if requestID==currentRequest{work=nil}}

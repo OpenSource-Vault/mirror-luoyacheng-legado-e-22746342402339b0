@@ -21,6 +21,10 @@ enum ReaderSimulatorLibrary {
                              HTTPSpeechPreset(name:"松林测试语音",endpoint:"https://speech.example.test/two",method:.form)]
                 UserDefaults.standard.register(defaults:["reader.tts.presets.v1":try HTTPSpeechPresets.encode(engines)])
             }
+            if let fixture=searchFixture {
+                _=try store.merge(fixture.sources)
+                return SourceRepository(store:store)
+            }
             if ProcessInfo.processInfo.environment["READER_UI_TEST_DISCOVERY"] == "1" {
                 try prepareDiscovery(store:store)
                 return SourceRepository(store:store)
@@ -94,6 +98,72 @@ enum ReaderSimulatorLibrary {
             let plan=try FeedPlan(source:feed,category:category)
             let response=SourceResponse(data:data,url:URL(string:feed.url)!,status:200,contentType:"application/json",charset:nil)
             try store.mergeFeed(expected:feed,incoming:plan.parse(response),categoryID:plan.categoryID)
+        }
+    }
+
+    static let searchFixture:DelayedSearch? = {
+        let env=ProcessInfo.processInfo.environment
+        guard env["READER_UI_TEST_SEARCH"] == "1",let id=UUID(uuidString:env["READER_UI_TEST_LIBRARY"] ?? "") else{return nil}
+        return DelayedSearch(id:id)
+    }()
+
+    actor DelayedSearch:BookSearchTransport,BookPageTransport {
+        nonisolated let sources:[SourceDocument]
+        private var waiting=false
+        private var replaced=false
+
+        init(id:UUID) {
+            sources=["fast","slow"].map { name in
+                SourceDocument(kind:.book,fields:[
+                    "bookSourceUrl":.string("https://\(name).\(id.uuidString.lowercased()).example.test"),
+                    "bookSourceName":.string(name=="fast" ? "海岸快源":"山谷慢源"),
+                    "searchUrl":.string("/search?q={{key}}"),
+                    "ruleSearch":.object(["bookList":.string("$.books[*]"),"name":.string("$.name"),
+                                          "author":.string("$.author"),"bookUrl":.string("$.url")]),
+                    "ruleBookInfo":.object(["name":.string("$.name"),"tocUrl":.string("$.toc")]),
+                    "ruleToc":.object(["chapterList":.string("$.chapters[*]"),"chapterName":.string("$.name"),
+                                       "chapterUrl":.string("$.url")])])
+            }
+        }
+        func fetch(_ plan:SearchPlan) async throws -> SourceResponse {
+            try await fetchPage(plan.request,source:plan.source,permission:plan.permission)
+        }
+        func fetchPage(_ request:SourceRequest,source:SourceDocument,permission:SearchPermission) async throws -> SourceResponse {
+            guard sources.contains(source),permission.sourceID==source.id,permission.allows(request),
+                  request.method == .get,let lease=permission.authorization else{throw SearchFailure.permission}
+            let ticket=try lease.reserveRequest(request,capability:.page)
+            defer{ticket.release()}
+            let slow=source.id==sources.last?.id
+            let data:Data
+            switch request.url.path {
+            case "/search":
+                let old=request.url.query=="q=1"
+                if old && slow {
+                    waiting=true
+                    // Buffered data outlives cancellation. Release it only
+                    // after resubmission, with a bound if the test is interrupted.
+                    await Task {
+                        for _ in 0..<1200 {
+                            if replaced {break}
+                            try? await Task.sleep(for:.milliseconds(50))
+                        }
+                    }.value
+                }else if old {
+                    for _ in 0..<100 where !waiting {try await Task.sleep(for:.milliseconds(20))}
+                    guard waiting else{throw SearchFailure.invalidResponse}
+                }else{
+                    replaced=true
+                    if slow{try await Task.sleep(for:.milliseconds(600))}
+                }
+                let title=old ? (slow ? "迟到的旧书":"已完成的旧书"):(slow ? "山谷新集":"海岸新集")
+                data=try JSONSerialization.data(withJSONObject:["books":[["name":title,"author":"测试书库","url":"/book"]]])
+            case "/book":
+                data=try JSONSerialization.data(withJSONObject:["name":slow ? "山谷新集":"海岸新集","toc":"/toc"])
+            case "/toc":
+                data=Data(#"{"chapters":[{"name":"第一章 海风","url":"/1"},{"name":"第二章 港湾","url":"/2"}]}"#.utf8)
+            default:throw SearchFailure.permission
+            }
+            return SourceResponse(data:data,url:request.url,status:200,contentType:"application/json",charset:nil)
         }
     }
 

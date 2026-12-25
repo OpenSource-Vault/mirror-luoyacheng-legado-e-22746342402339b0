@@ -78,6 +78,45 @@ final class ReaderNavigationTests: XCTestCase {
         require("缓存/导出",in:app).tap()
     }
 
+    @MainActor func testStopSlowSourceThenResubmitAndReturnFromDetail() {
+        continueAfterFailure=false
+        let app=application()
+        app.launchEnvironment["READER_UI_TEST_LIBRARY"]=UUID().uuidString
+        app.launchEnvironment["READER_UI_TEST_SEARCH"]="1"
+        XCUIDevice.shared.orientation = .portrait
+        defer{app.terminate()}
+        app.launch()
+        let tab=app.tabBars.buttons.matching(NSPredicate(format:"label == %@","搜索")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout:15));tab.tap()
+        require("2 个已选书源",in:app)
+        let field=app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout:10),app.debugDescription)
+        field.tap();field.typeText("1\n")
+        require("已完成的旧书",in:app)
+        let stop=app.buttons.matching(identifier:"reader.search.stop").firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout:10),app.debugDescription)
+        stop.tap()
+        require("搜索已停止",in:app)
+        require("已完成的旧书",in:app)
+        capture("search-stopped")
+        field.tap();field.typeText("2\n")
+        func checkResults(){
+            require("搜索结束 · 2 条结果",in:app)
+            require("山谷新集",in:app)
+            require("海岸新集",in:app)
+            XCTAssertFalse(stop.exists)
+            XCTAssertFalse(element("迟到的旧书",in:app).exists)
+            XCTAssertFalse(element("已完成的旧书",in:app).exists)
+        }
+        checkResults()
+        require("海岸新集",in:app).tap()
+        require("2 章",in:app)
+        capture("search-resubmitted-detail")
+        app.navigationBars.buttons.firstMatch.tap()
+        checkResults()
+        capture("search-resubmitted-return")
+    }
+
     @MainActor func testSelectedRulesAndSpeechEnginesKeepToolbarActions(){
         continueAfterFailure=false
         let app=application()

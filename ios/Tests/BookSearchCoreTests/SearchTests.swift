@@ -24,6 +24,17 @@ private actor SearchFixture:BookSearchTransport {
     }
     func stats()->(Int,Int){(count,peak)}
 }
+private actor BufferedSearch:BookSearchTransport {
+    private var pending:CheckedContinuation<Void,Never>?
+    var started:Bool{pending != nil}
+    func release(){pending?.resume();pending=nil}
+    func fetch(_ plan:SearchPlan) async throws -> SourceResponse {
+        let old=plan.request.url.query?.contains("q=old")==true
+        if old {await withCheckedContinuation{pending=$0}}
+        let json=try JSONSerialization.data(withJSONObject:["books":[["name":old ? "旧结果":"新结果","author":"作者","url":"/book"]]])
+        return SourceResponse(data:json,url:plan.request.url,status:200,contentType:"application/json",charset:nil)
+    }
+}
 private actor Collector {
     var items:[SearchOutcome]=[]
     func add(_ item:SearchOutcome){items.append(item)}
@@ -215,6 +226,29 @@ final class SearchTests:XCTestCase {
         try await SearchCoordinator(transport:fixture).search(sources:[source],keyword:"x",permissions:[:]){await collector.add($0)}
         let stats=await fixture.stats(),result=await collector.get()
         XCTAssertEqual(stats.0,0);XCTAssertNotNil(result.first?.error)
+    }
+    func testLateResponseAfterResubmissionIsNotDelivered()async throws {
+        let source=try source(),fixture=BufferedSearch(),collector=Collector()
+        let permissions=[source.id:try permission(source)]
+        let coordinator=SearchCoordinator(transport:fixture)
+        let old=Task{
+            try await coordinator.search(sources:[source],keyword:"old",permissions:permissions){await collector.add($0)}
+        }
+        for _ in 0..<500 {
+            if await fixture.started {break}
+            try await Task.sleep(for:.milliseconds(10))
+        }
+        let started=await fixture.started
+        old.cancel()
+        guard started else{await fixture.release();return XCTFail("slow request never started")}
+        do{
+            try await coordinator.search(sources:[source],keyword:"new",permissions:permissions){await collector.add($0)}
+        }catch{await fixture.release();throw error}
+        await fixture.release()
+        do{try await old.value;XCTFail("expected cancellation")}catch is CancellationError{}
+        let outcomes=await collector.get()
+        XCTAssertEqual(outcomes.count,1)
+        XCTAssertEqual(outcomes.flatMap(\.hits).map(\.name),["新结果"])
     }
     func testCancellation()async throws {
         let source=try source(),fixture=SearchFixture(),collector=Collector()
